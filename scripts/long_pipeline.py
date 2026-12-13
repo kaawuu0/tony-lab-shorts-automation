@@ -256,14 +256,19 @@ def render_thumbnail(out_png: Path, *, hook_text: str, badge_text: str = "FULL B
     draw.rounded_rectangle((62, 76, 440, 144), radius=16, fill="#FFD43B")
     draw.text((88, 92), badge_text[:18], font=_font(FONT_BLACK, 32), fill="#141C28")
 
-    words = textwrap.wrap(hook_text.upper(), width=11)[:3]
-    f_big = _font(FONT_BLACK, 102)
+    words = textwrap.wrap(hook_text.upper(), width=10)[:3]
+    font_size = 100
+    f_big = _font(FONT_BLACK, font_size)
+    max_text_w = 590
+    while font_size > 54 and any(draw.textlength(line, font=f_big) > max_text_w for line in words):
+        font_size -= 6
+        f_big = _font(FONT_BLACK, font_size)
     hy = 195
     for idx, line in enumerate(words):
         col = "#FFD43B" if idx == len(words) - 1 else "#FFFFFF"
         draw.text((66, hy + 6), line, font=f_big, fill="#080D14")
         draw.text((62, hy), line, font=f_big, fill=col)
-        hy += 126
+        hy += int(font_size * 1.24)
 
     out_png.parent.mkdir(parents=True, exist_ok=True)
     img.save(out_png)
