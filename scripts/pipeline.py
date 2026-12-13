@@ -602,6 +602,31 @@ def main() -> None:
     print("[4/6] Generating & validating 2D animation (src/shots.js)...", flush=True)
     generate_and_verify_shots(proj, style)
 
+    # Guard data/cues.json against negative/zero durations or unknown cue types from LLM shots.js
+    cues_path = proj / "data" / "cues.json"
+    if cues_path.exists():
+        cues_doc = json.loads(cues_path.read_text(encoding="utf-8"))
+        allowed_cues = {c.strip() for c in MIX_CUES.split(",")}
+        clean_cues = []
+        for c in cues_doc.get("cues", []):
+            ctype = c.get("type")
+            if ctype not in allowed_cues:
+                continue
+            c = dict(c)
+            c["t"] = max(0.0, float(c.get("t", 0.0)))
+            if "dur" in c:
+                try:
+                    d_val = float(c["dur"])
+                    if d_val <= 0.02:
+                        del c["dur"]
+                    else:
+                        c["dur"] = min(d_val, 6.0)
+                except (TypeError, ValueError):
+                    del c["dur"]
+            clean_cues.append(c)
+        cues_doc["cues"] = clean_cues
+        cues_path.write_text(json.dumps(cues_doc, indent=1), encoding="utf-8")
+
     if not args.no_voice:
         print("[5/6] Mixing narration, SFX & music bed...", flush=True)
         _run([py, str(proj / "tools" / "mix.py"), "."], cwd=proj)
