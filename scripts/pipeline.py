@@ -284,7 +284,47 @@ def _load_words_txt(proj: Path) -> str:
     return txt
 
 
-def _build_shots_prompt(proj: Path, style: str) -> str:
+def plan_storyboard(proj: Path, topic_info: dict[str, Any]) -> list[dict[str, Any]]:
+    """Design a bespoke, per-line visual storyboard so every script renders custom scenes beyond the character sheet."""
+    script_json = (proj / "script.json").read_text(encoding="utf-8")
+    lines_data = json.loads((proj / "data" / "lines.json").read_text(encoding="utf-8"))
+    lines = lines_data.get("lines", [])
+    n_lines = len(lines)
+
+    prompt = f"""You are the Lead Animation Director for "The Tony Lab" (Zack D. Films-style 2D science/explainer Shorts).
+Design a shot-by-shot visual storyboard (`{n_lines}` shots, indices 0..{n_lines - 1}) for this exact script:
+Topic: {topic_info.get('topic', '')}
+Script:
+{script_json}
+Timed Lines:
+{json.dumps(lines, indent=2)}
+
+CORE VISUAL PRINCIPLE — DO NOT OVER-RELY ON THE CHARACTER SHEET ALONE:
+- Tony (`K.man`) is the recurring host anchor (Hook shot 0 in `K.labScene(t)` or `K.room()`, optional 1-2 X-ray/reaction beats, and Outro shot {n_lines - 1} reacting to camera).
+- At least 60% of the shots MUST render **brand-new, bespoke custom 2D scenes and diagrams** drawn specifically for that line's topic (`"tony": "none"` or `"corner"`), NOT Tony standing in a living room!
+- Use varied environments matched to the script (`K.spaceScene(t)`, `K.oceanScene(t)`, `K.skyScene(t)`, `K.macroBg(t, ...)`, `K.splitScreen(...)`, `K.xray(t)`, `K.labScene(t)`, or custom full-canvas environments drawn in `shots.js`).
+- NEVER use the same background and layout on two consecutive shots.
+- Every shot must specify bold, large (`>= 180px`) custom-illustrated 2D props/diagrams/characters, clear motion over `(lt, d, t)`, and safe header pills (`y=140..240`, never over Tony's face).
+
+Return ONLY a valid JSON array of {n_lines} objects (one per line `0..{n_lines - 1}`), each with keys:
+"line" (int), "scene_mode" (string), "environment" (string), "tony" ("full"|"xray"|"corner"|"none"), "custom_drawings" (array of 2-3 specific visual elements to draw), "motion" (string), "header_pill" (short 1-3 word uppercase badge or "")."""
+
+    raw = call_gemini(prompt, models=GEMINI_PRO_MODELS, json_mode=True, temperature=0.6, max_tokens=8192)
+    try:
+        board = extract_json(raw)
+    except Exception:
+        raw = call_nvidia(prompt + "\n\nReturn ONLY a strict JSON array.", temperature=0.3, max_tokens=8192)
+        board = extract_json(raw)
+
+    if not isinstance(board, list):
+        board = board.get("shots", []) if isinstance(board, dict) else []
+    board = board[:n_lines]
+    (proj / "storyboard.json").write_text(json.dumps(board, indent=2) + "\n", encoding="utf-8")
+    print(f"[storyboard] planned {len(board)} custom shots", flush=True)
+    return board
+
+
+def _build_shots_prompt(proj: Path, style: str, storyboard: list[dict[str, Any]] | None = None) -> str:
     style_md = (SKILL_DIR / "styles" / style / "STYLE.md").read_text(encoding="utf-8")
     lib_js = (proj / "src" / "core" / "lib.js").read_text(encoding="utf-8")
     kit_js = (proj / "src" / "core" / "kit.js").read_text(encoding="utf-8")
@@ -293,6 +333,7 @@ def _build_shots_prompt(proj: Path, style: str) -> str:
     lines_json = (proj / "data" / "lines.json").read_text(encoding="utf-8")
     n_lines = len(json.loads(lines_json).get("lines", []))
     words_txt = _load_words_txt(proj)
+    board_text = json.dumps(storyboard or [], indent=2)
 
     return f"""Write a complete, expressive, bug-free `src/shots.js` ES module for this {style} YouTube Short.
 
@@ -305,11 +346,14 @@ STYLE GUIDE:
 AVAILABLE `core/lib.js`:
 {lib_js}
 
-AVAILABLE `core/kit.js` (DO NOT invent exports that do not exist here; draw custom props inside `shots.js` using `ctx`, `rr`, `circle`, `ell`, `line`, etc.):
+AVAILABLE `core/kit.js` (includes `man`, `labScene`, `room`, `xray`, `insideStomach`, `skyScene`, `spaceScene`, `oceanScene`, `macroBg`, `splitScreen`, `brain`, `cell`, `earth`, `gauge`, `barCompare`, `bolt`, `flame`, `drop`, `pill`, `tag`, `redX`, `arrow`, `warning`, `stopwatch`, `calendar`; DO NOT invent exports that do not exist here):
 {kit_js}
 
 REFERENCE `example/src/shots.js` (follow this exact import/export pattern, `buildShots()`, `cut(i)`, `Wd(word, line)`, and cue style):
 {ex_shots}
+
+BESPOKE STORYBOARD FOR THIS VIDEO (IMPLEMENT EVERY SHOT'S CUSTOM ENVIRONMENT, DRAWINGS, AND MOTION):
+{board_text}
 
 THIS VIDEO'S `script.json`:
 {script_json}
@@ -323,15 +367,14 @@ EXACT AVAILABLE WORDS FOR `Wd(word, line)` (`data/words.txt`):
 HARD TECHNICAL RULES:
 1. Must export `export function buildShots()` returning `{{ shots: S, cues: CUES }}` matching the reference `example/src/shots.js`.
 2. Create ONE shot per line (`S01` at `0`, `S02` at `cut(1)`, ..., up to `S{n_lines:02d}` at `cut({n_lines - 1})`). Every shot MUST keep the camera moving (`cam` + `zoom`), animate shapes smoothly as pure functions of `(lt, d, t)`, and keep all visuals & labels cleanly ABOVE `y = 1180` so they NEVER collide with captions (`y = 1280..1650`)!
-3. TONY LAB CHARACTER SHEET RULES (mandatory for every video):
-   - Feature our cel-shaded host **Tony (`K.man`)** in AT LEAST 3 shots:
-     a) `S01` opening hook in `K.room()` with Tony reacting (`K.man({{ x: 540, y: 1180, s: 1.6, ... }})`, expressive `eyes: 'wide'|'n'`, `mouth: 'o'|'smile'|'smirk'`, `brow`, `K.ARM.*`, `K.shockLines`).
-     b) At least one mid-video `K.xray(t)` shot with `K.man({{ ..., xray: true }})` OR an animated host/lab demonstration shot.
-     c) Final shot `S{n_lines:02d}` back in `K.room()` with Tony facing the camera (`K.ARM.point` with finger wag or `smirk`/`grin`).
-   - Draw bold, large, unmistakable flat-shaded 2D props, organs, vehicles, planets, or diagrams (`>= 80px` silhouettes, `K.pill` / `K.tag` callouts, `K.arrow`, `K.warning`, `K.redX`, `K.burst`). NEVER use tiny `4px` dots or sparse near-blank frames!
+3. BESPOKE SCENE & CHARACTER RULES:
+   - Do NOT just put Tony (`K.man`) in `K.room()` for every shot! Implement dedicated custom Canvas 2D helper functions inside `src/shots.js` (e.g., `drawMuscleFiber(...)`, `drawSubmarine(...)`, `drawNeuron(...)`, `drawRocket(...)`) to render every custom scene in the storyboard above with cel-shaded flat fills, ink outlines, and highlights matching the palette `C`.
+   - Feature Tony (`K.man`) as the host anchor where the storyboard specifies (`S01` hook in `K.labScene(t)` or `K.room()`, X-ray/corner reaction beats, and `S{n_lines:02d}` outro reaction). Use `eyes: 'n'|'wide'|'closed'|'wink'|'squint'`, `mouth: 'o'|'smile'|'smirk'|'grin'|'flat'|'chew'`, `organ: 'stomach'|'heart'|'lungs'|'none'`.
+   - NEVER draw `K.pill`, `K.tag`, or `bigText` at `x=540, y=260..900` on top of Tony's face or chest! Put header callout pills cleanly in `y = 140..240` (above his head) or off to the side (`x <= 220` or `x >= 860`), and NEVER stack two `K.pill` calls at the same `(x, y)` simultaneously (use mutually exclusive `if (...) ... else ...`).
+   - Draw bold, large, unmistakable flat-shaded 2D props & diagrams (`>= 200px` focal illustrations). NEVER use tiny `4px` dots or sparse near-blank frames!
 4. ONLY call `Wd('word', lineIdx)` using words that ACTUALLY APPEAR on that exact `lineIdx` in `data/words.txt` above (lowercase alphabetic word prefix).
 5. ONLY use valid cue types from: {MIX_CUES}.
-6. Never reference undefined helpers—any topic-specific props (planets, brain, lightning, submarine, car, hourglass, thermometer, etc.) MUST be cleanly implemented inside `shots.js` using Canvas 2D primitives (`ctx`, `rr`, `circle`, `ell`, `line`, `C`).
+6. Never reference undefined helpers—any topic-specific props not already in `core/kit.js` MUST be cleanly implemented inside `shots.js` using Canvas 2D primitives (`ctx`, `rr`, `circle`, `ell`, `line`, `C`, `TAU`).
 7. Output ONLY raw valid JavaScript code for `src/shots.js` (inside a single ```js block or raw JS)."""
 
 
@@ -411,16 +454,19 @@ def _autofix_shots_js(proj: Path) -> None:
     shots_path.write_text(code, encoding="utf-8")
 
 
-def generate_and_verify_shots(proj: Path, style: str) -> bool:
-    """Generate src/shots.js with NVIDIA/Gemini, auto-repair via capture.mjs check, and QA via Gemini Vision."""
-    prompt = _build_shots_prompt(proj, style)
+def generate_and_verify_shots(proj: Path, style: str, topic_info: dict[str, Any] | None = None) -> bool:
+    """Plan bespoke storyboard, generate src/shots.js, auto-repair via capture.mjs check, and QA via Gemini Vision."""
+    storyboard = plan_storyboard(proj, topic_info or {})
+    prompt = _build_shots_prompt(proj, style, storyboard)
     shots_path = proj / "src" / "shots.js"
 
-    raw_js = call_nvidia(
+    raw_js = call_gemini(
         prompt,
+        models=GEMINI_PRO_MODELS,
         system="You are an expert HTML5 Canvas 2D animator and JavaScript engineer. Output valid ES module code only.",
-        temperature=0.3,
+        temperature=0.35,
         max_tokens=8192,
+        fallback_nvidia=True,
     )
     shots_path.write_text(extract_code(raw_js), encoding="utf-8")
 
@@ -504,11 +550,11 @@ Return ONLY the COMPLETE fixed `src/shots.js` ES module."""
     qa_prompt = """Inspect this contact sheet of our 9:16 Tony Lab Short (`review/all.jpg`, time-stamped frames).
 Check every frame for CRITICAL visual bugs:
 1. Blank, solid-black, mostly-empty, or broken/frozen frames
-2. Tiny/invisible shapes (e.g. tiny 4px dots representing major objects) instead of bold flat-2D illustrations
-3. Props or labels colliding with the bottom caption zone (y 1250-1650) or off-screen
-4. Missing visual variety (same static drawing repeated across many shots) or missing Tony host character (`K.man`) across opening/body/closing
+2. Over-reliance on generic `K.room()` / `K.man` character frames when the captions describe external scenes or scientific diagrams (the video should show bespoke custom-illustrated scenes!)
+3. Tiny/invisible shapes (e.g. tiny dots or thin lines) instead of bold flat-2D illustrations
+4. Labels/pills covering Tony's face (y 260..900), stacked overlapping labels, or props colliding with the bottom caption zone (y 1250-1650)
 
-If all frames look clean, varied, expressive, and legible, reply ONLY with JSON: {"status": "PASS", "notes": "..."}.
+If all frames look clean, varied, custom-illustrated for the topic, and legible, reply ONLY with JSON: {"status": "PASS", "notes": "..."}.
 If there is a real visual defect, reply ONLY with JSON: {"status": "FIX", "issues": ["specific issue with timestamp"]}. """
 
     qa_passed = True
@@ -525,8 +571,8 @@ If there is a real visual defect, reply ONLY with JSON: {"status": "FIX", "issue
 {json.dumps(qa['issues'], indent=2)}
 
 Remember:
-- Feature Tony (`K.man`) in opening `K.room()`, mid-video `K.xray(t)` / demo, and closing `K.room()` reaction.
-- Replace sparse or tiny dot visuals with bold, clear flat-shaded 2D props (`>= 80px`), `K.pill`/`K.tag` labels, and active motion.
+- Render bespoke custom-illustrated 2D scenes and props (`>= 200px`) tailored to the script (use `K.labScene`, `K.spaceScene`, `K.oceanScene`, `K.skyScene`, `K.macroBg`, `K.splitScreen`, and custom Canvas 2D helpers—do NOT leave shots as generic `K.room()` or tiny dots).
+- Feature Tony (`K.man`) as the host anchor (hook, X-ray/reaction, outro), and keep `K.pill`/`K.tag` labels cleanly in `y=140..240` or off to the side—NEVER over Tony's face (`y=260..900`) and NEVER stacked on the same coordinates.
 - Keep all labels, pills, and main props safely above y=1180 (captions occupy y=1260..1620), and keep every shot visually distinct.
 - Only use line indices 0..{n_lines - 1}.
 Current `src/shots.js`:
@@ -535,16 +581,17 @@ Current `src/shots.js`:
 ```
 Return ONLY the complete updated `src/shots.js`."""
             if qa_round == 1:
-                improved = call_nvidia(
-                    fix_prompt,
-                    system="You output ONLY a complete valid ES module in one ```js block. No commentary.",
-                    temperature=0.2,
-                    max_tokens=8192,
-                )
-            else:
                 improved = call_gemini(
                     fix_prompt,
                     models=GEMINI_PRO_MODELS,
+                    temperature=0.2,
+                    max_tokens=8192,
+                    fallback_nvidia=True,
+                )
+            else:
+                improved = call_nvidia(
+                    fix_prompt,
+                    system="You output ONLY a complete valid ES module in one ```js block. No commentary.",
                     temperature=0.2,
                     max_tokens=8192,
                 )
@@ -652,8 +699,8 @@ def produce_segment(
         _run([py, str(SKILL_DIR / "scripts" / "voice.py"), str(proj)])
         _run([py, str(SKILL_DIR / "scripts" / "words.py"), str(proj)])
 
-    print("[4/6] Generating & validating 2D animation (src/shots.js)...", flush=True)
-    qa_ok = generate_and_verify_shots(proj, style)
+    print("[4/6] Planning bespoke storyboard & generating 2D animation (src/shots.js)...", flush=True)
+    qa_ok = generate_and_verify_shots(proj, style, topic_info)
     sanitize_cues(proj)
 
     if not no_voice:
