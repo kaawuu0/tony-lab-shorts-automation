@@ -290,9 +290,13 @@ def _build_shots_prompt(proj: Path, style: str) -> str:
     ex_shots = (SKILL_DIR / "styles" / style / "example" / "src" / "shots.js").read_text(encoding="utf-8")
     script_json = (proj / "script.json").read_text(encoding="utf-8")
     lines_json = (proj / "data" / "lines.json").read_text(encoding="utf-8")
+    n_lines = len(json.loads(lines_json).get("lines", []))
     words_txt = _load_words_txt(proj)
 
     return f"""Write a complete, expressive, bug-free `src/shots.js` ES module for this {style} YouTube Short.
+
+EXACT LINE COUNT: {n_lines} lines (valid indices: 0 through {n_lines - 1} ONLY).
+Create EXACTLY {n_lines} shots (S01..S{n_lines:02d}). NEVER call cut({n_lines}), L({n_lines}), Le({n_lines}), or Wd(..., {n_lines})!
 
 STYLE GUIDE:
 {style_md}
@@ -363,19 +367,24 @@ def _autofix_shots_js(proj: Path) -> None:
         if norm_w:
             by_line.setdefault(int(w["line"]), []).append(norm_w)
 
+    max_line = max(by_line.keys()) if by_line else 0
+
     def _fix_wd(m: re.Match[str]) -> str:
         quote, raw_word, idx_str = m.group(1), m.group(2), m.group(3)
-        line_idx = int(idx_str)
+        line_idx = min(int(idx_str), max_line)
         n = re.sub(r"[^a-z0-9']+", "", raw_word.lower())
         line_words = by_line.get(line_idx) or []
         if line_words and any(lw.startswith(n) for lw in line_words) and n:
+            if line_idx != int(idx_str):
+                print(f"[shots-autofix] clamped Wd({raw_word!r}, {idx_str}) -> {line_idx}", flush=True)
+                return f"Wd({quote}{raw_word}{quote}, {line_idx}"
             return m.group(0)
         if not line_words:
             return m.group(0)
         # Pick the closest substring match or longest informative word on that line
         sub = [lw for lw in line_words if n and (n in lw or lw in n)]
         replacement = sub[0] if sub else max(line_words, key=len)
-        print(f"[shots-autofix] Wd({raw_word!r}, {line_idx}) -> {replacement!r}", flush=True)
+        print(f"[shots-autofix] Wd({raw_word!r}, {idx_str}) -> ({replacement!r}, {line_idx})", flush=True)
         return f"Wd({quote}{replacement}{quote}, {line_idx}"
 
     code = re.sub(r"Wd\(\s*(['\"])([^'\"]+)\1\s*,\s*(\d+)", _fix_wd, code)
@@ -395,6 +404,8 @@ def generate_and_verify_shots(proj: Path, style: str) -> None:
     )
     shots_path.write_text(extract_code(raw_js), encoding="utf-8")
 
+    lines_raw = (proj / "data" / "lines.json").read_text(encoding="utf-8")
+    n_lines = len(json.loads(lines_raw).get("lines", []))
     words_txt = _load_words_txt(proj)
     last_err = ""
     for attempt in range(1, 5):
@@ -417,14 +428,18 @@ def generate_and_verify_shots(proj: Path, style: str) -> None:
             break
         print(f"[check] attempt {attempt} failed, auto-repairing...\n{last_err[-800:]}", flush=True)
         current_js = shots_path.read_text(encoding="utf-8")
-        repair_prompt = f"""Fix the JavaScript / timing / missing-word errors in `src/shots.js` below.
+        repair_prompt = f"""Fix the JavaScript / timing / line-count / missing-word errors in `src/shots.js` below.
 Requirements:
+- VALID LINE INDICES: 0 through {n_lines - 1} ONLY ({n_lines} total lines). Delete or merge any shot referencing line {n_lines} or higher!
 - Output ONLY one complete ```js code block starting with `import` and ending with `export function buildShots() {{ ... return {{ shots: S, cues: CUES }}; }}`.
 - Each shot in `S` MUST have `{{ id: 'S01', at: st, cam: [cx, cy], zoom, note: '...', draw(lt, d, t) {{ ... }} }}`.
 - Do NOT write prose or truncated snippets.
 
 ERROR OUTPUT:
 {last_err[-2500:]}
+
+VALID LINES (`data/lines.json`):
+{lines_raw}
 
 EXACT AVAILABLE WORDS (`data/words.txt`):
 {words_txt}
@@ -435,7 +450,7 @@ CURRENT `src/shots.js`:
 ```
 
 Return ONLY the COMPLETE fixed `src/shots.js` ES module."""
-        if attempt % 2 == 1:
+        if attempt in (1, 2):
             fixed = call_nvidia(
                 repair_prompt,
                 system="You output ONLY a complete valid ES module in one ```js block. No commentary.",
@@ -445,7 +460,7 @@ Return ONLY the COMPLETE fixed `src/shots.js` ES module."""
         else:
             fixed = call_gemini(
                 repair_prompt,
-                models=["gemini-3-flash-preview", "gemini-3.5-flash", "gemini-3.5-flash-lite"],
+                models=["gemini-3-flash-preview", "gemini-flash-latest", "gemini-3.5-flash-lite"],
                 temperature=0.2,
                 max_tokens=8192,
             )
