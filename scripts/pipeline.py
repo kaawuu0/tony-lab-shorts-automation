@@ -550,6 +550,82 @@ Return ONLY valid JSON: {{"title": "...", "description": "...", "tags": [...]}}.
     return meta
 
 
+def sanitize_cues(proj: Path) -> None:
+    """Guard data/cues.json against negative/zero durations or unknown cue types from LLM shots.js."""
+    cues_path = proj / "data" / "cues.json"
+    if not cues_path.exists():
+        return
+    cues_doc = json.loads(cues_path.read_text(encoding="utf-8"))
+    allowed_cues = {c.strip() for c in MIX_CUES.split(",")}
+    clean_cues = []
+    for c in cues_doc.get("cues", []):
+        ctype = c.get("type")
+        if ctype not in allowed_cues:
+            continue
+        c = dict(c)
+        c["t"] = max(0.0, float(c.get("t", 0.0)))
+        if "dur" in c:
+            try:
+                d_val = float(c["dur"])
+                if d_val <= 0.02:
+                    del c["dur"]
+                else:
+                    c["dur"] = min(d_val, 6.0)
+            except (TypeError, ValueError):
+                del c["dur"]
+        clean_cues.append(c)
+    cues_doc["cues"] = clean_cues
+    cues_path.write_text(json.dumps(cues_doc, indent=1), encoding="utf-8")
+
+
+def produce_segment(
+    topic_info: dict[str, Any],
+    *,
+    no_voice: bool = False,
+    slug_prefix: str = "",
+    draft: bool = False,
+) -> tuple[Path, dict[str, Any], Path]:
+    """Script, voice, animate, QA, mix, and render one complete Short/chapter MP4."""
+    style = topic_info["style"]
+    print(f"[2/6] Writing & auditing script.json ({topic_info['topic']}, style={style})...", flush=True)
+    script_data = write_script(topic_info)
+
+    ts = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    base_slug = _slugify(topic_info["topic"])
+    slug = f"{ts}-{slug_prefix}{base_slug}" if slug_prefix else f"{ts}-{base_slug}"
+    work_parent = ROOT / "work"
+    work_parent.mkdir(parents=True, exist_ok=True)
+    _run(["bash", str(SKILL_DIR / "scripts" / "new_video.sh"), style, slug, "--dir", str(work_parent)])
+    proj = work_parent / slug
+    (proj / "script.json").write_text(json.dumps(script_data, indent=2) + "\n", encoding="utf-8")
+
+    print("[3/6] Generating voiceover & word timestamps...", flush=True)
+    py = _py_exec()
+    if no_voice:
+        _run([py, str(SKILL_DIR / "scripts" / "estimate.py"), str(proj)])
+    else:
+        _run([py, str(SKILL_DIR / "scripts" / "voice.py"), str(proj)])
+        _run([py, str(SKILL_DIR / "scripts" / "words.py"), str(proj)])
+
+    print("[4/6] Generating & validating 2D animation (src/shots.js)...", flush=True)
+    generate_and_verify_shots(proj, style)
+    sanitize_cues(proj)
+
+    if not no_voice:
+        print("[5/6] Mixing narration, SFX & music bed...", flush=True)
+        _run([py, str(proj / "tools" / "mix.py"), "."], cwd=proj)
+    else:
+        print("[5/6] --no-voice mode: skipping mix.py", flush=True)
+
+    out_mp4 = proj / "renders" / f"{slug}.mp4"
+    print("[5b/6] Rendering 1080x1920 MP4...", flush=True)
+    cap_cmd = ["node", "tools/capture.mjs", "video", str(out_mp4)]
+    if draft:
+        cap_cmd.append("--draft")
+    _run(cap_cmd, cwd=proj)
+    return proj, script_data, out_mp4
+
+
 def main() -> None:
     _load_env_file(ROOT / ".env")
 
@@ -581,61 +657,8 @@ def main() -> None:
     style = topic_info["style"]
     print(f"[topic] {topic_info['topic']} (style={style})", flush=True)
 
-    print("[2/6] Writing & auditing script.json with Gemini + NVIDIA...", flush=True)
-    script_data = write_script(topic_info)
-
-    slug = f"{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M')}-{_slugify(topic_info['topic'])}"
-    work_parent = ROOT / "work"
-    work_parent.mkdir(parents=True, exist_ok=True)
-    _run(["bash", str(SKILL_DIR / "scripts" / "new_video.sh"), style, slug, "--dir", str(work_parent)])
-    proj = work_parent / slug
-    (proj / "script.json").write_text(json.dumps(script_data, indent=2) + "\n", encoding="utf-8")
-
-    print("[3/6] Generating voiceover & word timestamps...", flush=True)
-    py = _py_exec()
-    if args.no_voice:
-        _run([py, str(SKILL_DIR / "scripts" / "estimate.py"), str(proj)])
-    else:
-        _run([py, str(SKILL_DIR / "scripts" / "voice.py"), str(proj)])
-        _run([py, str(SKILL_DIR / "scripts" / "words.py"), str(proj)])
-
-    print("[4/6] Generating & validating 2D animation (src/shots.js)...", flush=True)
-    generate_and_verify_shots(proj, style)
-
-    # Guard data/cues.json against negative/zero durations or unknown cue types from LLM shots.js
-    cues_path = proj / "data" / "cues.json"
-    if cues_path.exists():
-        cues_doc = json.loads(cues_path.read_text(encoding="utf-8"))
-        allowed_cues = {c.strip() for c in MIX_CUES.split(",")}
-        clean_cues = []
-        for c in cues_doc.get("cues", []):
-            ctype = c.get("type")
-            if ctype not in allowed_cues:
-                continue
-            c = dict(c)
-            c["t"] = max(0.0, float(c.get("t", 0.0)))
-            if "dur" in c:
-                try:
-                    d_val = float(c["dur"])
-                    if d_val <= 0.02:
-                        del c["dur"]
-                    else:
-                        c["dur"] = min(d_val, 6.0)
-                except (TypeError, ValueError):
-                    del c["dur"]
-            clean_cues.append(c)
-        cues_doc["cues"] = clean_cues
-        cues_path.write_text(json.dumps(cues_doc, indent=1), encoding="utf-8")
-
-    if not args.no_voice:
-        print("[5/6] Mixing narration, SFX & music bed...", flush=True)
-        _run([py, str(proj / "tools" / "mix.py"), "."], cwd=proj)
-    else:
-        print("[5/6] --no-voice mode: skipping mix.py", flush=True)
-
-    out_mp4 = proj / "renders" / f"{slug}.mp4"
-    print("[5b/6] Rendering 1080x1920 MP4...", flush=True)
-    _run(["node", "tools/capture.mjs", "video", str(out_mp4)], cwd=proj)
+    proj, script_data, out_mp4 = produce_segment(topic_info, no_voice=args.no_voice)
+    slug = proj.name
 
     meta = generate_metadata(topic_info, script_data)
     print(f"[meta] title={meta['title']!r}", flush=True)
