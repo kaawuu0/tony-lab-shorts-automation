@@ -15,6 +15,8 @@ import re
 import shutil
 import subprocess
 import sys
+import urllib.request
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -48,7 +50,7 @@ def _load_env_file(env_path: Path) -> None:
         if not line or line.startswith("#") or "=" not in line:
             continue
         k, v = line.split("=", 1)
-        os.environ.setdefault(k.strip(), v.strip())
+        os.environ.setdefault(k.strip(), v.strip().strip("\"'"))
 
 
 def _run(cmd: list[str], cwd: Path | None = None, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -98,10 +100,40 @@ def save_history(history: dict[str, Any]) -> None:
     HISTORY_PATH.write_text(json.dumps(history, indent=2) + "\n", encoding="utf-8")
 
 
+def _fetch_live_science_trends(per_feed: int = 4) -> list[str]:
+    """Fetch fresh $0 US science/space/trend headlines from public RSS feeds."""
+    feeds = (
+        ("ScienceDaily", "https://www.sciencedaily.com/rss/top/science.xml"),
+        ("NASA", "https://www.nasa.gov/rss/dyn/breaking_news.rss"),
+        ("Smithsonian", "https://www.smithsonianmag.com/rss/science-nature/"),
+        ("GoogleTrendsUS", "https://trends.google.com/trending/rss?geo=US"),
+    )
+    items: list[str] = []
+    for source, url in feeds:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "TonyLabShortsBot/1.0"})
+            raw = urllib.request.urlopen(req, timeout=8).read()
+            root = ET.fromstring(raw)
+            count = 0
+            for el in root.findall(".//item/title"):
+                title = " ".join((el.text or "").split())
+                if title:
+                    items.append(f"[{source}] {title}")
+                    count += 1
+                    if count >= per_feed:
+                        break
+        except Exception as exc:
+            print(f"[trends] skipped {source}: {exc}", flush=True)
+    return items
+
+
 def discover_topic(history: dict[str, Any], forced_style: str) -> dict[str, str]:
-    """Use Gemini (with Google Search) + NVIDIA NIM to select an original high-CTR US topic."""
+    """Use free live RSS signals + Gemini + NVIDIA NIM to select an original high-CTR US topic."""
     past = [v.get("topic", "") for v in history.get("videos", [])]
     past_text = "\n".join(f"- {t}" for t in past[-40:]) or "(none yet)"
+    live_trends = _fetch_live_science_trends()
+    trends_text = "\n".join(f"- {t}" for t in live_trends) or "(none fetched)"
+    print(f"[trends] fetched {len(live_trends)} live headlines", flush=True)
     style_rule = (
         f"All candidates must fit style '{forced_style}'."
         if forced_style in ALLOWED_STYLES
@@ -116,6 +148,9 @@ def discover_topic(history: dict[str, Any], forced_style: str) -> dict[str, str]
     gem_prompt = f"""You are the Head of Content Strategy for a viral US YouTube Shorts channel ("The Tony Lab", Zack D. Films-style fact-based 2D explainers).
 Find 5 fresh, scroll-stopping, 100% factual US Short topic candidates across science, extreme physics, space, the human body, survival, or weird true history.
 {style_rule}
+
+LIVE US TRENDS & SCIENCE SIGNALS (use any strong visual hook as inspiration, or pair with timeless evergreen curiosity hooks):
+{trends_text}
 
 AVOID these already-covered topics:
 {past_text}

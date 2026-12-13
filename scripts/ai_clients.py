@@ -81,6 +81,21 @@ def _http_post_json(url: str, headers: dict[str, str], body: dict, timeout: int 
         return json.loads(resp.read().decode("utf-8"))
 
 
+def _get_gemini_keys() -> list[str]:
+    """Read one or more Gemini API keys from GEMINI_API_KEY (comma-separated) and GEMINI_API_KEY_2."""
+    raw_values = [
+        os.environ.get("GEMINI_API_KEY", ""),
+        os.environ.get("GEMINI_API_KEY_2", ""),
+    ]
+    keys: list[str] = []
+    for raw in raw_values:
+        for part in re.split(r"[\s,]+", raw.strip()):
+            k = part.strip().strip("\"'")
+            if k and k not in keys:
+                keys.append(k)
+    return keys
+
+
 def call_gemini(
     prompt: str,
     *,
@@ -93,9 +108,9 @@ def call_gemini(
     max_tokens: int = 8192,
     fallback_nvidia: bool = True,
 ) -> str:
-    """Call Gemini generateContent with model fallback, search-free retry, and optional NVIDIA fallback."""
-    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if not api_key:
+    """Call Gemini generateContent with multi-key rotation, model fallback, and optional NVIDIA fallback."""
+    keys = _get_gemini_keys()
+    if not keys:
         if fallback_nvidia and image_path is None and os.environ.get("NVIDIA_API_KEY", "").strip():
             return call_nvidia(prompt, system=system, temperature=min(temperature, 0.7), max_tokens=max_tokens)
         raise RuntimeError("GEMINI_API_KEY is not set")
@@ -128,38 +143,40 @@ def call_gemini(
         body = _build_body(with_search)
         for model in models or GEMINI_MODELS:
             url = f"{GEMINI_BASE}/{model}:generateContent"
-            for attempt in range(2):
-                try:
-                    print(f"[ai] gemini/{model} (search={with_search})...", flush=True)
-                    data = _http_post_json(url, {"x-goog-api-key": api_key}, body, timeout=90)
-                    cands = data.get("candidates") or []
-                    if not cands:
-                        raise RuntimeError(f"Empty Gemini candidates from {model}: {data}")
-                    text_parts = [
-                        p["text"]
-                        for p in cands[0].get("content", {}).get("parts", [])
-                        if "text" in p
-                    ]
-                    if not text_parts:
-                        raise RuntimeError(f"No text in Gemini response from {model}: {data}")
-                    return "\n".join(text_parts).strip()
-                except urllib.error.HTTPError as exc:
-                    err_body = exc.read().decode("utf-8", errors="replace")
-                    last_err = RuntimeError(f"Gemini {model} HTTP {exc.code}: {err_body[:300]}")
-                    print(f"[ai] gemini/{model} error: HTTP {exc.code}", flush=True)
-                    # If search grounding is quota-blocked (429/403/400), break immediately to search-free pass
-                    if with_search and exc.code in (400, 403, 429):
+            for key_idx, api_key in enumerate(keys, start=1):
+                for attempt in range(2):
+                    try:
+                        print(f"[ai] gemini/{model} (key #{key_idx}, search={with_search})...", flush=True)
+                        data = _http_post_json(url, {"x-goog-api-key": api_key}, body, timeout=90)
+                        cands = data.get("candidates") or []
+                        if not cands:
+                            raise RuntimeError(f"Empty Gemini candidates from {model}: {data}")
+                        text_parts = [
+                            p["text"]
+                            for p in cands[0].get("content", {}).get("parts", [])
+                            if "text" in p
+                        ]
+                        if not text_parts:
+                            raise RuntimeError(f"No text in Gemini response from {model}: {data}")
+                        return "\n".join(text_parts).strip()
+                    except urllib.error.HTTPError as exc:
+                        err_body = exc.read().decode("utf-8", errors="replace")
+                        last_err = RuntimeError(f"Gemini {model} key#{key_idx} HTTP {exc.code}: {err_body[:300]}")
+                        print(f"[ai] gemini/{model} key#{key_idx} error: HTTP {exc.code}", flush=True)
+                        if exc.code in (400, 403, 429):
+                            break
+                        if exc.code in (500, 503) and attempt == 0:
+                            time.sleep(2)
+                            continue
                         break
-                    if exc.code in (500, 503) and attempt == 0:
-                        time.sleep(2)
-                        continue
-                    break
-                except Exception as exc:
-                    last_err = exc
-                    print(f"[ai] gemini/{model} error: {exc}", flush=True)
-                    if attempt == 0:
-                        time.sleep(2)
-                        continue
+                    except Exception as exc:
+                        last_err = exc
+                        print(f"[ai] gemini/{model} key#{key_idx} error: {exc}", flush=True)
+                        if attempt == 0:
+                            time.sleep(2)
+                            continue
+                        break
+                if with_search and last_err and "HTTP 429" in str(last_err):
                     break
             if with_search and last_err and "HTTP 429" in str(last_err):
                 break
