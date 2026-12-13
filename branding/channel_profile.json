@@ -1,0 +1,54 @@
+{
+  "brand_name": "The Tony Lab",
+  "handle": "@TheTonyLab",
+  "backup_handles": ["@TonyLabHQ", "@TonyLabShow", "@InsideTonyLab", "@TonyLabScience"],
+  "country": "United States",
+  "language": "en-US",
+  "niche": "Fact-Based 2D Explainers: Science, Human Body, Space, Survival & Weird History (Zack D. Films style)",
+  "primary_style": "inside-out",
+  "secondary_styles": ["stick-story", "paper-atlas"],
+  "topic_pillars": [
+    "What Happens If (Physics, Space & Extreme Scenarios)",
+    "Human Body & Everyday Science Mysteries",
+    "Survival & Life-or-Death Scenarios",
+    "Mind-Blowing True History & Strange Events"
+  ],
+  "character_identity": {
+    "archetype": "Original charismatic billionaire-tech-inventor inspired science host (cel-shaded graphic comic style, no copyrighted armor/logos)",
+    "hair": "sculpted swept-back dark espresso hair with warm golden rim highlight and single forehead strand",
+    "facial_hair": "thick sculpted dark mustache and angular anchor goatee",
+    "glasses": "none",
+    "outfit": "dark slate-navy crew-neck tee (#273242) with subtle cyan pulse-wave emblem, dark tailored pants",
+    "reference_portrait": "branding/avatar.png",
+    "character_sheet": "branding/character_sheet.png"
+  },
+  "youtube_category_id": "27",
+  "youtube_category_name": "Education",
+  "made_for_kids": false,
+  "description": "Ever wondered what happens if you fall into a black hole, survive a lightning strike, or hold your breath too long?\n\nWelcome to The Tony Lab—fast, visual, fact-checked explainers breaking down the wildest \"What If?\" scenarios across science, the human body, space, history, survival, and everyday mysteries.\n\nOne mind-blowing question. Zero filler. New animated facts every week.\n\nSubscribe to test your curiosity.\n\n#shorts #whatif #facts #science #explained #animation",
+  "keywords": [
+    "what happens if",
+    "zack d films style",
+    "mind blowing facts",
+    "science explained",
+    "crazy facts",
+    "what if scenarios",
+    "human body facts",
+    "space facts",
+    "survival facts",
+    "weird history",
+    "2d animation explainer",
+    "educational shorts",
+    "curious facts",
+    "did you know"
+  ],
+  "default_hashtags": [
+    "#shorts",
+    "#whatif",
+    "#facts",
+    "#science",
+    "#explained",
+    "#animation",
+    "#didyouknow"
+  ]
+}

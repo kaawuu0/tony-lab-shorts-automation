@@ -1,0 +1,131 @@
+name: Weekly US Shorts Automation
+
+on:
+  schedule:
+    # 3x/week prime US morning (Mon/Wed/Fri 14:00 UTC = 9 AM EST / 10 AM EDT)
+    - cron: "0 14 * * 1,3,5"
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: "Optional fixed topic (leave empty for automatic viral topic discovery)"
+        required: false
+        default: ""
+        type: string
+      style:
+        description: "2D visual style"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - inside-out
+          - stick-story
+          - paper-atlas
+      privacy_status:
+        description: "YouTube upload privacy"
+        required: false
+        default: "public"
+        type: choice
+        options:
+          - public
+          - unlisted
+          - private
+      dry_run:
+        description: "Render video & inspect without uploading to YouTube"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tony-lab-shorts-run
+  cancel-in-progress: false
+
+jobs:
+  produce-and-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install or verify ffmpeg and Google Chrome
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          if ! command -v google-chrome >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1 && ! command -v chromium-browser >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y chromium-browser || sudo apt-get install -y chromium
+          fi
+          echo "ffmpeg=$(command -v ffmpeg)"
+          echo "chrome=$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+
+      - name: Cache faceless-shorts runtime & AI models
+        uses: actions/cache@v4
+        with:
+          path: ~/.faceless-shorts
+          key: faceless-shorts-v2-${{ runner.os }}-${{ hashFiles('.agents/skills/faceless-shorts/scripts/setup.sh') }}
+          restore-keys: |
+            faceless-shorts-v2-${{ runner.os }}-
+
+      - name: Bootstrap Kokoro TTS & Whisper environment
+        run: |
+          chmod +x .agents/skills/faceless-shorts/scripts/*.sh .agents/skills/faceless-shorts/scripts/py
+          bash .agents/skills/faceless-shorts/scripts/setup.sh
+
+      - name: Run automated Short discovery, scripting, rendering & upload
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          TOPIC_INPUT: ${{ inputs.topic || '' }}
+          STYLE_INPUT: ${{ inputs.style || 'auto' }}
+          PRIVACY_INPUT: ${{ inputs.privacy_status || 'public' }}
+          DRY_RUN_INPUT: ${{ inputs.dry_run || false }}
+        run: |
+          ARGS=(--style "$STYLE_INPUT" --privacy "$PRIVACY_INPUT" --out-dir artifacts_out)
+          if [ -n "$TOPIC_INPUT" ]; then
+            ARGS+=(--topic "$TOPIC_INPUT")
+          fi
+          if [ "$DRY_RUN_INPUT" = "true" ]; then
+            ARGS+=(--dry-run)
+          fi
+          python3 scripts/pipeline.py "${ARGS[@]}"
+
+      - name: Save updated topic history to repository
+        if: ${{ success() }}
+        run: |
+          if [ -n "$(git status --porcelain data/history.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/history.json
+            git commit -m "chore: record published Short in topic history [skip ci]"
+            git push
+          fi
+
+      - name: Upload rendered Short, contact sheet & metadata artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tony-lab-short-${{ github.run_number }}
+          path: |
+            artifacts_out/
+          retention-days: 14
+          if-no-files-found: ignore

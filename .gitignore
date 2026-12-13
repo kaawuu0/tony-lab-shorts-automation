@@ -1,0 +1,17 @@
+.env
+.env.*
+*.wav
+*.mp4
+*.jpg
+!branding/*.jpg
+!branding/*.png
+!assets/**
+__pycache__/
+*.pyc
+node_modules/
+renders/
+review/
+work/
+state_tmp/
+artifacts_out/
+.local_bin/

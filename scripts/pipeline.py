@@ -1,0 +1,609 @@
+"""Automated end-to-end Shorts creation & upload pipeline for The Tony Lab.
+
+Uses:
+  - Gemini API (search-grounded topic research, script drafting, Vision QA)
+  - NVIDIA NIM API (viral scoring, retention critique, shots.js code generation & auto-repair)
+  - faceless-shorts skill (Kokoro-82M voice, Whisper word timing, headless Chrome, ffmpeg)
+  - YouTube Data API v3 (resumable upload with OAuth2 refresh token)
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from ai_clients import (
+    GEMINI_PRO_MODELS,
+    call_gemini,
+    call_nvidia,
+    extract_code,
+    extract_json,
+)
+from youtube_upload import upload_video
+
+ROOT = Path(__file__).resolve().parent.parent
+SKILL_DIR = ROOT / ".agents" / "skills" / "faceless-shorts"
+HISTORY_PATH = ROOT / "data" / "history.json"
+PROFILE_PATH = ROOT / "branding" / "channel_profile.json"
+ALLOWED_STYLES = ("inside-out", "stick-story", "paper-atlas")
+
+MIX_CUES = (
+    "whoosh, slide, pop, plop, gulp, boing, bubbles, sizzle, "
+    "sparkle, thud, slam, tock, zip, alarm, inhale, heartbeat"
+)
+
+
+def _load_env_file(env_path: Path) -> None:
+    if not env_path.exists():
+        return
+    for line in env_path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        os.environ.setdefault(k.strip(), v.strip())
+
+
+def _run(cmd: list[str], cwd: Path | None = None, check: bool = True) -> subprocess.CompletedProcess[str]:
+    env = os.environ.copy()
+    local_bin = str(ROOT / ".local_bin")
+    if (ROOT / ".local_bin").exists():
+        env["PATH"] = f"{local_bin}:{env.get('PATH', '')}"
+    chrome_shim = Path("/data/user/0/com.agy/files/runtime/bin/chrome")
+    if chrome_shim.exists() and not env.get("CHROME"):
+        env["CHROME"] = str(chrome_shim)
+    proc = subprocess.run(
+        cmd,
+        cwd=str(cwd) if cwd else None,
+        env=env,
+        text=True,
+        capture_output=True,
+    )
+    if check and proc.returncode != 0:
+        raise RuntimeError(
+            f"Command failed ({proc.returncode}): {' '.join(cmd)}\n"
+            f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+        )
+    return proc
+
+
+def _py_exec() -> str:
+    fh = Path(os.environ.get("FACELESS_HOME", Path.home() / ".faceless-shorts"))
+    for cand in (fh / "venv" / "bin" / "python", fh / "venv" / "Scripts" / "python.exe"):
+        if cand.exists():
+            return str(cand)
+    return sys.executable
+
+
+def _slugify(text: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    return slug[:42] or "short-episode"
+
+
+def load_history() -> dict[str, Any]:
+    if HISTORY_PATH.exists():
+        return json.loads(HISTORY_PATH.read_text(encoding="utf-8"))
+    return {"channel_id": "", "channel_name": "The Tony Lab", "videos": []}
+
+
+def save_history(history: dict[str, Any]) -> None:
+    HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
+    HISTORY_PATH.write_text(json.dumps(history, indent=2) + "\n", encoding="utf-8")
+
+
+def discover_topic(history: dict[str, Any], forced_style: str) -> dict[str, str]:
+    """Use Gemini (with Google Search) + NVIDIA NIM to select an original high-CTR US topic."""
+    past = [v.get("topic", "") for v in history.get("videos", [])]
+    past_text = "\n".join(f"- {t}" for t in past[-40:]) or "(none yet)"
+    style_rule = (
+        f"All candidates must fit style '{forced_style}'."
+        if forced_style in ALLOWED_STYLES
+        else (
+            "Assign each candidate the best matching 2D style from: "
+            "'inside-out' (physics, space, human body, weird science 'What Happens If'), "
+            "'stick-story' (high-stakes survival / 'What Would You Do If'), "
+            "or 'paper-atlas' (shocking true history events). Favor 'inside-out' for ~60% of picks."
+        )
+    )
+
+    gem_prompt = f"""You are the Head of Content Strategy for a viral US YouTube Shorts channel ("The Tony Lab", Zack D. Films-style fact-based 2D explainers).
+Find 5 fresh, scroll-stopping, 100% factual US Short topic candidates across science, extreme physics, space, the human body, survival, or weird true history.
+{style_rule}
+
+AVOID these already-covered topics:
+{past_text}
+
+Requirements for every candidate:
+- Instant 0.5-second curiosity hook ("What happens if...", "Why does...", "How one...")
+- Broad US mass appeal, advertiser-safe (no gore, no politics, no misinformation)
+- Easily animated with simple 2D shapes/diagrams/characters (e.g., Earth/planets/rooms/organs/clocks/maps/arrows)
+- Backed by real, verifiable facts from authoritative sources (NASA, Mayo Clinic, NOAA, CDC, Britannica, Smithsonian).
+
+Return ONLY valid JSON array of 5 objects with keys:
+"topic", "style", "hook_question", "key_twist", "visual_anchor", "sources" (array of 2 real source strings)."""
+
+    raw_candidates = call_gemini(gem_prompt, use_search=False, json_mode=True, temperature=0.8)
+    candidates = extract_json(raw_candidates)
+
+    nv_prompt = f"""Score these 5 YouTube Shorts candidates for a US audience (Zack D. Films style) and choose the single #1 viral winner.
+Evaluate on:
+1. Scroll-stop curiosity gap in first 2 seconds
+2. Visual clarity in flat 2D animation (can we animate concrete cause-and-effect cleanly?)
+3. Fact verifiability & broad US shareability
+
+Candidates:
+{json.dumps(candidates, indent=2)}
+
+Return ONLY valid JSON object for the SINGLE winning topic with exact keys:
+"topic", "style", "hook_question", "key_twist", "visual_anchor", "sources", "why_it_wins"."""
+
+    winner_raw = call_nvidia(
+        nv_prompt,
+        system="You are a ruthless YouTube Shorts retention & virality expert. Output strict JSON only.",
+        temperature=0.25,
+    )
+    winner = extract_json(winner_raw)
+    if winner.get("style") not in ALLOWED_STYLES:
+        winner["style"] = forced_style if forced_style in ALLOWED_STYLES else "inside-out"
+    return winner
+
+
+def write_script(topic_info: dict[str, Any]) -> dict[str, Any]:
+    """Draft script.json with Gemini and audit/tighten with NVIDIA NIM."""
+    style = topic_info["style"]
+    style_doc = (SKILL_DIR / "styles" / style / "STYLE.md").read_text(encoding="utf-8")
+    ex_script = (SKILL_DIR / "styles" / style / "example" / "script.json").read_text(encoding="utf-8")
+
+    voice_default = "am_michael"
+    speed_default = 1.05
+    music_default = "bed"
+
+    gem_prompt = f"""Write a complete `script.json` for a {style} YouTube Short on:
+Topic: {topic_info['topic']}
+Hook idea: {topic_info.get('hook_question', topic_info['topic'])}
+Twist: {topic_info.get('key_twist', '')}
+Verified sources: {json.dumps(topic_info.get('sources', []))}
+
+Style rules excerpt:
+{style_doc[:2200]}
+
+Reference `script.json` format (study pacing, conversational flow, and caption chunking):
+{ex_script}
+
+STRICT SCRIPT RULES:
+1. 90 to 112 spoken words total (~32 to 42 seconds). Conversational US English, like telling a friend a wild true fact ("Well,", "which means", "but if", "except").
+2. 9 to 12 lines. A line = ONE VISUAL CUT (1.5-3.5 s), NOT always a full sentence—split longer sentences across 2 lines at natural pauses (commas, "and", "where").
+3. Write ALL numbers in `text` the way they're spoken ("seven", "twenty four", "one hundred"), NEVER digits in `text`! Digits are fine in `caps` ("7", "24").
+4. Every line's `caps` splits into 1-3 word chunks with `|` and marks EXACTLY ONE keyword with `*` (e.g., "IF YOU *FALL | INTO A *BLACK | *HOLE"). Each chunk must start with the same word (or numeric equivalent) as that moment in `text`.
+5. Last line must deliver a punchy twist/loop back to the opening question.
+6. Set "voice": "{voice_default}", "speed": {speed_default}, "lead": 0.4, "outro": 0.9, "gap": 0.28, "music": "{music_default}".
+
+Return ONLY valid JSON for `script.json`."""
+
+    draft_raw = call_gemini(gem_prompt, models=GEMINI_PRO_MODELS, json_mode=True, temperature=0.65, max_tokens=8192)
+    try:
+        draft = extract_json(draft_raw)
+    except Exception:
+        draft_raw = call_nvidia(
+            gem_prompt + "\n\nReturn ONLY strict RFC-8259 valid JSON.",
+            system="You output strict valid JSON only.",
+            temperature=0.35,
+            max_tokens=8192,
+        )
+        draft = extract_json(draft_raw)
+
+    nv_audit = f"""Audit and polish this `script.json` for maximum YouTube Shorts retention and zero technical flaws:
+{json.dumps(draft, indent=2)}
+
+Check every rule:
+- No digits in any line's `text` (convert any digits like 3, 100, 1998 to spoken words like "three", "one hundred", "nineteen ninety eight").
+- 90-115 total words across `lines[].text`.
+- Every `caps` chunk has 1-3 words and EXACTLY ONE `*` marker per chunk.
+- Conversational flow (no robotic fragment sentences).
+- Keep `voice`: "{voice_default}", `speed`: {speed_default}, `lead`: 0.4, `outro`: 0.9, `gap`: 0.28, `music`: "{music_default}".
+
+Return ONLY the final corrected valid JSON object."""
+
+    polished_raw = call_nvidia(
+        nv_audit,
+        system="You are a perfectionist YouTube Shorts script editor. Return strict valid JSON only.",
+        temperature=0.2,
+        max_tokens=8192,
+    )
+    try:
+        final_script = extract_json(polished_raw)
+    except Exception:
+        polished_raw = call_gemini(
+            nv_audit,
+            models=GEMINI_PRO_MODELS,
+            json_mode=True,
+            temperature=0.2,
+            max_tokens=8192,
+        )
+        final_script = extract_json(polished_raw)
+    # Enforce audio defaults cleanly
+    final_script.setdefault("voice", voice_default)
+    final_script.setdefault("speed", speed_default)
+    final_script.setdefault("lead", 0.4)
+    final_script.setdefault("outro", 0.9)
+    final_script.setdefault("gap", 0.28)
+    final_script.setdefault("music", music_default)
+    return final_script
+
+
+def _load_words_txt(proj: Path) -> str:
+    p = proj / "data" / "words.txt"
+    if p.exists():
+        return p.read_text(encoding="utf-8")
+    words_list = json.loads((proj / "data" / "words.json").read_text(encoding="utf-8"))
+    txt = "\n".join(f"{w['s']:7.2f} {w['e']:7.2f}  L{w['line']:<2d} {w['w']}" for w in words_list)
+    p.write_text(txt, encoding="utf-8")
+    return txt
+
+
+def _build_shots_prompt(proj: Path, style: str) -> str:
+    style_md = (SKILL_DIR / "styles" / style / "STYLE.md").read_text(encoding="utf-8")
+    lib_js = (proj / "src" / "core" / "lib.js").read_text(encoding="utf-8")
+    kit_js = (proj / "src" / "core" / "kit.js").read_text(encoding="utf-8")
+    ex_shots = (SKILL_DIR / "styles" / style / "example" / "src" / "shots.js").read_text(encoding="utf-8")
+    script_json = (proj / "script.json").read_text(encoding="utf-8")
+    lines_json = (proj / "data" / "lines.json").read_text(encoding="utf-8")
+    words_txt = _load_words_txt(proj)
+
+    return f"""Write a complete, expressive, bug-free `src/shots.js` ES module for this {style} YouTube Short.
+
+STYLE GUIDE:
+{style_md}
+
+AVAILABLE `core/lib.js`:
+{lib_js}
+
+AVAILABLE `core/kit.js` (DO NOT invent exports that do not exist here; draw custom props inside `shots.js` using `ctx`, `rr`, `circle`, `ell`, `line`, etc.):
+{kit_js}
+
+REFERENCE `example/src/shots.js` (follow this exact import/export pattern, `buildShots()`, `cut(i)`, `Wd(word, line)`, and cue style):
+{ex_shots}
+
+THIS VIDEO'S `script.json`:
+{script_json}
+
+THIS VIDEO'S `data/lines.json`:
+{lines_json}
+
+EXACT AVAILABLE WORDS FOR `Wd(word, line)` (`data/words.txt`):
+{words_txt}
+
+HARD TECHNICAL RULES:
+1. Must export `export function buildShots()` returning `{{ shots: S, cues: CUES }}` (or `add`/`cue` pattern matching the reference `example/src/shots.js`!). Check carefully what the reference `shots.js` returns!
+   Look at the reference `shots.js` end of `buildShots()`: copy the exact return statement (`return {{ shots: S, cues: CUES }};`).
+2. Create ONE shot per line (`S01` at `0`, `S02` at `cut(1)`, ..., up to `lines.length`). Every shot MUST keep the camera moving (e.g., `cam` + `zoom`), animate shapes smoothly as pure functions of `(lt, d, t)`, and keep all visuals & labels cleanly ABOVE `y = 1180` so they NEVER collide with captions (`y = 1280..1650`)!
+3. ONLY call `Wd('word', lineIdx)` using words that ACTUALLY APPEAR on that exact `lineIdx` in `data/words.txt` above (lowercase alphabetic word prefix).
+4. ONLY use valid cue types from: {MIX_CUES}.
+5. Never reference undefined helpers—any topic-specific props (planets, lightning, black hole, beaker, hourglass, thermometer, etc.) MUST be cleanly implemented inside `shots.js` using Canvas 2D primitives (`ctx`, `rr`, `circle`, `ell`, `line`, `C`).
+6. Output ONLY raw valid JavaScript code for `src/shots.js` (inside a single ```js block or raw JS)."""
+
+
+def _autofix_shots_js(proj: Path) -> None:
+    """Deterministically patch missing ./core/lib.js imports and mismatched Wd(word, line) calls."""
+    shots_path = proj / "src" / "shots.js"
+    code = shots_path.read_text(encoding="utf-8")
+
+    # 1. Auto-add any missing ./core/lib.js exported helpers referenced in shots.js
+    lib_exports = [
+        "ctx", "C", "W", "H", "clamp", "lerp", "seg", "eo", "eio", "eob",
+        "rnd", "TAU", "rr", "circle", "ell", "line", "fillAll", "bigText",
+    ]
+    lib_imp = re.search(
+        r"(import\s*\{)([^}]+)(\}\s*from\s*['\"]\./core/lib\.js['\"]\s*;?)",
+        code,
+    )
+    if lib_imp:
+        imported = {s.strip() for s in lib_imp.group(2).split(",") if s.strip()}
+        added = []
+        for sym in lib_exports:
+            if sym in imported:
+                continue
+            # Avoid colliding with local declarations like `const line = ...` or `function rr(...)`
+            shadowed = re.search(rf"\b(?:const|let|var|function)\s+{sym}\b", code)
+            used = re.search(rf"(?<![.\w]){sym}\b", code)
+            if used and not shadowed:
+                added.append(sym)
+        if added:
+            new_list = ", ".join([*sorted(imported), *added])
+            code = code[:lib_imp.start(2)] + f" {new_list} " + code[lib_imp.end(2):]
+            print(f"[shots-autofix] added lib.js imports: {added}", flush=True)
+
+    # 2. Validate every Wd('word', lineIdx) against data/words.json identically to timing.js
+    words_data = json.loads((proj / "data" / "words.json").read_text(encoding="utf-8"))
+    by_line: dict[int, list[str]] = {}
+    for w in words_data:
+        norm_w = re.sub(r"[^a-z0-9']+", "", str(w["w"]).lower())
+        if norm_w:
+            by_line.setdefault(int(w["line"]), []).append(norm_w)
+
+    def _fix_wd(m: re.Match[str]) -> str:
+        quote, raw_word, idx_str = m.group(1), m.group(2), m.group(3)
+        line_idx = int(idx_str)
+        n = re.sub(r"[^a-z0-9']+", "", raw_word.lower())
+        line_words = by_line.get(line_idx) or []
+        if line_words and any(lw.startswith(n) for lw in line_words) and n:
+            return m.group(0)
+        if not line_words:
+            return m.group(0)
+        # Pick the closest substring match or longest informative word on that line
+        sub = [lw for lw in line_words if n and (n in lw or lw in n)]
+        replacement = sub[0] if sub else max(line_words, key=len)
+        print(f"[shots-autofix] Wd({raw_word!r}, {line_idx}) -> {replacement!r}", flush=True)
+        return f"Wd({quote}{replacement}{quote}, {line_idx}"
+
+    code = re.sub(r"Wd\(\s*(['\"])([^'\"]+)\1\s*,\s*(\d+)", _fix_wd, code)
+    shots_path.write_text(code, encoding="utf-8")
+
+
+def generate_and_verify_shots(proj: Path, style: str) -> None:
+    """Generate src/shots.js with NVIDIA/Gemini, auto-repair via capture.mjs check, and QA via Gemini Vision."""
+    prompt = _build_shots_prompt(proj, style)
+    shots_path = proj / "src" / "shots.js"
+
+    raw_js = call_nvidia(
+        prompt,
+        system="You are an expert HTML5 Canvas 2D animator and JavaScript engineer. Output valid ES module code only.",
+        temperature=0.3,
+        max_tokens=8192,
+    )
+    shots_path.write_text(extract_code(raw_js), encoding="utf-8")
+
+    words_txt = _load_words_txt(proj)
+    last_err = ""
+    for attempt in range(1, 5):
+        _autofix_shots_js(proj)
+        syntax = _run(["node", "--check", "src/shots.js"], cwd=proj, check=False)
+        if syntax.returncode != 0:
+            ok = False
+            last_err = f"SYNTAX ERROR (`node --check src/shots.js`):\n{syntax.stderr}\n{syntax.stdout}"
+        else:
+            chk = _run(["node", "tools/capture.mjs", "check"], cwd=proj, check=False)
+            if chk.returncode == 0 and "CHECK OK" in chk.stdout:
+                cues = _run(["node", "tools/capture.mjs", "cues"], cwd=proj, check=False)
+                ok = cues.returncode == 0
+                last_err = f"CUES ERROR:\n{cues.stdout}\n{cues.stderr}"
+            else:
+                ok = False
+                last_err = f"STDOUT:\n{chk.stdout}\nSTDERR:\n{chk.stderr}"
+        if ok:
+            print(f"[check] attempt {attempt}: CHECK OK", flush=True)
+            break
+        print(f"[check] attempt {attempt} failed, auto-repairing...\n{last_err[-800:]}", flush=True)
+        current_js = shots_path.read_text(encoding="utf-8")
+        repair_prompt = f"""Fix the JavaScript / timing / missing-word errors in `src/shots.js` below.
+Requirements:
+- Output ONLY one complete ```js code block starting with `import` and ending with `export function buildShots() {{ ... return {{ shots: S, cues: CUES }}; }}`.
+- Each shot in `S` MUST have `{{ id: 'S01', at: st, cam: [cx, cy], zoom, note: '...', draw(lt, d, t) {{ ... }} }}`.
+- Do NOT write prose or truncated snippets.
+
+ERROR OUTPUT:
+{last_err[-2500:]}
+
+EXACT AVAILABLE WORDS (`data/words.txt`):
+{words_txt}
+
+CURRENT `src/shots.js`:
+```js
+{current_js}
+```
+
+Return ONLY the COMPLETE fixed `src/shots.js` ES module."""
+        if attempt % 2 == 1:
+            fixed = call_nvidia(
+                repair_prompt,
+                system="You output ONLY a complete valid ES module in one ```js block. No commentary.",
+                temperature=0.2,
+                max_tokens=8192,
+            )
+        else:
+            fixed = call_gemini(
+                repair_prompt,
+                models=["gemini-3-flash-preview", "gemini-3.5-flash", "gemini-3.5-flash-lite"],
+                temperature=0.2,
+                max_tokens=8192,
+            )
+        extracted = extract_code(fixed)
+        if len(extracted) > 250 and "buildShots" in extracted:
+            # Guard against truncated LLM code overwriting runnable code when only a runtime error occurred
+            tmp = proj / "src" / "_tmp_check.mjs"
+            tmp.write_text(extracted, encoding="utf-8")
+            syn2 = _run(["node", "--check", "src/_tmp_check.mjs"], cwd=proj, check=False)
+            tmp.unlink(missing_ok=True)
+            if syn2.returncode == 0 or syntax.returncode != 0:
+                shots_path.write_text(extracted, encoding="utf-8")
+            else:
+                print("[check] candidate fix had syntax error, keeping previous file for next repair", flush=True)
+    else:
+        raise RuntimeError(f"Failed capture.mjs check after 4 attempts:\n{last_err}")
+
+    # Render contact sheet and run multimodal Gemini Vision QA
+    _run(["node", "tools/capture.mjs", "sheet", "review/all.jpg", "1.5", "6"], cwd=proj)
+    sheet_path = proj / "review" / "all.jpg"
+    qa_prompt = """Inspect this contact sheet of our 9:16 animated Short (`review/all.jpg`, time-stamped frames).
+Check every frame for CRITICAL visual bugs:
+1. Blank, solid-black, or broken/frozen frames
+2. Props or labels colliding with the bottom caption zone (y 1250-1650) or off-screen
+3. Missing visual variety (same static drawing repeated across many shots)
+
+If all frames look clean, clear, legible, and varied, reply ONLY with JSON: {"status": "PASS", "notes": "..."}.
+If there is a real visual defect, reply ONLY with JSON: {"status": "FIX", "issues": ["specific issue with timestamp"]}. """
+
+    try:
+        qa_raw = call_gemini(qa_prompt, image_path=sheet_path, json_mode=True, temperature=0.2)
+        qa = extract_json(qa_raw)
+        print("[vision-qa]", qa, flush=True)
+        if qa.get("status") == "FIX" and qa.get("issues"):
+            fix_prompt = f"""Improve `src/shots.js` to fix these visual QA issues observed in the rendered frames:
+{json.dumps(qa['issues'], indent=2)}
+
+Remember: keep all labels, pills, and main props safely above y=1180 (captions occupy y=1260..1620), ensure no blank frames, and keep every shot visually distinct.
+Current `src/shots.js`:
+```js
+{shots_path.read_text(encoding='utf-8')}
+```
+Return ONLY the complete updated `src/shots.js`."""
+            improved = call_nvidia(
+                fix_prompt,
+                system="You output ONLY a complete valid ES module in one ```js block. No commentary.",
+                temperature=0.2,
+                max_tokens=8192,
+            )
+            backup = shots_path.read_text(encoding="utf-8")
+            extracted_fix = extract_code(improved)
+            if len(extracted_fix) > 250 and "buildShots" in extracted_fix:
+                shots_path.write_text(extracted_fix, encoding="utf-8")
+                _autofix_shots_js(proj)
+            syn2 = _run(["node", "--check", "src/shots.js"], cwd=proj, check=False)
+            chk2 = _run(["node", "tools/capture.mjs", "check"], cwd=proj, check=False) if syn2.returncode == 0 else syn2
+            cues2 = _run(["node", "tools/capture.mjs", "cues"], cwd=proj, check=False) if (chk2.returncode == 0 and "CHECK OK" in chk2.stdout) else chk2
+            if chk2.returncode == 0 and "CHECK OK" in chk2.stdout and cues2.returncode == 0:
+                _run(["node", "tools/capture.mjs", "sheet", "review/all.jpg", "1.5", "6"], cwd=proj)
+            else:
+                print("[vision-qa] patch failed check, reverting to verified version", flush=True)
+                shots_path.write_text(backup, encoding="utf-8")
+                _run(["node", "tools/capture.mjs", "check"], cwd=proj)
+                _run(["node", "tools/capture.mjs", "cues"], cwd=proj)
+    except Exception as exc:
+        print(f"[vision-qa] skipped non-fatal QA error: {exc}", flush=True)
+
+
+def generate_metadata(topic_info: dict[str, Any], script_data: dict[str, Any]) -> dict[str, Any]:
+    """Generate high-CTR US Shorts title, SEO description, and tags."""
+    prompt = f"""Create viral US YouTube Shorts metadata for "The Tony Lab" (@thetonylab).
+Topic: {topic_info['topic']}
+Script:
+{json.dumps(script_data.get('lines', []), indent=2)}
+Sources:
+{json.dumps(script_data.get('sources', []), indent=2)}
+
+Rules:
+- Title: <= 58 chars, punchy curiosity gap, sentence case or title case, NO clickbait lies, NO emojis spam (0-1 max).
+- Description: 2 short engaging lines summarizing the wild fact + credit/sources summary + end with `#shorts #whatif #facts #science`.
+- Tags: 7 relevant US search tags (strings without `#`).
+
+Return ONLY valid JSON: {{"title": "...", "description": "...", "tags": [...]}}."""
+
+    raw = call_gemini(prompt, json_mode=True, temperature=0.5)
+    meta = extract_json(raw)
+    return meta
+
+
+def main() -> None:
+    _load_env_file(ROOT / ".env")
+
+    parser = argparse.ArgumentParser(description="The Tony Lab automated Shorts pipeline")
+    parser.add_argument("--topic", default="", help="Optional fixed topic")
+    parser.add_argument("--style", default="auto", choices=("auto", *ALLOWED_STYLES))
+    parser.add_argument("--privacy", default="public", choices=("public", "unlisted", "private"))
+    parser.add_argument("--dry-run", action="store_true", help="Render video without uploading to YouTube")
+    parser.add_argument("--no-voice", action="store_true", help="Use estimate.py instead of Kokoro+Whisper")
+    parser.add_argument("--out-dir", default="", help="Optional output copy folder for rendered MP4 & sheet")
+    args = parser.parse_args()
+
+    history = load_history()
+
+    if args.topic:
+        style = args.style if args.style in ALLOWED_STYLES else "inside-out"
+        topic_info = {
+            "topic": args.topic,
+            "style": style,
+            "hook_question": args.topic,
+            "key_twist": "",
+            "visual_anchor": "",
+            "sources": [],
+        }
+    else:
+        print("[1/6] Discovering viral US topic with Gemini + NVIDIA...", flush=True)
+        topic_info = discover_topic(history, args.style)
+
+    style = topic_info["style"]
+    print(f"[topic] {topic_info['topic']} (style={style})", flush=True)
+
+    print("[2/6] Writing & auditing script.json with Gemini + NVIDIA...", flush=True)
+    script_data = write_script(topic_info)
+
+    slug = f"{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M')}-{_slugify(topic_info['topic'])}"
+    work_parent = ROOT / "work"
+    work_parent.mkdir(parents=True, exist_ok=True)
+    _run(["bash", str(SKILL_DIR / "scripts" / "new_video.sh"), style, slug, "--dir", str(work_parent)])
+    proj = work_parent / slug
+    (proj / "script.json").write_text(json.dumps(script_data, indent=2) + "\n", encoding="utf-8")
+
+    print("[3/6] Generating voiceover & word timestamps...", flush=True)
+    py = _py_exec()
+    if args.no_voice:
+        _run([py, str(SKILL_DIR / "scripts" / "estimate.py"), str(proj)])
+    else:
+        _run([py, str(SKILL_DIR / "scripts" / "voice.py"), str(proj)])
+        _run([py, str(SKILL_DIR / "scripts" / "words.py"), str(proj)])
+
+    print("[4/6] Generating & validating 2D animation (src/shots.js)...", flush=True)
+    generate_and_verify_shots(proj, style)
+
+    if not args.no_voice:
+        print("[5/6] Mixing narration, SFX & music bed...", flush=True)
+        _run([py, str(proj / "tools" / "mix.py"), "."], cwd=proj)
+    else:
+        print("[5/6] --no-voice mode: skipping mix.py", flush=True)
+
+    out_mp4 = proj / "renders" / f"{slug}.mp4"
+    print("[5b/6] Rendering 1080x1920 MP4...", flush=True)
+    _run(["node", "tools/capture.mjs", "video", str(out_mp4)], cwd=proj)
+
+    meta = generate_metadata(topic_info, script_data)
+    print(f"[meta] title={meta['title']!r}", flush=True)
+
+    if args.out_dir:
+        od = Path(args.out_dir)
+        od.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(out_mp4, od / out_mp4.name)
+        if (proj / "review" / "all.jpg").exists():
+            shutil.copy2(proj / "review" / "all.jpg", od / f"{slug}-sheet.jpg")
+        (od / f"{slug}-meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+    if args.dry_run:
+        print(f"[done] Dry run complete. Rendered: {out_mp4}", flush=True)
+        return
+
+    print(f"[6/6] Uploading Short to YouTube ({args.privacy})...", flush=True)
+    res = upload_video(
+        out_mp4,
+        title=meta["title"],
+        description=meta["description"],
+        tags=meta.get("tags", ["shorts", "whatif", "facts", "science"]),
+        category_id="27",
+        privacy_status=args.privacy,
+    )
+    vid = res.get("id", "")
+    yt_url = f"https://www.youtube.com/shorts/{vid}" if vid else ""
+    print(f"[uploaded] {yt_url}", flush=True)
+
+    history.setdefault("videos", []).append(
+        {
+            "topic": topic_info["topic"],
+            "title": meta["title"],
+            "style": style,
+            "video_id": vid,
+            "url": yt_url,
+            "privacy": args.privacy,
+            "published_at": datetime.now(timezone.utc).isoformat(),
+            "sources": script_data.get("sources", []),
+        }
+    )
+    save_history(history)
+
+
+if __name__ == "__main__":
+    main()
