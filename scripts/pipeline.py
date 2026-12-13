@@ -34,7 +34,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SKILL_DIR = ROOT / ".agents" / "skills" / "faceless-shorts"
 HISTORY_PATH = ROOT / "data" / "history.json"
 PROFILE_PATH = ROOT / "branding" / "channel_profile.json"
-ALLOWED_STYLES = ("inside-out", "stick-story", "paper-atlas")
+ALLOWED_STYLES = ("inside-out",)
 
 MIX_CUES = (
     "whoosh, slide, pop, plop, gulp, boing, bubbles, sizzle, "
@@ -57,7 +57,7 @@ def _run(cmd: list[str], cwd: Path | None = None, check: bool = True) -> subproc
     env = os.environ.copy()
     local_bin = str(ROOT / ".local_bin")
     if (ROOT / ".local_bin").exists():
-        env["PATH"] = f"{local_bin}:{env.get('PATH', '')}"
+        env["PATH"] = f"{local_bin}{os.pathsep}{env.get('PATH', '')}"
     chrome_shim = Path("/data/user/0/com.agy/files/runtime/bin/chrome")
     if chrome_shim.exists() and not env.get("CHROME"):
         env["CHROME"] = str(chrome_shim)
@@ -135,14 +135,8 @@ def discover_topic(history: dict[str, Any], forced_style: str) -> dict[str, str]
     trends_text = "\n".join(f"- {t}" for t in live_trends) or "(none fetched)"
     print(f"[trends] fetched {len(live_trends)} live headlines", flush=True)
     style_rule = (
-        f"All candidates must fit style '{forced_style}'."
-        if forced_style in ALLOWED_STYLES
-        else (
-            "Assign each candidate the best matching 2D style from: "
-            "'inside-out' (physics, space, human body, weird science 'What Happens If'), "
-            "'stick-story' (high-stakes survival / 'What Would You Do If'), "
-            "or 'paper-atlas' (shocking true history events). Favor 'inside-out' for ~60% of picks."
-        )
+        "All candidates MUST be designed specifically for the 'inside-out' Tony Lab style "
+        "(cel-shaded host Tony in room/x-ray cutaways, bold flat 2D organs, physics diagrams, and props)."
     )
 
     gem_prompt = f"""You are the Head of Content Strategy for a viral US YouTube Shorts channel ("The Tony Lab", Zack D. Films-style fact-based 2D explainers).
@@ -158,19 +152,19 @@ AVOID these already-covered topics:
 Requirements for every candidate:
 - Instant 0.5-second curiosity hook ("What happens if...", "Why does...", "How one...")
 - Broad US mass appeal, advertiser-safe (no gore, no politics, no misinformation)
-- Easily animated with simple 2D shapes/diagrams/characters (e.g., Earth/planets/rooms/organs/clocks/maps/arrows)
+- Easily animated with Tony Lab's flat 2D character rig + X-ray/macro cutaways + bold shapes/diagrams/props (no photorealism, no tiny abstract dots)
 - Backed by real, verifiable facts from authoritative sources (NASA, Mayo Clinic, NOAA, CDC, Britannica, Smithsonian).
 
 Return ONLY valid JSON array of 5 objects with keys:
-"topic", "style", "hook_question", "key_twist", "visual_anchor", "sources" (array of 2 real source strings)."""
+"topic", "style" (always "inside-out"), "hook_question", "key_twist", "visual_anchor", "sources" (array of 2 real source strings)."""
 
     raw_candidates = call_gemini(gem_prompt, use_search=False, json_mode=True, temperature=0.8)
     candidates = extract_json(raw_candidates)
 
-    nv_prompt = f"""Score these 5 YouTube Shorts candidates for a US audience (Zack D. Films style) and choose the single #1 viral winner.
+    nv_prompt = f"""Score these 5 YouTube Shorts candidates for a US audience (The Tony Lab 'inside-out' 2D host + X-ray explainer style) and choose the single #1 viral winner.
 Evaluate on:
 1. Scroll-stop curiosity gap in first 2 seconds
-2. Visual clarity in flat 2D animation (can we animate concrete cause-and-effect cleanly?)
+2. Visual clarity in flat 2D animation with Tony (`K.man`), X-ray cutaways, and bold props (can we animate concrete cause-and-effect cleanly?)
 3. Fact verifiability & broad US shareability
 
 Candidates:
@@ -184,15 +178,22 @@ Return ONLY valid JSON object for the SINGLE winning topic with exact keys:
         system="You are a ruthless YouTube Shorts retention & virality expert. Output strict JSON only.",
         temperature=0.25,
     )
-    winner = extract_json(winner_raw)
-    if winner.get("style") not in ALLOWED_STYLES:
-        winner["style"] = forced_style if forced_style in ALLOWED_STYLES else "inside-out"
+    try:
+        winner = extract_json(winner_raw)
+    except Exception:
+        if isinstance(candidates, list) and candidates:
+            winner = dict(candidates[0])
+        else:
+            winner_raw = call_gemini(nv_prompt, json_mode=True, temperature=0.2)
+            winner = extract_json(winner_raw)
+    winner["style"] = "inside-out"
     return winner
 
 
 def write_script(topic_info: dict[str, Any]) -> dict[str, Any]:
     """Draft script.json with Gemini and audit/tighten with NVIDIA NIM."""
-    style = topic_info["style"]
+    style = "inside-out"
+    topic_info["style"] = style
     style_doc = (SKILL_DIR / "styles" / style / "STYLE.md").read_text(encoding="utf-8")
     ex_script = (SKILL_DIR / "styles" / style / "example" / "script.json").read_text(encoding="utf-8")
 
@@ -320,13 +321,18 @@ EXACT AVAILABLE WORDS FOR `Wd(word, line)` (`data/words.txt`):
 {words_txt}
 
 HARD TECHNICAL RULES:
-1. Must export `export function buildShots()` returning `{{ shots: S, cues: CUES }}` (or `add`/`cue` pattern matching the reference `example/src/shots.js`!). Check carefully what the reference `shots.js` returns!
-   Look at the reference `shots.js` end of `buildShots()`: copy the exact return statement (`return {{ shots: S, cues: CUES }};`).
-2. Create ONE shot per line (`S01` at `0`, `S02` at `cut(1)`, ..., up to `lines.length`). Every shot MUST keep the camera moving (e.g., `cam` + `zoom`), animate shapes smoothly as pure functions of `(lt, d, t)`, and keep all visuals & labels cleanly ABOVE `y = 1180` so they NEVER collide with captions (`y = 1280..1650`)!
-3. ONLY call `Wd('word', lineIdx)` using words that ACTUALLY APPEAR on that exact `lineIdx` in `data/words.txt` above (lowercase alphabetic word prefix).
-4. ONLY use valid cue types from: {MIX_CUES}.
-5. Never reference undefined helpers—any topic-specific props (planets, lightning, black hole, beaker, hourglass, thermometer, etc.) MUST be cleanly implemented inside `shots.js` using Canvas 2D primitives (`ctx`, `rr`, `circle`, `ell`, `line`, `C`).
-6. Output ONLY raw valid JavaScript code for `src/shots.js` (inside a single ```js block or raw JS)."""
+1. Must export `export function buildShots()` returning `{{ shots: S, cues: CUES }}` matching the reference `example/src/shots.js`.
+2. Create ONE shot per line (`S01` at `0`, `S02` at `cut(1)`, ..., up to `S{n_lines:02d}` at `cut({n_lines - 1})`). Every shot MUST keep the camera moving (`cam` + `zoom`), animate shapes smoothly as pure functions of `(lt, d, t)`, and keep all visuals & labels cleanly ABOVE `y = 1180` so they NEVER collide with captions (`y = 1280..1650`)!
+3. TONY LAB CHARACTER SHEET RULES (mandatory for every video):
+   - Feature our cel-shaded host **Tony (`K.man`)** in AT LEAST 3 shots:
+     a) `S01` opening hook in `K.room()` with Tony reacting (`K.man({{ x: 540, y: 1180, s: 1.6, ... }})`, expressive `eyes: 'wide'|'n'`, `mouth: 'o'|'smile'|'smirk'`, `brow`, `K.ARM.*`, `K.shockLines`).
+     b) At least one mid-video `K.xray(t)` shot with `K.man({{ ..., xray: true }})` OR an animated host/lab demonstration shot.
+     c) Final shot `S{n_lines:02d}` back in `K.room()` with Tony facing the camera (`K.ARM.point` with finger wag or `smirk`/`grin`).
+   - Draw bold, large, unmistakable flat-shaded 2D props, organs, vehicles, planets, or diagrams (`>= 80px` silhouettes, `K.pill` / `K.tag` callouts, `K.arrow`, `K.warning`, `K.redX`, `K.burst`). NEVER use tiny `4px` dots or sparse near-blank frames!
+4. ONLY call `Wd('word', lineIdx)` using words that ACTUALLY APPEAR on that exact `lineIdx` in `data/words.txt` above (lowercase alphabetic word prefix).
+5. ONLY use valid cue types from: {MIX_CUES}.
+6. Never reference undefined helpers—any topic-specific props (planets, brain, lightning, submarine, car, hourglass, thermometer, etc.) MUST be cleanly implemented inside `shots.js` using Canvas 2D primitives (`ctx`, `rr`, `circle`, `ell`, `line`, `C`).
+7. Output ONLY raw valid JavaScript code for `src/shots.js` (inside a single ```js block or raw JS)."""
 
 
 def _autofix_shots_js(proj: Path) -> None:
@@ -388,10 +394,24 @@ def _autofix_shots_js(proj: Path) -> None:
         return f"Wd({quote}{replacement}{quote}, {line_idx}"
 
     code = re.sub(r"Wd\(\s*(['\"])([^'\"]+)\1\s*,\s*(\d+)", _fix_wd, code)
+
+    # 3. Clamp out-of-range L(n), Le(n), and cut(n) calls to valid line indices (0..max_line)
+    def _fix_line_ref(m: re.Match[str]) -> str:
+        fn_name, idx_str = m.group(1), m.group(2)
+        idx = int(idx_str)
+        if idx <= max_line:
+            return m.group(0)
+        if fn_name in ("L", "Le"):
+            print(f"[shots-autofix] clamped {fn_name}({idx}) -> Le({max_line})", flush=True)
+            return f"Le({max_line})"
+        print(f"[shots-autofix] clamped {fn_name}({idx}) -> {fn_name}({max_line})", flush=True)
+        return f"{fn_name}({max_line})"
+
+    code = re.sub(r"\b(Le|L|cut)\(\s*(\d+)\s*\)", _fix_line_ref, code)
     shots_path.write_text(code, encoding="utf-8")
 
 
-def generate_and_verify_shots(proj: Path, style: str) -> None:
+def generate_and_verify_shots(proj: Path, style: str) -> bool:
     """Generate src/shots.js with NVIDIA/Gemini, auto-repair via capture.mjs check, and QA via Gemini Vision."""
     prompt = _build_shots_prompt(proj, style)
     shots_path = proj / "src" / "shots.js"
@@ -481,35 +501,53 @@ Return ONLY the COMPLETE fixed `src/shots.js` ES module."""
     # Render contact sheet and run multimodal Gemini Vision QA
     _run(["node", "tools/capture.mjs", "sheet", "review/all.jpg", "1.5", "6"], cwd=proj)
     sheet_path = proj / "review" / "all.jpg"
-    qa_prompt = """Inspect this contact sheet of our 9:16 animated Short (`review/all.jpg`, time-stamped frames).
+    qa_prompt = """Inspect this contact sheet of our 9:16 Tony Lab Short (`review/all.jpg`, time-stamped frames).
 Check every frame for CRITICAL visual bugs:
-1. Blank, solid-black, or broken/frozen frames
-2. Props or labels colliding with the bottom caption zone (y 1250-1650) or off-screen
-3. Missing visual variety (same static drawing repeated across many shots)
+1. Blank, solid-black, mostly-empty, or broken/frozen frames
+2. Tiny/invisible shapes (e.g. tiny 4px dots representing major objects) instead of bold flat-2D illustrations
+3. Props or labels colliding with the bottom caption zone (y 1250-1650) or off-screen
+4. Missing visual variety (same static drawing repeated across many shots) or missing Tony host character (`K.man`) across opening/body/closing
 
-If all frames look clean, clear, legible, and varied, reply ONLY with JSON: {"status": "PASS", "notes": "..."}.
+If all frames look clean, varied, expressive, and legible, reply ONLY with JSON: {"status": "PASS", "notes": "..."}.
 If there is a real visual defect, reply ONLY with JSON: {"status": "FIX", "issues": ["specific issue with timestamp"]}. """
 
+    qa_passed = True
     try:
-        qa_raw = call_gemini(qa_prompt, image_path=sheet_path, json_mode=True, temperature=0.2)
-        qa = extract_json(qa_raw)
-        print("[vision-qa]", qa, flush=True)
-        if qa.get("status") == "FIX" and qa.get("issues"):
+        for qa_round in range(1, 3):
+            qa_raw = call_gemini(qa_prompt, image_path=sheet_path, json_mode=True, temperature=0.2)
+            qa = extract_json(qa_raw)
+            print(f"[vision-qa round {qa_round}]", qa, flush=True)
+            if qa.get("status") != "FIX" or not qa.get("issues"):
+                qa_passed = True
+                break
+            qa_passed = False
             fix_prompt = f"""Improve `src/shots.js` to fix these visual QA issues observed in the rendered frames:
 {json.dumps(qa['issues'], indent=2)}
 
-Remember: keep all labels, pills, and main props safely above y=1180 (captions occupy y=1260..1620), ensure no blank frames, and keep every shot visually distinct.
+Remember:
+- Feature Tony (`K.man`) in opening `K.room()`, mid-video `K.xray(t)` / demo, and closing `K.room()` reaction.
+- Replace sparse or tiny dot visuals with bold, clear flat-shaded 2D props (`>= 80px`), `K.pill`/`K.tag` labels, and active motion.
+- Keep all labels, pills, and main props safely above y=1180 (captions occupy y=1260..1620), and keep every shot visually distinct.
+- Only use line indices 0..{n_lines - 1}.
 Current `src/shots.js`:
 ```js
 {shots_path.read_text(encoding='utf-8')}
 ```
 Return ONLY the complete updated `src/shots.js`."""
-            improved = call_nvidia(
-                fix_prompt,
-                system="You output ONLY a complete valid ES module in one ```js block. No commentary.",
-                temperature=0.2,
-                max_tokens=8192,
-            )
+            if qa_round == 1:
+                improved = call_nvidia(
+                    fix_prompt,
+                    system="You output ONLY a complete valid ES module in one ```js block. No commentary.",
+                    temperature=0.2,
+                    max_tokens=8192,
+                )
+            else:
+                improved = call_gemini(
+                    fix_prompt,
+                    models=GEMINI_PRO_MODELS,
+                    temperature=0.2,
+                    max_tokens=8192,
+                )
             backup = shots_path.read_text(encoding="utf-8")
             extracted_fix = extract_code(improved)
             if len(extracted_fix) > 250 and "buildShots" in extracted_fix:
@@ -520,13 +558,15 @@ Return ONLY the complete updated `src/shots.js`."""
             cues2 = _run(["node", "tools/capture.mjs", "cues"], cwd=proj, check=False) if (chk2.returncode == 0 and "CHECK OK" in chk2.stdout) else chk2
             if chk2.returncode == 0 and "CHECK OK" in chk2.stdout and cues2.returncode == 0:
                 _run(["node", "tools/capture.mjs", "sheet", "review/all.jpg", "1.5", "6"], cwd=proj)
+                qa_passed = True
             else:
-                print("[vision-qa] patch failed check, reverting to verified version", flush=True)
+                print(f"[vision-qa] round {qa_round} patch failed check, reverting to verified version", flush=True)
                 shots_path.write_text(backup, encoding="utf-8")
                 _run(["node", "tools/capture.mjs", "check"], cwd=proj)
                 _run(["node", "tools/capture.mjs", "cues"], cwd=proj)
     except Exception as exc:
         print(f"[vision-qa] skipped non-fatal QA error: {exc}", flush=True)
+    return qa_passed
 
 
 def generate_metadata(topic_info: dict[str, Any], script_data: dict[str, Any]) -> dict[str, Any]:
@@ -546,7 +586,11 @@ Rules:
 Return ONLY valid JSON: {{"title": "...", "description": "...", "tags": [...]}}."""
 
     raw = call_gemini(prompt, json_mode=True, temperature=0.5)
-    meta = extract_json(raw)
+    try:
+        meta = extract_json(raw)
+    except Exception:
+        raw = call_nvidia(prompt + "\n\nReturn ONLY strict valid JSON.", temperature=0.3)
+        meta = extract_json(raw)
     return meta
 
 
@@ -584,9 +628,10 @@ def produce_segment(
     no_voice: bool = False,
     slug_prefix: str = "",
     draft: bool = False,
-) -> tuple[Path, dict[str, Any], Path]:
+) -> tuple[Path, dict[str, Any], Path, bool]:
     """Script, voice, animate, QA, mix, and render one complete Short/chapter MP4."""
-    style = topic_info["style"]
+    style = "inside-out"
+    topic_info["style"] = style
     print(f"[2/6] Writing & auditing script.json ({topic_info['topic']}, style={style})...", flush=True)
     script_data = write_script(topic_info)
 
@@ -608,7 +653,7 @@ def produce_segment(
         _run([py, str(SKILL_DIR / "scripts" / "words.py"), str(proj)])
 
     print("[4/6] Generating & validating 2D animation (src/shots.js)...", flush=True)
-    generate_and_verify_shots(proj, style)
+    qa_ok = generate_and_verify_shots(proj, style)
     sanitize_cues(proj)
 
     if not no_voice:
@@ -623,7 +668,7 @@ def produce_segment(
     if draft:
         cap_cmd.append("--draft")
     _run(cap_cmd, cwd=proj)
-    return proj, script_data, out_mp4
+    return proj, script_data, out_mp4, qa_ok
 
 
 def main() -> None:
@@ -631,20 +676,20 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(description="The Tony Lab automated Shorts pipeline")
     parser.add_argument("--topic", default="", help="Optional fixed topic")
-    parser.add_argument("--style", default="auto", choices=("auto", *ALLOWED_STYLES))
+    parser.add_argument("--style", default="inside-out", choices=("inside-out", "auto"))
     parser.add_argument("--privacy", default="public", choices=("public", "unlisted", "private"))
     parser.add_argument("--dry-run", action="store_true", help="Render video without uploading to YouTube")
     parser.add_argument("--no-voice", action="store_true", help="Use estimate.py instead of Kokoro+Whisper")
+    parser.add_argument("--draft", action="store_true", help="Render in fast draft mode")
     parser.add_argument("--out-dir", default="", help="Optional output copy folder for rendered MP4 & sheet")
     args = parser.parse_args()
 
     history = load_history()
 
     if args.topic:
-        style = args.style if args.style in ALLOWED_STYLES else "inside-out"
         topic_info = {
             "topic": args.topic,
-            "style": style,
+            "style": "inside-out",
             "hook_question": args.topic,
             "key_twist": "",
             "visual_anchor": "",
@@ -652,12 +697,12 @@ def main() -> None:
         }
     else:
         print("[1/6] Discovering viral US topic with Gemini + NVIDIA...", flush=True)
-        topic_info = discover_topic(history, args.style)
+        topic_info = discover_topic(history, "inside-out")
 
-    style = topic_info["style"]
+    style = "inside-out"
     print(f"[topic] {topic_info['topic']} (style={style})", flush=True)
 
-    proj, script_data, out_mp4 = produce_segment(topic_info, no_voice=args.no_voice)
+    proj, script_data, out_mp4, qa_ok = produce_segment(topic_info, no_voice=args.no_voice, draft=args.draft)
     slug = proj.name
 
     meta = generate_metadata(topic_info, script_data)
@@ -675,14 +720,19 @@ def main() -> None:
         print(f"[done] Dry run complete. Rendered: {out_mp4}", flush=True)
         return
 
-    print(f"[6/6] Uploading Short to YouTube ({args.privacy})...", flush=True)
+    privacy = args.privacy
+    if not qa_ok and privacy == "public":
+        print("[qa-gate] Vision QA repair could not be verified; downgrading upload privacy to 'unlisted'", flush=True)
+        privacy = "unlisted"
+
+    print(f"[6/6] Uploading Short to YouTube ({privacy})...", flush=True)
     res = upload_video(
         out_mp4,
         title=meta["title"],
         description=meta["description"],
         tags=meta.get("tags", ["shorts", "whatif", "facts", "science"]),
         category_id="27",
-        privacy_status=args.privacy,
+        privacy_status=privacy,
     )
     vid = res.get("id", "")
     yt_url = f"https://www.youtube.com/shorts/{vid}" if vid else ""
@@ -695,7 +745,7 @@ def main() -> None:
             "style": style,
             "video_id": vid,
             "url": yt_url,
-            "privacy": args.privacy,
+            "privacy": privacy,
             "published_at": datetime.now(timezone.utc).isoformat(),
             "sources": script_data.get("sources", []),
         }

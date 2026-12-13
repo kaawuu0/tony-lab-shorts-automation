@@ -1,12 +1,12 @@
 {
   "brand_name": "The Tony Lab",
-  "handle": "@TheTonyLab",
+  "handle": "@thetonylab",
   "backup_handles": ["@TonyLabHQ", "@TonyLabShow", "@InsideTonyLab", "@TonyLabScience"],
   "country": "United States",
   "language": "en-US",
   "niche": "Fact-Based 2D Explainers: Science, Human Body, Space, Survival & Weird History (Zack D. Films style)",
   "primary_style": "inside-out",
-  "secondary_styles": ["stick-story", "paper-atlas"],
+  "secondary_styles": [],
   "topic_pillars": [
     "What Happens If (Physics, Space & Extreme Scenarios)",
     "Human Body & Everyday Science Mysteries",

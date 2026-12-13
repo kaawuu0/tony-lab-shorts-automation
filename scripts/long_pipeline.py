@@ -29,7 +29,7 @@ from pipeline import (
 from youtube_upload import set_thumbnail, upload_video
 
 FONT_BLACK = SKILL_DIR / "styles" / "inside-out" / "example" / "fonts" / "Inter-Black.otf"
-FONT_BOLD = SKILL_DIR / "styles" / "stick-story" / "example" / "fonts" / "Inter-ExtraBold.otf"
+FONT_BOLD = SKILL_DIR / "styles" / "deep-dive" / "example" / "fonts" / "Inter-ExtraBold.otf"
 AVATAR_PATH = ROOT / "branding" / "avatar.png"
 
 
@@ -91,7 +91,8 @@ AVOID repeating these past topics:
 {past_text}
 
 Rules:
-- Assign each chapter a visual style from {list(ALLOWED_STYLES)} (favor 'inside-out' for science/body/physics, 'stick-story' for survival, 'paper-atlas' for history/earth).
+- Every chapter MUST use style `"inside-out"` (The Tony Lab cel-shaded host rig + X-ray cutaways + flat 2D diagrams).
+- Focus on high-visual science, human body, space, physics, or weird history facts that work brilliantly in flat 2D animation with Tony as host.
 - Each chapter's `topic` and `hook_question` must smoothly advance the overarching episode without duplicating another chapter.
 - `thumbnail_hook`: 2 to 4 ALL-CAPS punchy words for the 1280x720 thumbnail (e.g., "YOUR BODY REACTS").
 - `sources`: 2 real authoritative source strings (NASA, Mayo Clinic, NOAA, CDC, Smithsonian, Britannica).
@@ -110,20 +111,24 @@ Return ONLY valid JSON:
       "topic": "Specific chapter explainer topic",
       "hook_question": "Smooth narration bridge/question into this chapter",
       "key_twist": "Main surprising scientific takeaway (<= 95 chars)",
-      "visual_anchor": "Concrete 2D visuals to animate"
+      "visual_anchor": "Concrete 2D visuals to animate with Tony"
     }}
   ]
 }}"""
 
     draft_raw = call_gemini(prompt, models=GEMINI_PRO_MODELS, json_mode=True, temperature=0.65, max_tokens=8192)
-    episode = extract_json(draft_raw)
+    try:
+        episode = extract_json(draft_raw)
+    except Exception:
+        draft_raw = call_nvidia(prompt + "\n\nReturn ONLY strict valid JSON.", temperature=0.3, max_tokens=8192)
+        episode = extract_json(draft_raw)
 
     audit_prompt = f"""Audit and tighten this {num_chapters}-chapter YouTube Deep Dive plan for maximum retention and scientific accuracy:
 {json.dumps(episode, indent=2)}
 
 Ensure:
 - `chapters` has EXACTLY {num_chapters} items.
-- Every `style` is in {list(ALLOWED_STYLES)}.
+- Every chapter's `style` is `"inside-out"`.
 - `youtube_title` <= 62 chars, `thumbnail_hook` is 2-4 ALL-CAPS words.
 Return ONLY valid JSON matching the exact schema."""
 
@@ -133,11 +138,20 @@ Return ONLY valid JSON matching the exact schema."""
         temperature=0.2,
         max_tokens=8192,
     )
-    polished = extract_json(polished_raw)
+    try:
+        polished = extract_json(polished_raw)
+    except Exception:
+        polished_raw = call_gemini(
+            audit_prompt,
+            models=GEMINI_PRO_MODELS,
+            json_mode=True,
+            temperature=0.2,
+            max_tokens=8192,
+        )
+        polished = extract_json(polished_raw)
     chapters = polished.get("chapters") or episode.get("chapters") or []
     for ch in chapters:
-        if ch.get("style") not in ALLOWED_STYLES:
-            ch["style"] = "inside-out"
+        ch["style"] = "inside-out"
         ch.setdefault("sources", polished.get("sources") or episode.get("sources") or [])
     polished["chapters"] = chapters[:num_chapters]
     return polished
@@ -256,11 +270,17 @@ def render_thumbnail(out_png: Path, *, hook_text: str, badge_text: str = "FULL B
     draw.rounded_rectangle((62, 76, 440, 144), radius=16, fill="#FFD43B")
     draw.text((88, 92), badge_text[:18], font=_font(FONT_BLACK, 32), fill="#141C28")
 
-    words = textwrap.wrap(hook_text.upper(), width=10)[:3]
+    upper_hook = " ".join(hook_text.upper().split())
+    words = textwrap.wrap(upper_hook, width=10)
+    for w_limit in (12, 14, 16, 20):
+        if len(words) <= 3:
+            break
+        words = textwrap.wrap(upper_hook, width=w_limit)
+    words = words[:3] or [upper_hook[:14]]
     font_size = 100
     f_big = _font(FONT_BLACK, font_size)
     max_text_w = 590
-    while font_size > 54 and any(draw.textlength(line, font=f_big) > max_text_w for line in words):
+    while font_size > 46 and any(draw.textlength(line, font=f_big) > max_text_w for line in words):
         font_size -= 6
         f_big = _font(FONT_BLACK, font_size)
     hy = 195
@@ -389,14 +409,16 @@ def main() -> None:
     print(f"[long-topic] {ep_title} ({len(ep['chapters'])} chapters)", flush=True)
 
     chapter_records: list[dict[str, Any]] = []
+    all_qa_ok = True
     for idx, ch in enumerate(ep["chapters"], start=1):
         print(f"\n[long 2/5] Producing Chapter {idx}/{len(ep['chapters'])}: {ch['chapter_title']}", flush=True)
-        proj, script_data, out_mp4 = produce_segment(
+        proj, script_data, out_mp4, qa_ok = produce_segment(
             ch,
             no_voice=args.no_voice,
             slug_prefix=f"ch{idx:02d}-",
             draft=args.draft,
         )
+        all_qa_ok = all_qa_ok and qa_ok
         chapter_records.append({"chapter": ch, "proj": proj, "script": script_data, "mp4": out_mp4})
 
     ts = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M")
@@ -455,14 +477,19 @@ def main() -> None:
         print(f"[long 4/5] Dry run complete. Rendered 1920x1080 MP4: {out_mp4}", flush=True)
         return
 
-    print(f"[long 5/5] Uploading 16:9 episode to YouTube ({args.privacy})...", flush=True)
+    privacy = args.privacy
+    if not all_qa_ok and privacy == "public":
+        print("[qa-gate] One or more chapters failed Vision QA repair; downgrading upload privacy to 'unlisted'", flush=True)
+        privacy = "unlisted"
+
+    print(f"[long 5/5] Uploading 16:9 episode to YouTube ({privacy})...", flush=True)
     res = upload_video(
         out_mp4,
         title=meta["title"],
         description=meta["description"],
         tags=tags,
         category_id="27",
-        privacy_status=args.privacy,
+        privacy_status=privacy,
         is_short=False,
     )
     vid = res.get("id", "")
@@ -475,10 +502,10 @@ def main() -> None:
             "format": "long",
             "topic": ep.get("episode_topic", ep_title),
             "title": meta["title"],
-            "style": "multi-chapter-16x9",
+            "style": "inside-out-16x9",
             "video_id": vid,
             "url": yt_url,
-            "privacy": args.privacy,
+            "privacy": privacy,
             "published_at": datetime.now(timezone.utc).isoformat(),
             "sources": ep.get("sources", []),
         }

@@ -176,10 +176,6 @@ def call_gemini(
                             time.sleep(2)
                             continue
                         break
-                if with_search and last_err and "HTTP 429" in str(last_err):
-                    break
-            if with_search and last_err and "HTTP 429" in str(last_err):
-                break
 
     if fallback_nvidia and image_path is None and os.environ.get("NVIDIA_API_KEY", "").strip():
         print(f"[ai] Gemini unavailable ({last_err}); falling back to NVIDIA NIM...", flush=True)

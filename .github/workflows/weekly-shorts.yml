@@ -12,15 +12,12 @@ on:
         default: ""
         type: string
       style:
-        description: "2D visual style"
+        description: "2D visual style (locked to The Tony Lab character sheet style)"
         required: false
-        default: "auto"
+        default: "inside-out"
         type: choice
         options:
-          - auto
           - inside-out
-          - stick-story
-          - paper-atlas
       privacy_status:
         description: "YouTube upload privacy"
         required: false
@@ -96,7 +93,7 @@ jobs:
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
           TOPIC_INPUT: ${{ inputs.topic || '' }}
-          STYLE_INPUT: ${{ inputs.style || 'auto' }}
+          STYLE_INPUT: ${{ inputs.style || 'inside-out' }}
           PRIVACY_INPUT: ${{ inputs.privacy_status || 'public' }}
           DRY_RUN_INPUT: ${{ inputs.dry_run || false }}
         run: |
