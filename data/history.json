@@ -2,5 +2,19 @@
   "channel_id": "UCz4pLyXihguW3i5xSqGLKXQ",
   "channel_name": "The Tony Lab",
   "handle": "@thetonylab",
-  "videos": []
+  "videos": [
+    {
+      "topic": "Brain Autophagy from Sleep Deprivation",
+      "title": "Why Sleep Deprivation Makes Your Brain Eat Itself",
+      "style": "inside-out",
+      "video_id": "fQGHl-vbs4Y",
+      "url": "https://www.youtube.com/shorts/fQGHl-vbs4Y",
+      "privacy": "unlisted",
+      "published_at": "2026-12-13T09:36:14.391619+00:00",
+      "sources": [
+        "Journal of Neuroscience, 'Sleep Loss Promotes Astrocytic Phagocytosis and Microglial Activation in Mouse Cerebral Cortex'",
+        "New Scientist, 'The brain starts to eat itself after chronic sleep deprivation'"
+      ]
+    }
+  ]
 }
