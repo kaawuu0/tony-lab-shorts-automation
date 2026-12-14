@@ -469,9 +469,11 @@ def _autofix_shots_js(proj: Path) -> None:
 
 
 def _shots_has_visuals(code: str) -> bool:
-    """Ensure src/shots.js is a complete buildShots module with real K.* rig/scene calls, not empty stubs."""
+    """Ensure src/shots.js is a complete buildShots ES module with real K.* rig/scene calls, not prose or stubs."""
+    head_ok = code.lstrip().startswith(("import ", "//", "/*"))
     return (
-        "buildShots" in code
+        head_ok
+        and "export function buildShots" in code
         and len(code) >= 1200
         and len(re.findall(r"\bK\.\w+\s*\(", code)) >= 4
     )
@@ -552,7 +554,17 @@ CURRENT `src/shots.js`:
 ```
 
 Return ONLY the COMPLETE fixed `src/shots.js` ES module."""
-        if attempt in (1, 2):
+        if attempt == 1 and syntax.returncode != 0:
+            print("[check] initial shots.js had syntax/prose error, regenerating from storyboard...", flush=True)
+            fixed = call_gemini(
+                prompt,
+                models=GEMINI_PRO_MODELS,
+                system="You are an expert HTML5 Canvas 2D animator and JavaScript engineer. Output ONLY raw ES module code starting with `import`.",
+                temperature=0.35,
+                max_tokens=12288,
+                fallback_nvidia=True,
+            )
+        elif attempt in (1, 2):
             fixed = call_nvidia(
                 repair_prompt,
                 system="You output ONLY a complete valid ES module in one ```js block. No commentary.",
