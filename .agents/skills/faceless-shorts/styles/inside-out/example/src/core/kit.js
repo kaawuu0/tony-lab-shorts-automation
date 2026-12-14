@@ -1419,3 +1419,105 @@ export function thermometer(x, y, h = 360, frac = 0.7, label = '') {
   }
   ctx.restore();
 }
+
+/** Detailed cel-shaded satellite with gold foil bus, solar-panel wings, dish & optional damage */
+export function satellite(x, y, s = 1, rot = 0, damaged = false, t = 0) {
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.scale(s, s);
+  // Solar panel wings (left & right)
+  for (const sd of [-1, 1]) {
+    const px = sd < 0 ? -250 : 70;
+    rr(px, -48, 180, 96, 10); ctx.fillStyle = '#1E5B94'; ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = C.ink; ctx.stroke();
+    ctx.strokeStyle = C.cyan; ctx.lineWidth = 2.5; ctx.globalAlpha = 0.65;
+    for (let gx = px + 36; gx < px + 170; gx += 36) line([[gx, -44], [gx, 44]], C.cyan, 2.5);
+    line([[px + 4, 0], [px + 176, 0]], C.cyan, 2.5);
+    ctx.globalAlpha = 1;
+    line([[sd * 56, 0], [sd * 70, 0]], '#8FA3B8', 10);
+  }
+  // Gold thermal-foil main body
+  rr(-58, -68, 116, 136, 16); ctx.fillStyle = '#E6A817'; ctx.fill();
+  ctx.save(); rr(-58, -68, 116, 136, 16); ctx.clip();
+  ctx.fillStyle = '#C4830A'; ctx.fillRect(10, -68, 52, 136);
+  ctx.restore();
+  rr(-58, -68, 116, 136, 16); ctx.lineWidth = 6; ctx.strokeStyle = C.ink; ctx.stroke();
+  // Dish antenna at top
+  ctx.beginPath(); ctx.arc(0, -104, 46, 0.15 * Math.PI, 0.85 * Math.PI); ctx.closePath();
+  ctx.fillStyle = '#D6E2EE'; ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = C.ink; ctx.stroke();
+  line([[0, -82], [0, -118]], C.ink, 5); circle(0, -120, 7, C.cyan);
+  if (damaged) {
+    line([[-26, -34], [12, 8], [-8, 36], [28, 56]], C.red, 6);
+    glow(C.yellow, 14, () => {
+      const a = 0.6 + 0.4 * Math.sin(t * 14);
+      ctx.globalAlpha = a; burst(14, 10, 0.42, 1);
+    });
+  }
+  ctx.restore();
+}
+
+/** Cel-shaded PCB circuit board with central microchip, traces, surge pulses & fried state */
+export function circuitBoard(x, y, w = 680, h = 460, surge = 0, fried = false) {
+  ctx.save(); ctx.translate(x, y);
+  rr(-w / 2, -h / 2, w, h, 24); ctx.fillStyle = fried ? '#1D1821' : '#12382B'; ctx.fill();
+  ctx.lineWidth = 7; ctx.strokeStyle = C.ink; ctx.stroke();
+  // Copper / cyan circuit traces
+  const traceCol = fried ? '#4A3A3A' : (surge > 0.2 ? C.yellow : C.cyan);
+  const traces = [
+    [[-w * 0.42, -h * 0.28], [-120, -h * 0.28], [-80, -40]],
+    [[-w * 0.42, h * 0.22], [-140, h * 0.22], [-80, 40]],
+    [[w * 0.42, -h * 0.24], [130, -h * 0.24], [80, -35]],
+    [[w * 0.42, h * 0.26], [120, h * 0.26], [80, 45]],
+    [[0, -h * 0.4], [0, -70]], [[0, h * 0.4], [0, 70]],
+  ];
+  for (const pts of traces) {
+    line(pts, traceCol, 7);
+    circle(pts[0][0], pts[0][1], 10, traceCol);
+  }
+  // Central microchip
+  rr(-84, -84, 168, 168, 18); ctx.fillStyle = '#1E242E'; ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = C.ink; ctx.stroke();
+  for (let p = -56; p <= 56; p += 28) {
+    ctx.fillStyle = '#B8C4D4';
+    ctx.fillRect(-102, p - 6, 18, 12); ctx.fillRect(84, p - 6, 18, 12);
+    ctx.fillRect(p - 6, -102, 12, 18); ctx.fillRect(p - 6, 84, 12, 18);
+  }
+  ctx.font = '900 28px Inter'; ctx.fillStyle = fried ? C.red : C.cyan; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(fried ? 'FRIED' : 'CPU', 0, 2);
+  if (surge > 0.1) {
+    glow(C.yellow, 20, () => {
+      bolt(-160, -90, 0.55, C.yellow); bolt(170, 80, 0.55, C.yellow);
+    });
+  }
+  if (fried) redX(0, 0, 0.52, 0.9);
+  ctx.restore();
+}
+
+/** Multi-layered cel-shaded explosion / plasma fireball with shockwave ring (p = 0..1) */
+export function explosion(x, y, r = 240, p = 0.5, col = C.yellow) {
+  const k = clamp(p);
+  if (k <= 0) return;
+  ctx.save(); ctx.translate(x, y);
+  // Expanding shockwave ring
+  ctx.beginPath(); ctx.arc(0, 0, r * (0.4 + k * 1.15), 0, TAU);
+  ctx.strokeStyle = col; ctx.globalAlpha = clamp(1 - k * 0.85) * 0.8; ctx.lineWidth = 14 * (1 - k * 0.5); ctx.stroke();
+  ctx.globalAlpha = 1;
+  // Outer red-orange cloud lobes + bright yellow core
+  const sc = lerp(0.35, 1.05, Math.min(1, k * 1.4));
+  glow(col, 26, () => {
+    for (let i = 0; i < 8; i++) {
+      const a = (i * TAU) / 8 + k * 0.5, d = r * 0.44 * sc;
+      circle(Math.cos(a) * d, Math.sin(a) * d, r * 0.36 * sc, '#E8590C');
+    }
+    circle(0, 0, r * 0.56 * sc, col);
+    circle(0, 0, r * 0.30 * sc, C.white);
+  });
+  ctx.restore();
+}
+
+/** Illustrated bowling ball with 3 finger holes & cel highlight */
+export function bowlingBall(x, y, r = 130) {
+  ctx.save(); ctx.translate(x, y);
+  circle(0, 0, r, '#1D2230');
+  ctx.beginPath(); ctx.arc(r * 0.2, r * 0.2, r * 0.95, 0, TAU); ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  circle(-r * 0.32, -r * 0.34, r * 0.22, 'rgba(255,255,255,0.22)');
+  ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.lineWidth = 7; ctx.strokeStyle = C.ink; ctx.stroke();
+  for (const [hx, hy] of [[-24, -22], [18, -28], [0, 12]]) circle(hx, hy, r * 0.11, '#090B10');
+  ctx.restore();
+}

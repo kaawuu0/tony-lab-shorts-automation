@@ -52,7 +52,7 @@ K.man({
 - `K.counter(x, y, value, { prefix = '', suffix = '', label = '', col = C.yellow, size = 76 })`
 - `K.compareCard(x, y, w = 880, h = 420, { title, value, sub, color }, { title, value, sub, color }, p = 1)`
 - `K.progressRing(x, y, r = 130, frac, label = '', col = C.cyan)`
-- `K.planet(x, y, r = 160, type = 'earth', rot = 0)` — `'earth' | 'mars' | 'sun' | 'moon' | 'blackhole'`
+- `K.planet(x, y, r, type, rot)` · `K.satellite(x, y, s, rot, damaged, t)` · `K.circuitBoard(x, y, w, h, surge, fried)` · `K.explosion(x, y, r, p, col)` · `K.bowlingBall(x, y, r)`
 - `K.dna(x, y, h = 420, t)` · `K.atom(x, y, r = 160, t)` · `K.thermometer(x, y, h = 360, frac, label = '')`
 - `K.brain(x, y, s = 1, pulse = 0, glowOn = false)` · `K.cell(x, y, r = 150, t = 0, label = '')`
 - `K.heart(x, y, s = 1, beat = 0)` · `K.stomach(x, y, s = 1, pulse = 0)` · `K.earth(x, y, r = 180, rot = 0)`
@@ -66,9 +66,10 @@ K.man({
 - `K.pill(text, x, y, size = 50, bg = C.ink, fg = C.white, sc = 1)` · `K.tag(text, x, y, tx, ty, size = 54, sc = 1)`
 - `K.redX(x, y, s = 0.95, a = 1)` · `K.warning(x, y, s)` · `K.arrow(x, y, len, ang, a)` · `K.bolt(x, y, s, col)` · `K.flame(x, y, s, t)` · `K.drop(x, y, s, col)` · `K.burst(x, y, s, a)` · `K.shockLines(x, y, r, a)` · `K.speedLines(x, y, a)`
 
-## 4. Five Proven Shot Layout Archetypes
+## 4. Visual Storytelling & Layout Archetypes
+**WATCH-WITH-SOUND-OFF RULE:** Every shot MUST show real illustrated objects interacting (never floating words like `BOUNCE` or `PLASMA` alone, and NEVER use `xray: true` on non-human-body topics!).
 1. **Host Hook**: `K.labScene(t)` + `K.man({ x: 540, y: 1120, s: 1.45, t, mouth: 'talk', rim: 'cyan', arm: K.ARM.shrug })` + `K.pill(..., 540, 175)`.
-2. **X-Ray Cutaway**: `trans: 'xrayScan'`, `K.xray(t)` + `K.man({ x: 540, y: 1050, s: 1.15, t, xray: true, organ: 'heart' })` + `K.xrayHotspot(...)` + `K.tag(...)`.
-3. **Microscope / Macro Dive**: `trans: 'zoomThrough'`, `K.macroBg(t)` + `K.loupe(540, 680, 260, ...)` + `K.counter(540, 1060, ...)`.
-4. **Data / Myth-Bust**: `K.barChart` or `K.compareCard` or `K.calendar` centered at `(540, 680)` + `K.redX(540, 680, 0.95, a)` + `impulses`.
-5. **Twist Outro**: `K.labScene(t)` + `K.man({ x: 540, y: 1140, s: 1.55, t, mouth: 'smirk', rim: 'cyan', arm: K.ARM.point, finger: Math.sin(lt * 11) * 0.3 })`.
+2. **X-Ray Cutaway (ANATOMY/MEDICAL TOPICS ONLY)**: `trans: 'xrayScan'`, `K.xray(t)` + `K.man({ x: 540, y: 1050, s: 1.15, t, xray: true, organ: 'heart' })` + `K.xrayHotspot(...)` + `K.tag(...)`.
+3. **Illustrated Mechanism / Space / Tech**: `K.spaceScene(t)` + `K.satellite(...)` + `K.explosion(...)` or `K.circuitBoard(...)` or custom multi-part Canvas 2D scene (`400x400px+` focal artwork).
+4. **Microscope / Comparison**: `K.loupe(540, 680, 250, ...)` or `K.splitScreen(...)` with real illustrated objects (`K.bowlingBall`, `K.planet`, `K.cell`).
+5. **Twist Outro**: `K.labScene(t)` + `K.man({ x: 540, y: 1140, s: 1.55, t, mouth: 'smirk', rim: 'cyan', arm: K.ARM.point, finger: Math.sin(lt * 11) * 0.3 })` — NEVER cover Tony's face with a prop or label.

@@ -303,17 +303,19 @@ Script:
 Timed Lines:
 {json.dumps(lines, indent=2)}
 
-CORE VISUAL PRINCIPLE — HIGH-CRAFT FLAT-2D GRAPHIC DESIGN (NO CRUDE OVALS):
-- Tony (`K.man`) is the recurring host anchor (Hook shot 0 in `K.labScene(t)` or `K.room()`, 1-2 X-ray/reaction beats using `K.man({{ ..., xray: true }})`, and Outro shot {n_lines - 1} reacting to camera). NEVER hand-draw a substitute host out of circles/ovals—always call `K.man(...)`.
-- For non-host shots, NEVER invent crude animals or vehicles out of 2-3 basic ovals/triangles. Instead, build rich, crisp flat-2D scenes using our vector `kit.js` components:
-  - Environments: `K.labScene(t)`, `K.xray(t)`, `K.spaceScene(t)`, `K.oceanScene(t)`, `K.skyScene(t)`, `K.macroBg(t, ...)`, `K.insideStomach(t)`, `K.splitScreen(...)`
-  - Vector Props & Visualizers: `K.brain`, `K.cell`, `K.earth`, `K.heart`, `K.stomach`, `K.gauge`, `K.barChart`, `K.barCompare`, `K.dotGrid`, `K.timelinePill`, `K.explodedLayers`, `K.xrayHotspot`, `K.calendar`, `K.stopwatch`, `K.bolt`, `K.flame`, `K.drop`, `K.chomper`, `K.warning`, `K.redX`, `K.arrow`, `K.burst`
-  - Plus clean multi-part geometric diagrams (cel-shaded layers, glowing particles, flow arrows, `K.tag` callouts).
+CORE VISUAL PRINCIPLE — WATCH-WITH-SOUND-OFF ILLUSTRATED STORYTELLING:
+- Every shot MUST look like a frame from a Kurzgesagt / Zack D. Films explainer: a viewer with SOUND OFF and NO CAPTIONS must immediately see WHAT IS HAPPENING visually!
+- **ANATOMY vs NON-ANATOMY RULE:**
+  - Use `K.man({{ ..., xray: true }})`, `K.stomach`, `K.heart`, `K.brain`, `K.lungs` ONLY when the topic is about the human body / biology / medicine!
+  - For space, physics, engineering, nature, or history topics, ONLY show Tony (`K.man`) in Hook shot 0 (`K.labScene(t)`) and Outro shot {n_lines - 1} (`K.labScene(t)`). NEVER put an X-ray human skeleton in a space/tech/physics shot!
+- **STRICTLY BANNED:**
+  - NEVER design a shot that is just floating words (`"BOUNCE"`, `"DENT"`, `"PLASMA"`, `"SYSTEM FAILURE"`) or plain labeled rectangles (`"BOWLING BALL"` written on a square). Always draw the REAL illustrated objects interacting (e.g., `K.satellite`, `K.explosion`, `K.circuitBoard`, `K.bowlingBall`, `K.loupe`, `K.planet`, `K.dna`, `K.atom`, or custom multi-part Canvas 2D objects like a metal hull cross-section, crater, spacecraft, virus, or ocean wave).
+  - NEVER cover Tony's face or chest with a stopwatch, pill, or floating label.
 - NEVER use the same background and layout on two consecutive shots.
-- Every `header_pill` must be `1-3` uppercase words at `x=540, y=175` (`size >= 44`, never `size < 36` and never over Tony's face).
+- Every `header_pill` must be `1-3` uppercase words at `x=540, y=175` (`size >= 44`, never over Tony's face).
 
 Return ONLY a valid JSON array of {n_lines} objects (one per line `0..{n_lines - 1}`), each with keys:
-"line" (int), "scene_mode" (string), "environment" (string), "focal_layout" ("Host Hook"|"X-Ray Cutaway"|"Microscope Dive"|"Data Myth-Bust"|"Twist Outro"), "transition" ("cut"|"whip"|"zoomThrough"|"xrayScan"|"irisWipe"), "rim_light" ("cyan"|"gold"|"red"|"none"), "tony" ("full"|"xray"|"corner"|"none"), "custom_drawings" (array of 2-3 specific visual elements to draw), "motion" (string), "header_pill" (short 1-3 word uppercase badge or "")."""
+"line" (int), "literal_visual" (string: concrete 1-sentence description of the illustrated scene someone sees with sound off), "scene_mode" (string), "environment" (string), "focal_layout" ("Host Hook"|"X-Ray Cutaway"|"Illustrated Mechanism"|"Microscope Comparison"|"Twist Outro"), "transition" ("cut"|"whip"|"zoomThrough"|"xrayScan"|"irisWipe"), "rim_light" ("cyan"|"gold"|"red"|"none"), "tony" ("full"|"xray"|"none"), "custom_drawings" (array of 2-3 specific illustrated objects/diagrams to draw), "motion" (string), "header_pill" (short 1-3 word uppercase badge or "")."""
 
     raw = call_gemini(prompt, models=GEMINI_PRO_MODELS, json_mode=True, temperature=0.6, max_tokens=8192)
     try:
@@ -374,17 +376,13 @@ EXACT AVAILABLE WORDS FOR `Wd(word, line)` (`data/words.txt`):
 HARD TECHNICAL RULES:
 1. Must export `export function buildShots()` returning `{{ shots: S, cues: CUES }}` matching the reference `example/src/shots.js`.
 2. Create ONE shot per line (`S01` at `0`, `S02` at `cut(1)`, ..., up to `S{n_lines:02d}` at `cut({n_lines - 1})`). Every shot MUST keep the camera moving (`cam` + `zoom`), animate shapes smoothly as pure functions of `(lt, d, t)`, and keep all visuals & labels cleanly ABOVE `y = 1180` so they NEVER collide with captions (`y = 1280..1650`)!
-3. HIGH-CRAFT 2D VISUAL & COMPOSITION RULES (ONE FOCAL SUBJECT PER SHOT):
-   - ALWAYS call `K.man(...)` whenever Tony appears (Hook `S01` in `K.labScene(t)` or `K.room()`, mid-video `K.xray(t)` / `K.man({{ ..., xray: true }})`, and Outro `S{n_lines:02d}` facing camera). NEVER hand-draw a substitute character or put `timelinePill`/`pill` over Tony's face!
-   - **ONE FOCAL SUBJECT PER SHOT** centered cleanly around `(540, 680)` inside `y = 300..1080`! Do NOT scatter 2–3 unrelated widgets into corners (`dotGrid` cut off at `x=60, y=60`, `flame` overlapping `explodedLayers` labels, or `warning` overlapping `calendar`).
-   - Exact `kit.js` signatures (NEVER pass `undefined` or swap argument order):
-     - `K.pill('TEXT', 540, 175, 50, C.ink, C.white, sc)` (`size` MUST be `46..56`, centered at `x=540, y=175`, max 1 pill per shot)
-     - `K.timelinePill(540, 960, 740, frac, 'LABEL', 'START', 'END')`
-     - `K.dotGrid(540, 640, 6, 4, 24, frac, {{ r: 28, gap: 22, fillCol: C.cyan, legend: '1 DOT = ...' }})`
-     - `K.barChart(540, 700, 820, 500, [{{ label: 'A', value: 10 }}, ...], p, {{ suffix: '%', deltaText: '+40%' }})`
-     - `K.explodedLayers(540, 680, 440, [{{ label: 'OUTER', color: C.shirt, thickness: 58 }}, ...], explodeFrac)` (keep centered at `x=540` with NO overlapping flames/bolts over the right-side labels!)
-     - `K.gauge(540, 740, 200, val, 'SURGE', C.red)` · `K.redX(540, 680, 0.95, alpha)` (keep `K.redX` scale `<= 1.05` so it never clips off-screen!)
-   - Use `K.labScene(t)`, `K.xray(t)`, `K.spaceScene(t)`, `K.oceanScene(t)`, `K.skyScene(t)`, `K.macroBg(t, ...)`, `K.insideStomach(t)`, `K.splitScreen(...)` cleanly without consecutive repeats.
+3. HIGH-CRAFT ILLUSTRATED STORYTELLING RULES (WATCH-WITH-SOUND-OFF TEST):
+   - Every shot MUST feature a large (`400x400px+`), immediately recognizable illustrated scene centered around `(540, 680)` inside `y = 280..1120` so a viewer watching on mute understands the science!
+   - **BANNED:**
+     1) Text-only / floating-word shots (e.g., `"BOUNCE"` vs `"DENT"` text, `"PLASMA"` word alone, or plain colored rectangles pretending to be real objects). Always draw the ACTUAL physical objects interacting using `kit.js` (`K.satellite`, `K.circuitBoard`, `K.explosion`, `K.bowlingBall`, `K.loupe`, `K.planet`, `K.dna`, `K.atom`, `K.heart`, `K.brain`, `K.stomach`, `K.cell`) AND custom multi-part Canvas 2D illustrations!
+     2) `K.man({{ xray: true }})` on non-human-body topics (never show a human skeleton for space/physics/tech topics!).
+     3) Props, stopwatches, or text labels overlapping Tony's face or chest (`y=260..900`). When Tony appears (`K.man`), pass `t` and `rim: 'cyan'` (or `'gold'`) and keep him unobstructed.
+   - Use `K.pill('TEXT', 540, 175, 50, C.ink, C.white, sc)` (`size` 46..56, max 1 pill per shot), `K.redX(540, 680, 0.95, alpha)` (`<= 1.05`), and distinct environments without consecutive repeats.
 4. ONLY call `Wd('word', lineIdx)` using words that ACTUALLY APPEAR on that exact `lineIdx` in `data/words.txt` above (lowercase alphabetic word prefix).
 5. ONLY use valid cue types from: {MIX_CUES}.
 6. Never reference undefined helpers—any topic-specific props not already in `core/kit.js` MUST be cleanly implemented inside `shots.js` using Canvas 2D primitives (`ctx`, `rr`, `circle`, `ell`, `line`, `C`, `TAU`).
@@ -592,7 +590,7 @@ Score 1-10 on these 5 rubric criteria and check for CRITICAL visual bugs:
 2. legibility (1-10): No "undefined"/"NaN", no clipped pills/labels, zero overlap with bottom captions y=1260..1580
 3. character_lighting (1-10): Tony rendered via K.man with clean rim contrast on dark scenes (never hand-drawn ovals)
 4. variety (1-10): Distinct environments/compositions across consecutive cuts
-5. fidelity (1-10): Visuals clearly illustrate the spoken science mechanism; no blank or frozen frames
+5. fidelity (1-10): WATCH-WITH-SOUND-OFF TEST — Every shot must show rich, recognizable illustrated objects interacting (satellite, explosion, circuit board, organs, etc.), NOT floating words ("BOUNCE", "PLASMA"), NOT plain labeled boxes, NOT X-ray skeletons on non-anatomy topics, and NOT props covering Tony's face!
 
 Reply ONLY with JSON:
 {"status": "PASS" | "FIX", "overall_score": 1-10, "scores": {"framing": 8, "legibility": 8, "character_lighting": 8, "variety": 8, "fidelity": 8}, "issues": ["specific issue with shot ID if status is FIX"]}
