@@ -2,10 +2,12 @@
 // Each script line has "caps": "WHAT IF *YOU | SWALLOW *GUM?"  ("|" = next caption, "*" = the yellow word).
 // Without "caps", the line is chunked automatically (2-3 words, the longest word goes yellow).
 // A chunk appears 0.05 s before its first word and stays until the next chunk (or shortly after the line ends).
-import { ctx, C, clamp, lerp, seg, eo, eob } from './lib.js';
+import { ctx, C, W, H, clamp, lerp, seg, eo, eob } from './lib.js';
 import { T, lineWords } from './timing.js';
 
-export const CAP = { x: 500, y: 1410, size: 136, maxW: 840, minY: 1260, maxY: 1580 };
+export const CAP = W > H
+  ? { x: 960, y: 940, size: 86, maxW: 1280, minY: 820, maxY: 1020 }
+  : { x: 500, y: 1410, size: 136, maxW: 840, minY: 1260, maxY: 1580 };
 let caps = [];
 
 function autoChunks(text) {
@@ -83,12 +85,12 @@ export function drawCaption(t) {
   const capY = clamp(CAP.y, minCenter, maxCenter);
 
   // Dynamic legibility scrim so captions pop over bright backgrounds without darkening the stage
-  const scrimA = clamp(lt / 0.12);
+  const scrimA = clamp(lt / 0.12), sy0 = Math.round(H * 0.59);
   ctx.save();
-  const sg = ctx.createLinearGradient(0, 1140, 0, 1920);
+  const sg = ctx.createLinearGradient(0, sy0, 0, H);
   sg.addColorStop(0, 'rgba(10, 16, 28, 0)');
   sg.addColorStop(1, `rgba(10, 16, 28, ${(0.55 * scrimA).toFixed(3)})`);
-  ctx.fillStyle = sg; ctx.fillRect(0, 1140, 1080, 780);
+  ctx.fillStyle = sg; ctx.fillRect(0, sy0, W, H - sy0);
   ctx.restore();
 
   ctx.save(); ctx.translate(CAP.x ?? 500, capY); ctx.scale(sc, sc);

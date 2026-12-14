@@ -1,6 +1,7 @@
 // Inside Out engine: canvas, palette, math and drawing primitives.
 // Every drawing function in the kit uses the shared `ctx` exported here (set once by main.js).
-export const W = 1080, H = 1920, FPS = 30;
+const _is16x9 = typeof location !== 'undefined' && new URLSearchParams(location.search).get('aspect') === '16x9';
+export const W = _is16x9 ? 1920 : 1080, H = _is16x9 ? 1080 : 1920, FPS = 30;
 export let ctx = null;
 export function setCtx(c) { ctx = c; }
 

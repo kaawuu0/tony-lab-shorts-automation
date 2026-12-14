@@ -6,6 +6,7 @@ import { buildCaptions, drawCaption, captionList } from './core/captions.js';
 import { buildShots } from './shots.js';
 
 const cv = document.getElementById('cv');
+cv.width = W; cv.height = H;
 setCtx(cv.getContext('2d'));
 const OP = (window.OP = { ready: false });
 

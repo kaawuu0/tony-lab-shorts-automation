@@ -198,7 +198,7 @@ def write_script(topic_info: dict[str, Any]) -> dict[str, Any]:
     ex_script = (SKILL_DIR / "styles" / style / "example" / "script.json").read_text(encoding="utf-8")
 
     voice_default = "am_michael"
-    speed_default = 1.05
+    speed_default = 1.07
     music_default = "bed"
 
     gem_prompt = f"""Write a complete `script.json` for a {style} YouTube Short on:
@@ -219,7 +219,7 @@ STRICT SCRIPT RULES:
 3. Write ALL numbers in `text` the way they're spoken ("seven", "twenty four", "one hundred"), NEVER digits in `text`! Digits are fine in `caps` ("7", "24").
 4. Every line's `caps` splits into 1-3 word chunks with `|` and marks EXACTLY ONE keyword with `*` (e.g., "IF YOU *FALL | INTO A *BLACK | *HOLE"). Each chunk must start with the same word (or numeric equivalent) as that moment in `text`.
 5. Last line must deliver a punchy twist/loop back to the opening question.
-6. Set "voice": "{voice_default}", "speed": {speed_default}, "lead": 0.4, "outro": 0.9, "gap": 0.28, "music": "{music_default}".
+6. Set "voice": "{voice_default}", "speed": {speed_default}, "lead": 0.35, "outro": 0.85, "gap": 0.18, "music": "{music_default}".
 
 Return ONLY valid JSON for `script.json`."""
 
@@ -271,9 +271,9 @@ Return ONLY the final corrected valid JSON object."""
     # Enforce audio defaults cleanly
     final_script.setdefault("voice", voice_default)
     final_script.setdefault("speed", speed_default)
-    final_script.setdefault("lead", 0.4)
-    final_script.setdefault("outro", 0.9)
-    final_script.setdefault("gap", 0.28)
+    final_script.setdefault("lead", 0.35)
+    final_script.setdefault("outro", 0.85)
+    final_script.setdefault("gap", 0.18)
     final_script.setdefault("music", music_default)
     return final_script
 
@@ -603,11 +603,12 @@ Set status to "FIX" if overall_score < 8 or any critical defect (blank frames, "
             qa_raw = call_gemini(qa_prompt, image_path=sheet_path, json_mode=True, temperature=0.2)
             qa = extract_json(qa_raw)
             print(f"[vision-qa round {qa_round}]", qa, flush=True)
-            if qa.get("status") != "FIX" or not qa.get("issues"):
+            if qa.get("status") != "FIX" and int(qa.get("overall_score", 8)) >= 8:
                 qa_passed = True
                 break
             qa_passed = False
-            issues_text = " ".join(str(x) for x in qa["issues"]).lower()
+            issues_text = " ".join(str(x) for x in (qa.get("issues") or [])).lower()
+            bad_ids = sorted(set(re.findall(r"\bS\d{2}\b", " ".join(str(x) for x in (qa.get("issues") or [])))))
             is_empty_frames = any(
                 w in issues_text
                 for w in ("empty", "blank", "missing all", "plain background", "plain canvas")
@@ -623,15 +624,19 @@ Set status to "FIX" if overall_score < 8 or any critical defect (blank frames, "
                     fallback_nvidia=True,
                 )
             else:
+                focus_note = (
+                    f"FOCUS SURGICALLY on fixing ONLY the failing shots ({', '.join(bad_ids)}) and keep all passing shots intact."
+                    if bad_ids else "Fix every listed issue."
+                )
                 fix_prompt = f"""Improve `src/shots.js` to fix these visual QA issues observed in the rendered frames:
-{json.dumps(qa['issues'], indent=2)}
+{json.dumps(qa.get('issues', []), indent=2)}
 
+{focus_note}
 Remember:
-- ONE focal subject centered around (540, 680) per shot—remove any cut-off corner widgets, overlapping labels, or `undefined` text!
-- ALWAYS use `K.man(...)` for Tony (never hand-draw an oval character), keep `K.redX` scale `<= 1.0`, and never place pills/bars over Tony's face (`y=260..900`).
-- Every `K.pill` MUST use `size` 46..56 centered at `x=540, y=175`.
-- Keep all visuals above y=1180 (captions occupy y=1260..1620), and only use line indices 0..{n_lines - 1}.
-- Replace any tiny `< 100px` icons or plain boxes with full-size (`260–460px`) illustrated props (`K.lungs`, `K.compareCard`, `K.loupe`, `K.satellite`, `K.circuitBoard`, `K.explosion`) and labels `>= 32px`.
+- Use `K.asset('diver'|'submarine'|'shark'|'tick'|'virus'|'rocket'|'airplane'|'volcano'|'neuron'|'burger'|'smartphone'|'skull', x, y, s)` or `K.lungs` / `K.satellite` / `K.circuitBoard` / `K.explosion` / `K.bowlingBall` / `K.compareCard` / `K.loupe` instead of plain boxes or tiny ovals!
+- Trigger key animations 1-2 frames early (`Wd('word', line) - 0.05`) and pass `t` + `rim` to `K.man`.
+- ONE focal subject centered around (540, 680) per shot—never cover Tony's face (`y=260..900`) and keep visuals above `y=1180`.
+- Every `K.pill` MUST use `size` 46..56 centered at `x=540, y=175`; all other labels `>= 32px` and props `260–460px`.
 - Storyboard reference: {json.dumps(storyboard, ensure_ascii=False)}
 Current `src/shots.js`:
 ```js

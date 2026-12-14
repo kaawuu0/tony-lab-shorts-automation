@@ -42,13 +42,19 @@ def noise(d): return rng.standard_normal(int(d * SR))
 
 # ---------- the effects ----------
 def whoosh(d=0.38, **_):
-    n = noise(d); lo, hi = lp(n, 500), lp(n, 2200)
-    k = np.sin(np.pi * np.linspace(0, 1, len(n))); x = (lo * (1 - k) + hi * k) * k ** 1.5
-    return x / (np.abs(x).max() + 1e-9) * 0.5
+    n = noise(d); lo, hi = lp(n, 450), lp(n, 2800)
+    k = np.sin(np.pi * np.linspace(0, 1, len(n))); x = (lo * (1 - k) + hi * k) * (k ** 1.4)
+    sub = sweep(140, 55, d) * (k ** 2) * 0.25
+    out = x / (np.abs(x).max() + 1e-9) * 0.55 + sub
+    return np.tanh(1.3 * out)
 def slide(d=1.0, **_):
     n = lp(noise(d), 700); e = np.sin(np.pi * np.linspace(0, 1, len(n))) ** 2
     return n / (np.abs(n).max() + 1e-9) * e * 0.35 + sweep(260, 120, d) * e * 0.08
-def pop(**_): x = sweep(560, 240, 0.11) * env(int(0.11 * SR), 0.002, 6); return lp(x, 3000) * 0.7
+def pop(**_):
+    x = sweep(640, 210, 0.11) * env(int(0.11 * SR), 0.001, 6.5)
+    click = lp(noise(0.025), 3200) * env(int(0.025 * SR), 0.001, 14) * 0.25
+    x[:len(click)] += click
+    return lp(np.tanh(1.4 * x), 3400) * 0.72
 def plop(**_): x = sweep(700, 180, 0.14) * env(int(0.14 * SR), 0.002, 5); return lp(x, 2500) * 0.6
 def gulp(**_):
     a = sweep(320, 140, 0.16) * env(int(0.16 * SR), 0.01, 4); b = sweep(240, 90, 0.2) * env(int(0.2 * SR), 0.01, 4)
@@ -72,11 +78,15 @@ def sparkle(d=1.2, **_):
         x[st:st + n] += (np.sin(2 * np.pi * f * t) + 0.3 * np.sin(4 * np.pi * f * t)) * env(n, 0.004, 6) * 0.22
     return lp(x, 4500)
 def thud(**_):
-    d = 0.35; t = tt(d); x = np.sin(2 * np.pi * (70 + 40 * np.exp(-t * 30)) * t) * env(len(t), 0.002, 7)
-    return x * 0.9 + lp(noise(d), 220) * env(len(t), 0.001, 12) * 0.3
+    d = 0.38; t = tt(d)
+    sub = np.sin(2 * np.pi * (55 + 55 * np.exp(-t * 28)) * t) * env(len(t), 0.001, 6.5)
+    punch = lp(noise(d), 260) * env(len(t), 0.001, 12) * 0.4
+    return np.tanh(1.5 * (sub * 0.95 + punch))
 def slam(**_):
-    d = 0.5; t = tt(d); x = np.sin(2 * np.pi * (60 + 60 * np.exp(-t * 25)) * t) * env(len(t), 0.002, 6)
-    return np.tanh(1.6 * (x + lp(noise(d), 1200) * env(len(t), 0.001, 10) * 0.6)) * 0.9
+    d = 0.55; t = tt(d)
+    sub = np.sin(2 * np.pi * (48 + 72 * np.exp(-t * 24)) * t) * env(len(t), 0.001, 5.5)
+    snap = bp(noise(d), 400, 2400) * env(len(t), 0.001, 14) * 0.45
+    return np.tanh(1.8 * (sub + snap)) * 0.92
 def tock(**_): d = 0.09; t = tt(d); return (np.sin(2 * np.pi * 420 * t) + 0.3 * np.sin(2 * np.pi * 840 * t)) * env(len(t), 0.001, 9) * 0.35
 def zip_(**_):
     d = 0.32; n = bp(noise(d), 400, 3000); k = np.linspace(0, 1, len(n))

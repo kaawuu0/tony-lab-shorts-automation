@@ -2,6 +2,7 @@
 // All functions draw immediately with the shared ctx, in 1080x1920 canvas pixels unless a scale is given.
 import { ctx, C, W, H, TAU, lerp, clamp, seg, eob, rnd, rr, circle, ell, line, fillAll, spring, squash, shadowPill, glow } from './lib.js';
 import { isSpeakingAt, mouthShapeAt } from './timing.js';
+export { drawAsset as asset, ASSET_NAMES } from './svg_bank.js';
 
 // ═════════════════════════ PROPS ═════════════════════════
 /** a piece of gum (pill shape). s = scale (1 = 80x52 px) */
@@ -1113,6 +1114,27 @@ function head(o) {
  *   pulse (0..1), shadow (bool), holding: (x, y) => ..., inside: [x, y, rot] }
  */
 export function man(o) {
+  if (o.xrayMix != null) {
+    const mix = clamp(o.xrayMix);
+    if (mix > 0 && mix < 1) {
+      man({ ...o, xray: false, xrayMix: undefined });
+      const scanY = lerp(-520, 660, mix), s = o.s || 1;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(o.x - 360 * s, o.y - 560 * s, 720 * s, (scanY + 560) * s);
+      ctx.clip();
+      man({ ...o, xray: true, xrayMix: undefined });
+      ctx.restore();
+      ctx.save();
+      glow(C.cyan, 18, () => {
+        ctx.fillStyle = C.cyan; ctx.fillRect(o.x - 240 * s, o.y + scanY * s - 4, 480 * s, 8);
+        ctx.fillStyle = C.white; ctx.fillRect(o.x - 240 * s, o.y + scanY * s - 2, 480 * s, 4);
+      });
+      ctx.restore();
+      return;
+    }
+    o = { ...o, xray: mix >= 1, xrayMix: undefined };
+  }
   const s = o.s || 1, XR = !!o.xray, t = o.t ?? null;
   // Idle breathing, deterministic blinking, speaking cadence & lip-sync when t is provided
   let effEyes = o.eyes || 'n', effMouth = o.mouth || 'smile';

@@ -29,7 +29,7 @@ K.man({
   mouth: 'talk',      // 'talk' (auto word lip-sync!) | 'smile' | 'smirk' | 'chew' | 'o' | 'flat' | 'grin'
   rim: 'cyan',        // 'cyan' (dark scenes) | 'gold' (room/sky) | 'red' (danger) | 'none'
   headTilt: 0, lean: 0, brow: 0, smirk: false, frown: false, look: 0,
-  xray: false, organ: 'stomach', // 'stomach' | 'heart' | 'lungs' | 'brain' | 'nerves' | 'digestive' | 'none'
+  xray: false, xrayMix: null, organ: 'stomach', // xrayMix: 0..1 smoothly dissolves clothed -> x-ray in same shot!
   pulse: 0, shadow: true,
   holding: (hx, hy) => ..., // optional prop at right hand
   inside: [ix, iy, rot],    // optional food inside body; K.foodAt(u) -> [x, y]
@@ -52,6 +52,7 @@ K.man({
 - `K.counter(x, y, value, { prefix = '', suffix = '', label = '', col = C.yellow, size = 76 })`
 - `K.compareCard(x, y, w = 880, h = 420, { title, value, sub, color }, { title, value, sub, color }, p = 1)`
 - `K.progressRing(x, y, r = 130, frac, label = '', col = C.cyan)`
+- `K.asset(name, x, y, s = 1, rot = 0)` — curated cel-shaded studio vector illustrations! Available `name`s: `'diver' | 'submarine' | 'shark' | 'tick' | 'virus' | 'rocket' | 'airplane' | 'volcano' | 'neuron' | 'burger' | 'smartphone' | 'skull'` (use these instead of drawing crude ovals!).
 - `K.planet(x, y, r, type, rot)` · `K.satellite(x, y, s, rot, damaged, t)` · `K.circuitBoard(x, y, w, h, surge, fried)` · `K.explosion(x, y, r, p, col)` · `K.bowlingBall(x, y, r)`
 - `K.dna(x, y, h = 420, t)` · `K.atom(x, y, r = 160, t)` · `K.thermometer(x, y, h = 360, frac, label = '')`
 - `K.brain(x, y, s = 1, pulse = 0, glowOn = false)` · `K.cell(x, y, r = 150, t = 0, label = '')`
