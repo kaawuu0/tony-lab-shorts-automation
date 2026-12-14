@@ -247,23 +247,27 @@ Check every rule:
 
 Return ONLY the final corrected valid JSON object."""
 
-    polished_raw = call_nvidia(
-        nv_audit,
-        system="You are a perfectionist YouTube Shorts script editor. Return strict valid JSON only.",
-        temperature=0.2,
-        max_tokens=8192,
-    )
     try:
-        final_script = extract_json(polished_raw)
-    except Exception:
-        polished_raw = call_gemini(
+        polished_raw = call_nvidia(
             nv_audit,
-            models=GEMINI_PRO_MODELS,
-            json_mode=True,
+            system="You are a perfectionist YouTube Shorts script editor. Return strict valid JSON only.",
             temperature=0.2,
             max_tokens=8192,
         )
         final_script = extract_json(polished_raw)
+    except Exception:
+        try:
+            polished_raw = call_gemini(
+                nv_audit,
+                models=GEMINI_PRO_MODELS,
+                json_mode=True,
+                temperature=0.2,
+                max_tokens=8192,
+            )
+            final_script = extract_json(polished_raw)
+        except Exception:
+            print("[write_script] Polish JSON parse failed on both models; using validated draft.")
+            final_script = draft
     # Enforce audio defaults cleanly
     final_script.setdefault("voice", voice_default)
     final_script.setdefault("speed", speed_default)
