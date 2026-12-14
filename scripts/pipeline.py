@@ -373,11 +373,17 @@ EXACT AVAILABLE WORDS FOR `Wd(word, line)` (`data/words.txt`):
 HARD TECHNICAL RULES:
 1. Must export `export function buildShots()` returning `{{ shots: S, cues: CUES }}` matching the reference `example/src/shots.js`.
 2. Create ONE shot per line (`S01` at `0`, `S02` at `cut(1)`, ..., up to `S{n_lines:02d}` at `cut({n_lines - 1})`). Every shot MUST keep the camera moving (`cam` + `zoom`), animate shapes smoothly as pure functions of `(lt, d, t)`, and keep all visuals & labels cleanly ABOVE `y = 1180` so they NEVER collide with captions (`y = 1280..1650`)!
-3. HIGH-CRAFT 2D VISUAL & CHARACTER RULES:
-   - ALWAYS call `K.man(...)` whenever Tony appears (Hook `S01` in `K.labScene(t)` or `K.room()`, mid-video `K.xray(t)` / `K.man({{ ..., xray: true }})`, and Outro `S{n_lines:02d}` facing camera). NEVER hand-draw a crude oval/pill substitute character!
-   - Use `core/kit.js` environments (`K.labScene(t)`, `K.xray(t)`, `K.spaceScene(t)`, `K.oceanScene(t)`, `K.skyScene(t)`, `K.macroBg(t, ...)`, `K.insideStomach(t)`, `K.splitScreen(...)`) and vector props/visualizers (`K.brain`, `K.cell`, `K.earth`, `K.heart`, `K.stomach`, `K.gauge`, `K.barChart`, `K.barCompare`, `K.dotGrid`, `K.timelinePill`, `K.explodedLayers`, `K.xrayHotspot`, `K.calendar`, `K.stopwatch`, `K.bolt`, `K.flame`, `K.drop`, `K.chomper`, `K.warning`, `K.redX`, `K.arrow`, `K.burst`) instead of crude oval+triangle drawings!
-   - NEVER draw `K.pill` with `size < 42`! Use `size = 46..58` centered at `x = 540, y = 175` (above Tony's head, never over his face `y=260..900`), and NEVER stack two `K.pill` calls at the same `(x, y)` simultaneously.
-   - Draw bold, large, clean flat-shaded 2D props & diagrams (`>= 220px` focal illustrations) with smooth motion and crisp ink outlines. NEVER use tiny `4px` dots or sparse near-blank frames!
+3. HIGH-CRAFT 2D VISUAL & COMPOSITION RULES (ONE FOCAL SUBJECT PER SHOT):
+   - ALWAYS call `K.man(...)` whenever Tony appears (Hook `S01` in `K.labScene(t)` or `K.room()`, mid-video `K.xray(t)` / `K.man({{ ..., xray: true }})`, and Outro `S{n_lines:02d}` facing camera). NEVER hand-draw a substitute character or put `timelinePill`/`pill` over Tony's face!
+   - **ONE FOCAL SUBJECT PER SHOT** centered cleanly around `(540, 680)` inside `y = 300..1080`! Do NOT scatter 2–3 unrelated widgets into corners (`dotGrid` cut off at `x=60, y=60`, `flame` overlapping `explodedLayers` labels, or `warning` overlapping `calendar`).
+   - Exact `kit.js` signatures (NEVER pass `undefined` or swap argument order):
+     - `K.pill('TEXT', 540, 175, 50, C.ink, C.white, sc)` (`size` MUST be `46..56`, centered at `x=540, y=175`, max 1 pill per shot)
+     - `K.timelinePill(540, 960, 740, frac, 'LABEL', 'START', 'END')`
+     - `K.dotGrid(540, 640, 6, 4, 24, frac, {{ r: 28, gap: 22, fillCol: C.cyan, legend: '1 DOT = ...' }})`
+     - `K.barChart(540, 700, 820, 500, [{{ label: 'A', value: 10 }}, ...], p, {{ suffix: '%', deltaText: '+40%' }})`
+     - `K.explodedLayers(540, 680, 440, [{{ label: 'OUTER', color: C.shirt, thickness: 58 }}, ...], explodeFrac)` (keep centered at `x=540` with NO overlapping flames/bolts over the right-side labels!)
+     - `K.gauge(540, 740, 200, val, 'SURGE', C.red)` · `K.redX(540, 680, 0.95, alpha)` (keep `K.redX` scale `<= 1.05` so it never clips off-screen!)
+   - Use `K.labScene(t)`, `K.xray(t)`, `K.spaceScene(t)`, `K.oceanScene(t)`, `K.skyScene(t)`, `K.macroBg(t, ...)`, `K.insideStomach(t)`, `K.splitScreen(...)` cleanly without consecutive repeats.
 4. ONLY call `Wd('word', lineIdx)` using words that ACTUALLY APPEAR on that exact `lineIdx` in `data/words.txt` above (lowercase alphabetic word prefix).
 5. ONLY use valid cue types from: {MIX_CUES}.
 6. Never reference undefined helpers—any topic-specific props not already in `core/kit.js` MUST be cleanly implemented inside `shots.js` using Canvas 2D primitives (`ctx`, `rr`, `circle`, `ell`, `line`, `C`, `TAU`).
@@ -457,6 +463,8 @@ def _autofix_shots_js(proj: Path) -> None:
         return f"{fn_name}({max_line})"
 
     code = re.sub(r"\b(Le|L|cut)\(\s*(\d+)\s*\)", _fix_line_ref, code)
+    # 4. Replace literal undefined passed to label/pill functions with empty string
+    code = re.sub(r"\bundefined\b", "''", code)
     shots_path.write_text(code, encoding="utf-8")
 
 
@@ -556,11 +564,11 @@ Return ONLY the COMPLETE fixed `src/shots.js` ES module."""
     qa_prompt = """Inspect this contact sheet of our 9:16 Tony Lab Short (`review/all.jpg`, time-stamped frames).
 Check every frame for CRITICAL visual bugs:
 1. Blank, solid-black, mostly-empty, or broken/frozen frames
-2. Crude primitive placeholder drawings (e.g. a hand-drawn oval+circle character instead of `K.man`, or crude 2-shape oval+triangle animals)
-3. Tiny/unreadable pills (`size < 40`) or tiny shapes instead of bold flat-2D illustrations
-4. Labels/pills covering Tony's face (y 260..900), stacked overlapping labels, or props colliding with the bottom caption zone (y 1250-1650)
+2. Any literal text errors like "undefined" or "NaN", or unreadable tiny pills (`size < 40`)
+3. Overlapping or clipped elements (widgets piled in corners, flames/bolts covering label text, `redX` clipped off-screen, or pills/bars covering Tony's face y 260..900)
+4. Crude primitive placeholder drawings (hand-drawn oval+circle character instead of `K.man`, or props colliding with bottom captions y 1250-1650)
 
-If all frames look clean, varied, polished, and legible, reply ONLY with JSON: {"status": "PASS", "notes": "..."}.
+If all frames look clean, well-spaced, legible, and polished, reply ONLY with JSON: {"status": "PASS", "notes": "..."}.
 If there is a real visual defect, reply ONLY with JSON: {"status": "FIX", "issues": ["specific issue with timestamp"]}. """
 
     qa_passed = True
@@ -577,11 +585,10 @@ If there is a real visual defect, reply ONLY with JSON: {"status": "FIX", "issue
 {json.dumps(qa['issues'], indent=2)}
 
 Remember:
-- ALWAYS use `K.man(...)` for Tony (NEVER hand-draw an oval/circle character!).
-- Use high-craft `kit.js` environments (`K.labScene`, `K.xray`, `K.spaceScene`, `K.oceanScene`, `K.skyScene`, `K.macroBg`, `K.insideStomach`, `K.splitScreen`) and vector props (`K.brain`, `K.cell`, `K.earth`, `K.heart`, `K.stomach`, `K.gauge`, `K.barChart`, `K.dotGrid`, `K.timelinePill`, `K.explodedLayers`, `K.xrayHotspot`, `K.bolt`, `K.flame`, `K.drop`, `K.calendar`, `K.stopwatch`, `K.warning`, `K.redX`).
-- Every `K.pill` MUST use `size` 46..56 centered at `x=540, y=175` (never tiny `size=16`, never over Tony's face `y=260..900`, never stacked on the same coordinates).
-- Keep all labels, pills, and main props safely above y=1180 (captions occupy y=1260..1620), and keep every shot visually distinct.
-- Only use line indices 0..{n_lines - 1}.
+- ONE focal subject centered around (540, 680) per shot—remove any cut-off corner widgets, overlapping labels, or `undefined` text!
+- ALWAYS use `K.man(...)` for Tony (never hand-draw an oval character), keep `K.redX` scale `<= 1.0`, and never place pills/bars over Tony's face (`y=260..900`).
+- Every `K.pill` MUST use `size` 46..56 centered at `x=540, y=175`.
+- Keep all visuals above y=1180 (captions occupy y=1260..1620), and only use line indices 0..{n_lines - 1}.
 Current `src/shots.js`:
 ```js
 {shots_path.read_text(encoding='utf-8')}
@@ -604,7 +611,11 @@ Return ONLY the complete updated `src/shots.js`."""
             cues2 = _run(["node", "tools/capture.mjs", "cues"], cwd=proj, check=False) if (chk2.returncode == 0 and "CHECK OK" in chk2.stdout) else chk2
             if chk2.returncode == 0 and "CHECK OK" in chk2.stdout and cues2.returncode == 0:
                 _run(["node", "tools/capture.mjs", "sheet", "review/all.jpg", "1.5", "6"], cwd=proj)
-                qa_passed = True
+                if qa_round == 2:
+                    qa_verify_raw = call_gemini(qa_prompt, image_path=sheet_path, json_mode=True, temperature=0.2)
+                    qa_verify = extract_json(qa_verify_raw)
+                    print("[vision-qa final]", qa_verify, flush=True)
+                    qa_passed = qa_verify.get("status") != "FIX"
             else:
                 print(f"[vision-qa] round {qa_round} patch failed check, reverting to verified version", flush=True)
                 shots_path.write_text(backup, encoding="utf-8")

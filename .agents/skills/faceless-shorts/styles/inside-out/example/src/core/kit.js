@@ -67,12 +67,13 @@ export function calendar(x, y, s, big, small, rot = 0) {
 // ═════════════════════════ GRAPHICS ═════════════════════════
 /** dark rounded label ("GUM BASE"). sc animates the pop */
 export function pill(text, x, y, size, bg = C.ink, fg = C.white, sc = 1) {
-  if (sc <= 0) return;
+  const lbl = text == null ? '' : String(text).trim();
+  if (!lbl || sc <= 0) return;
   ctx.save(); ctx.translate(x, y); ctx.scale(sc, sc);
   ctx.font = `900 ${size}px Inter`; ctx.letterSpacing = '2px';
-  const w = ctx.measureText(text).width + size * 1.1, h = size * 1.6;
+  const w = ctx.measureText(lbl).width + size * 1.1, h = size * 1.6;
   rr(-w / 2, -h / 2, w, h, h / 2); ctx.fillStyle = bg; ctx.fill();
-  ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, 0, size * 0.05);
+  ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(lbl, 0, size * 0.05);
   ctx.letterSpacing = '0px'; ctx.restore();
 }
 /** label with a pointer line down to a target point */
@@ -320,16 +321,16 @@ export function cell(x, y, r = 110, bodyCol = '#F2CBB0', nucCol = C.pink, pulse 
 /** flat cel-shaded Earth with continents & atmosphere rim */
 export function earth(x, y, r = 160, rot = 0) {
   ctx.save(); ctx.translate(x, y);
-  circle(0, 0, r + 14, 'rgba(79, 209, 232, 0.28)');
-  circle(0, 0, r, '#2A7EC4');
+  circle(0, 0, r + 16, 'rgba(79, 209, 232, 0.34)');
+  circle(0, 0, r, '#3598E8');
   ctx.save(); ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.clip();
   const dx = ((rot * 90) % (r * 2.4)) - r * 1.2;
-  ell(dx - r * 0.25, -r * 0.25, r * 0.45, r * 0.32, '#5BAE6A', 0.3);
-  ell(dx + r * 0.48, r * 0.22, r * 0.38, r * 0.42, '#5BAE6A', -0.2);
-  ell(dx + r * 1.4, -r * 0.15, r * 0.34, r * 0.28, '#5BAE6A', 0.1);
-  ctx.fillStyle = 'rgba(14, 26, 43, 0.24)'; ctx.beginPath(); ctx.arc(r * 0.25, r * 0.25, r * 1.05, 0, TAU); ctx.fill();
+  ell(dx - r * 0.25, -r * 0.25, r * 0.45, r * 0.32, '#69C87A', 0.3);
+  ell(dx + r * 0.48, r * 0.22, r * 0.38, r * 0.42, '#69C87A', -0.2);
+  ell(dx + r * 1.4, -r * 0.15, r * 0.34, r * 0.28, '#69C87A', 0.1);
+  ctx.fillStyle = 'rgba(14, 26, 43, 0.20)'; ctx.beginPath(); ctx.arc(r * 0.25, r * 0.25, r * 1.05, 0, TAU); ctx.fill();
   ctx.restore();
-  ctx.lineWidth = 7; ctx.strokeStyle = C.ink; ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.stroke();
+  ctx.lineWidth = 7; ctx.strokeStyle = '#7FE5F8'; ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.stroke();
   ctx.restore();
 }
 /** animated semicircular gauge (val 0..1) */
@@ -413,20 +414,23 @@ export function dotGrid(x, y, cols = 6, rows = 4, totalDots = 24, filledFrac = 1
 }
 /** scrubbing pill timeline (minimal-graphics pattern). frac 0..1 */
 export function timelinePill(x, y, w = 720, frac = 0.5, label = '', startLbl = '', endLbl = '') {
-  const h = 112, pad = 54, tw = w - pad * 2, f = clamp(frac);
+  const h = 112, pad = 54, tw = w - pad * 2, f = clamp(Number.isFinite(frac) ? frac : 0.5);
+  const lbl = label == null ? '' : String(label);
+  const sLbl = startLbl == null ? '' : String(startLbl);
+  const eLbl = endLbl == null ? '' : String(endLbl);
   ctx.save(); ctx.translate(x, y);
   rr(-w / 2, -h / 2, w, h, h / 2); ctx.fillStyle = C.ink; ctx.fill();
-  if (label) {
+  if (lbl) {
     ctx.font = '900 32px Inter'; ctx.fillStyle = C.white; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(label, 0, -22);
+    ctx.fillText(lbl, 0, -22);
   }
-  const ty = label ? 22 : 0;
+  const ty = lbl ? 22 : 0;
   rr(-tw / 2, ty - 6, tw, 12, 6); ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fill();
   rr(-tw / 2, ty - 6, Math.max(12, tw * f), 12, 6); ctx.fillStyle = C.cyan; ctx.fill();
   circle(-tw / 2 + tw * f, ty, 16, C.white);
   ctx.font = '800 20px Inter'; ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.textBaseline = 'middle';
-  if (startLbl) { ctx.textAlign = 'left'; ctx.fillText(startLbl, -tw / 2, ty - 26); }
-  if (endLbl) { ctx.textAlign = 'right'; ctx.fillText(endLbl, tw / 2, ty - 26); }
+  if (sLbl) { ctx.textAlign = 'left'; ctx.fillText(sLbl, -tw / 2, ty - 26); }
+  if (eLbl) { ctx.textAlign = 'right'; ctx.fillText(eLbl, tw / 2, ty - 26); }
   ctx.restore();
 }
 /** animated multi-bar chart (graph pattern). items = [{ label, value }], p = 0..1 */
@@ -463,29 +467,32 @@ export function barChart(x, y, w = 820, h = 520, items = [], p = 1, { heroIdx = 
   ctx.restore();
 }
 /** 2D exploded cross-section layers with leader lines (breakdown pattern). layers = [{ label, color, thickness }] */
-export function explodedLayers(x, y, w = 360, layers = [], explodeFrac = 1) {
+export function explodedLayers(x, y, w = 440, layers = [], explodeFrac = 1) {
   if (!layers.length) return;
   const f = clamp(explodeFrac), n = layers.length;
-  const gap = lerp(4, 48, f);
-  const totH = layers.reduce((a, l) => a + (l.thickness || 44), 0) + gap * (n - 1);
-  const shiftX = lerp(0, -140, f);
+  const gap = lerp(6, 56, f);
+  const totH = layers.reduce((a, l) => a + (l.thickness || 58), 0) + gap * (n - 1);
+  const shiftX = lerp(0, -145, f);
   let curY = y - totH / 2;
   ctx.save();
-  layers.forEach((ly, i) => {
-    const th = ly.thickness || 44;
+  layers.forEach((ly) => {
+    const th = ly.thickness || 58;
     const lx = x + shiftX;
-    rr(lx - w / 2, curY, w, th, 14);
+    // 3D depth lip + clean top slab
+    rr(lx - w / 2, curY + 8, w, th, 16);
+    ctx.fillStyle = 'rgba(10,16,28,0.45)'; ctx.fill();
+    rr(lx - w / 2, curY, w, th, 16);
     ctx.fillStyle = ly.color || C.pink; ctx.fill();
     ctx.lineWidth = 5; ctx.strokeStyle = C.ink; ctx.stroke();
-    if (f > 0.35) {
+    if (f > 0.35 && ly.label != null) {
       const a = clamp((f - 0.35) / 0.45);
-      const px = lx + w / 2 - 18, py = curY + th / 2, tx = lx + w / 2 + 86;
+      const px = lx + w / 2 - 18, py = curY + th / 2, tx = lx + w / 2 + 80;
       ctx.save(); ctx.globalAlpha = a;
-      line([[px, py], [tx, py]], C.white, 4);
-      circle(px, py, 7, C.yellow);
-      ctx.font = '900 28px Inter'; ctx.fillStyle = C.white; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.lineWidth = 8; ctx.strokeStyle = C.ink; ctx.strokeText(ly.label, tx + 14, py);
-      ctx.fillText(ly.label, tx + 14, py);
+      line([[px, py], [tx, py]], C.white, 5);
+      circle(px, py, 8, C.yellow);
+      ctx.font = '900 34px Inter'; ctx.fillStyle = C.white; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.lineWidth = 9; ctx.strokeStyle = C.ink; ctx.strokeText(String(ly.label), tx + 14, py);
+      ctx.fillText(String(ly.label), tx + 14, py);
       ctx.restore();
     }
     curY += th + gap;
@@ -650,11 +657,11 @@ function arm(side, pose, finger, xr) {
     ctx.save(); ctx.translate(h[0], h[1]); drawHand(sx, ang, finger, !!pose.open, true); ctx.restore();
     return;
   }
-  // Tapered upper arm + forearm (stroked first, then filled seamlessly so no black ring cuts across the elbow)
+  // Tapered upper arm + forearm (r1=18 at shoulder so skin never peeks out of the sleeve)
   ctx.lineWidth = 9; ctx.strokeStyle = C.ink; ctx.lineJoin = 'round';
-  taperedLimbPath(sh[0], sh[1], 23, e[0], e[1], 19); ctx.stroke();
+  taperedLimbPath(sh[0], sh[1], 18, e[0], e[1], 19); ctx.stroke();
   taperedLimbPath(e[0], e[1], 19, h[0], h[1], 14); ctx.stroke();
-  taperedLimbPath(sh[0], sh[1], 23, e[0], e[1], 19); ctx.fillStyle = C.skin; ctx.fill();
+  taperedLimbPath(sh[0], sh[1], 18, e[0], e[1], 19); ctx.fillStyle = C.skin; ctx.fill();
   taperedLimbPath(e[0], e[1], 19, h[0], h[1], 14); ctx.fillStyle = C.skin; ctx.fill();
   // Clean angled short T-shirt sleeve with smooth rounded shoulder cap
   const u1 = [lerp(sh[0], e[0], 0.54), lerp(sh[1], e[1], 0.54)];
