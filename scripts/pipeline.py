@@ -307,6 +307,7 @@ CORE VISUAL PRINCIPLE — DO NOT OVER-RELY ON THE CHARACTER SHEET ALONE:
 - Tony (`K.man`) is the recurring host anchor (Hook shot 0 in `K.labScene(t)` or `K.room()`, optional 1-2 X-ray/reaction beats, and Outro shot {n_lines - 1} reacting to camera).
 - At least 60% of the shots MUST render **brand-new, bespoke custom 2D scenes and diagrams** drawn specifically for that line's topic (`"tony": "none"` or `"corner"`), NOT Tony standing in a living room!
 - Use varied environments matched to the script (`K.spaceScene(t)`, `K.oceanScene(t)`, `K.skyScene(t)`, `K.macroBg(t, ...)`, `K.splitScreen(...)`, `K.xray(t)`, `K.labScene(t)`, or custom full-canvas environments drawn in `shots.js`).
+- Leverage high-impact data/diagram visualizers when the script mentions stats, time, comparisons, anatomy, or internal layers: `K.dotGrid(...)` (ratios/compounding), `K.timelinePill(...)` (time scrubbing), `K.barChart(...)` (multi-bar comparison), `K.explodedLayers(...)` (layered anatomy/object cross-sections), and `K.xrayHotspot(...)` (pulsing X-ray payoff rings).
 - NEVER use the same background and layout on two consecutive shots.
 - Every shot must specify bold, large (`>= 180px`) custom-illustrated 2D props/diagrams/characters, clear motion over `(lt, d, t)`, and safe header pills (`y=140..240`, never over Tony's face).
 
@@ -350,7 +351,7 @@ STYLE GUIDE:
 AVAILABLE `core/lib.js`:
 {lib_js}
 
-AVAILABLE `core/kit.js` (includes `man`, `labScene`, `room`, `xray`, `insideStomach`, `skyScene`, `spaceScene`, `oceanScene`, `macroBg`, `splitScreen`, `brain`, `cell`, `earth`, `gauge`, `barCompare`, `bolt`, `flame`, `drop`, `pill`, `tag`, `redX`, `arrow`, `warning`, `stopwatch`, `calendar`; DO NOT invent exports that do not exist here):
+AVAILABLE `core/kit.js` (includes `man`, `labScene`, `room`, `xray`, `insideStomach`, `skyScene`, `spaceScene`, `oceanScene`, `macroBg`, `splitScreen`, `brain`, `cell`, `earth`, `gauge`, `barCompare`, `barChart`, `dotGrid`, `timelinePill`, `explodedLayers`, `xrayHotspot`, `bolt`, `flame`, `drop`, `pill`, `tag`, `redX`, `arrow`, `warning`, `stopwatch`, `calendar`; DO NOT invent exports that do not exist here):
 {kit_js}
 
 REFERENCE `example/src/shots.js` (follow this exact import/export pattern, `buildShots()`, `cut(i)`, `Wd(word, line)`, and cue style):

@@ -1,6 +1,6 @@
 // Inside Out engine: the COMPONENT ZOO. Every reusable thing on screen lives here.
 // All functions draw immediately with the shared ctx, in 1080x1920 canvas pixels unless a scale is given.
-import { ctx, C, W, H, TAU, lerp, clamp, rnd, rr, circle, ell, line, fillAll } from './lib.js';
+import { ctx, C, W, H, TAU, lerp, clamp, seg, eob, rnd, rr, circle, ell, line, fillAll } from './lib.js';
 
 // ═════════════════════════ PROPS ═════════════════════════
 /** a piece of gum (pill shape). s = scale (1 = 80x52 px) */
@@ -388,6 +388,121 @@ export function drop(x, y, s = 1, col = C.cyan) {
   ctx.bezierCurveTo(-62, 56, -58, -10, 0, -80);
   ctx.closePath(); ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = C.ink; ctx.stroke();
   ell(-18, 22, 9, 18, C.white, -0.3);
+  ctx.restore();
+}
+/** dot-to-grid ratio/compounding visualizer (minimal-graphics pattern). filledFrac 0..1 */
+export function dotGrid(x, y, cols = 6, rows = 4, totalDots = 24, filledFrac = 1, { r = 26, gap = 20, fillCol = C.ink, emptyCol = 'rgba(26,26,30,0.16)', legend = '' } = {}) {
+  const n = Math.min(totalDots, cols * rows), step = r * 2 + gap;
+  const w = (cols - 1) * step, h = (rows - 1) * step;
+  const exact = clamp(filledFrac) * n;
+  ctx.save(); ctx.translate(x - w / 2, y - h / 2);
+  for (let i = 0; i < n; i++) {
+    const cx = (i % cols) * step, cy = Math.floor(i / cols) * step;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.strokeStyle = emptyCol; ctx.lineWidth = 5; ctx.stroke();
+    const cellFill = clamp(exact - i);
+    if (cellFill >= 0.999) {
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.fillStyle = fillCol; ctx.fill();
+    } else if (cellFill > 0.01) {
+      ctx.beginPath(); ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + cellFill * TAU);
+      ctx.closePath(); ctx.fillStyle = fillCol; ctx.fill();
+    }
+  }
+  if (legend) pill(legend, w / 2, h + r + 52, 28, C.ink, C.white, 1);
+  ctx.restore();
+}
+/** scrubbing pill timeline (minimal-graphics pattern). frac 0..1 */
+export function timelinePill(x, y, w = 720, frac = 0.5, label = '', startLbl = '', endLbl = '') {
+  const h = 112, pad = 54, tw = w - pad * 2, f = clamp(frac);
+  ctx.save(); ctx.translate(x, y);
+  rr(-w / 2, -h / 2, w, h, h / 2); ctx.fillStyle = C.ink; ctx.fill();
+  if (label) {
+    ctx.font = '900 32px Inter'; ctx.fillStyle = C.white; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(label, 0, -22);
+  }
+  const ty = label ? 22 : 0;
+  rr(-tw / 2, ty - 6, tw, 12, 6); ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fill();
+  rr(-tw / 2, ty - 6, Math.max(12, tw * f), 12, 6); ctx.fillStyle = C.cyan; ctx.fill();
+  circle(-tw / 2 + tw * f, ty, 16, C.white);
+  ctx.font = '800 20px Inter'; ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.textBaseline = 'middle';
+  if (startLbl) { ctx.textAlign = 'left'; ctx.fillText(startLbl, -tw / 2, ty - 26); }
+  if (endLbl) { ctx.textAlign = 'right'; ctx.fillText(endLbl, tw / 2, ty - 26); }
+  ctx.restore();
+}
+/** animated multi-bar chart (graph pattern). items = [{ label, value }], p = 0..1 */
+export function barChart(x, y, w = 820, h = 520, items = [], p = 1, { heroIdx = -1, suffix = '', deltaText = '', deltaCol = C.cyan } = {}) {
+  if (!items.length) return;
+  const maxVal = Math.max(...items.map((d) => Number(d.value) || 0), 1);
+  const hi = heroIdx >= 0 ? heroIdx : items.reduce((b, d, i) => (d.value > items[b].value ? i : b), 0);
+  const n = items.length, slot = w / n, bw = Math.min(110, slot * 0.62);
+  ctx.save(); ctx.translate(x - w / 2, y + h / 2);
+  // Subtle gridlines & baseline
+  for (let g = 1; g <= 3; g++) {
+    const gy = -(h * g) / 3;
+    line([[0, gy], [w, gy]], 'rgba(79,209,232,0.16)', 3);
+  }
+  line([[0, 0], [w, 0]], C.cyan, 5);
+  items.forEach((it, i) => {
+    const st = (i / Math.max(1, n)) * 0.5, k = clamp((p - st) / 0.45);
+    const eased = 1 - Math.pow(1 - k, 3);
+    const bh = Math.max(8, (it.value / maxVal) * (h - 70) * eased);
+    const bx = i * slot + (slot - bw) / 2;
+    const isHero = i === hi;
+    rr(bx, -bh, bw, bh, [16, 16, 0, 0]);
+    ctx.fillStyle = isHero ? C.yellow : C.pink; ctx.fill();
+    ctx.lineWidth = 4; ctx.strokeStyle = C.ink; ctx.stroke();
+    if (k > 0.05) {
+      const valNow = Math.round(it.value * eased);
+      ctx.font = '900 30px Inter'; ctx.fillStyle = isHero ? C.yellow : C.white; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+      ctx.fillText(`${valNow}${suffix}`, bx + bw / 2, -bh - 10);
+    }
+    ctx.font = '800 24px Inter'; ctx.fillStyle = isHero ? C.yellow : '#B9CBE0'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.fillText(String(it.label).slice(0, 8), bx + bw / 2, 14);
+  });
+  if (deltaText && p > 0.8) pill(deltaText, w / 2, -h - 26, 30, deltaCol, C.ink, eob(seg(p, 0.8, 1.0)));
+  ctx.restore();
+}
+/** 2D exploded cross-section layers with leader lines (breakdown pattern). layers = [{ label, color, thickness }] */
+export function explodedLayers(x, y, w = 360, layers = [], explodeFrac = 1) {
+  if (!layers.length) return;
+  const f = clamp(explodeFrac), n = layers.length;
+  const gap = lerp(4, 48, f);
+  const totH = layers.reduce((a, l) => a + (l.thickness || 44), 0) + gap * (n - 1);
+  const shiftX = lerp(0, -140, f);
+  let curY = y - totH / 2;
+  ctx.save();
+  layers.forEach((ly, i) => {
+    const th = ly.thickness || 44;
+    const lx = x + shiftX;
+    rr(lx - w / 2, curY, w, th, 14);
+    ctx.fillStyle = ly.color || C.pink; ctx.fill();
+    ctx.lineWidth = 5; ctx.strokeStyle = C.ink; ctx.stroke();
+    if (f > 0.35) {
+      const a = clamp((f - 0.35) / 0.45);
+      const px = lx + w / 2 - 18, py = curY + th / 2, tx = lx + w / 2 + 86;
+      ctx.save(); ctx.globalAlpha = a;
+      line([[px, py], [tx, py]], C.white, 4);
+      circle(px, py, 7, C.yellow);
+      ctx.font = '900 28px Inter'; ctx.fillStyle = C.white; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.lineWidth = 8; ctx.strokeStyle = C.ink; ctx.strokeText(ly.label, tx + 14, py);
+      ctx.fillText(ly.label, tx + 14, py);
+      ctx.restore();
+    }
+    curY += th + gap;
+  });
+  ctx.restore();
+}
+/** pulsing X-ray hotspot target rings + warm inner glow (zack-d-films pattern) */
+export function xrayHotspot(x, y, r = 64, t = 0, col = C.red) {
+  ctx.save();
+  for (let i = 0; i < 3; i++) {
+    const ph = (t * 1.4 + i / 3) % 1;
+    ctx.globalAlpha = (1 - ph) * 0.85;
+    ctx.beginPath(); ctx.arc(x, y, r * (0.4 + ph * 1.1), 0, TAU);
+    ctx.strokeStyle = col; ctx.lineWidth = 8; ctx.stroke();
+  }
+  ctx.globalAlpha = 0.45 + 0.25 * Math.sin(t * 8);
+  circle(x, y, r * 0.35, C.yellow);
   ctx.restore();
 }
 
