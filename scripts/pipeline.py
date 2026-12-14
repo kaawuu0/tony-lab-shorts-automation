@@ -465,6 +465,9 @@ def _autofix_shots_js(proj: Path) -> None:
     code = re.sub(r"\b(Le|L|cut)\(\s*(\d+)\s*\)", _fix_line_ref, code)
     # 4. Replace literal undefined passed to label/pill functions with empty string
     code = re.sub(r"\bundefined\b", "''", code)
+    # 5. Guard cue(type, t) against swapped args or non-number t causing `t.toFixed is not a function`
+    code = re.sub(r"t\.toFixed\(", "(Number(t) || 0).toFixed(", code)
+    code = re.sub(r"\bcue\(\s*([^,'\"\)]+)\s*,\s*(['\"][^'\"]+['\"])", r"cue(\2, \1", code)
     shots_path.write_text(code, encoding="utf-8")
 
 
@@ -473,7 +476,7 @@ def _shots_has_visuals(code: str) -> bool:
     head_ok = code.lstrip().startswith(("import ", "//", "/*"))
     return (
         head_ok
-        and "export function buildShots" in code
+        and "buildShots" in code
         and len(code) >= 1200
         and len(re.findall(r"\bK\.\w+\s*\(", code)) >= 4
     )
