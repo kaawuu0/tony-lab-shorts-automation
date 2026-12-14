@@ -28,6 +28,19 @@
         "NASA - The Armstrong Limit (at 63,000 feet, atmospheric pressure is so low that water boils at 98.6 degrees Fahrenheit)",
         "Mayo Clinic - Effects of High Altitude (physiological impacts of low pressure and the requirement for pressurized suits)"
       ]
+    },
+    {
+      "topic": "The Ocean's Daily Vertical Migration",
+      "title": "The World's Biggest Traffic Jam Is Underwater",
+      "style": "inside-out",
+      "video_id": "vlf9uLltRyU",
+      "url": "https://www.youtube.com/shorts/vlf9uLltRyU",
+      "privacy": "unlisted",
+      "published_at": "2026-12-14T21:28:32.926163+00:00",
+      "sources": [
+        "Smithsonian Magazine, 'The Daily Vertical Migration of Ocean Life'",
+        "NOAA National Ocean Service, 'What is diel vertical migration?'"
+      ]
     }
   ]
 }
