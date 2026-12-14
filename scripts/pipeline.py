@@ -378,8 +378,9 @@ HARD TECHNICAL RULES:
 2. Create ONE shot per line (`S01` at `0`, `S02` at `cut(1)`, ..., up to `S{n_lines:02d}` at `cut({n_lines - 1})`). Every shot MUST keep the camera moving (`cam` + `zoom`), animate shapes smoothly as pure functions of `(lt, d, t)`, and keep all visuals & labels cleanly ABOVE `y = 1180` so they NEVER collide with captions (`y = 1280..1650`)!
 3. HIGH-CRAFT ILLUSTRATED STORYTELLING RULES (WATCH-WITH-SOUND-OFF TEST):
    - Every shot MUST feature a large (`400x400px+`), immediately recognizable illustrated scene centered around `(540, 680)` inside `y = 280..1120` so a viewer watching on mute understands the science!
+   - **MINIMUM SCALE & LEGIBILITY RULE:** Every focal prop/illustration MUST span `260–460px` (`r >= 120` or `s >= 1.2`) and every label MUST be `>= 32px`! Never draw tiny `30px` icons on an empty split screen or plain unlabeled rectangles.
    - **BANNED:**
-     1) Text-only / floating-word shots (e.g., `"BOUNCE"` vs `"DENT"` text, `"PLASMA"` word alone, or plain colored rectangles pretending to be real objects). Always draw the ACTUAL physical objects interacting using `kit.js` (`K.satellite`, `K.circuitBoard`, `K.explosion`, `K.bowlingBall`, `K.loupe`, `K.planet`, `K.dna`, `K.atom`, `K.heart`, `K.brain`, `K.stomach`, `K.cell`) AND custom multi-part Canvas 2D illustrations!
+     1) Text-only / floating-word shots (e.g., `"BOUNCE"` vs `"DENT"` text, `"PLASMA"` word alone, or plain colored rectangles pretending to be real objects). Always draw the ACTUAL physical objects interacting using `kit.js` (`K.satellite`, `K.circuitBoard`, `K.explosion`, `K.bowlingBall`, `K.loupe`, `K.planet`, `K.dna`, `K.atom`, `K.heart`, `K.lungs`, `K.stomach`, `K.cell`, `K.compareCard`) AND custom multi-part Canvas 2D illustrations!
      2) `K.man({{ xray: true }})` on non-human-body topics (never show a human skeleton for space/physics/tech topics!).
      3) Props, stopwatches, or text labels overlapping Tony's face or chest (`y=260..900`). When Tony appears (`K.man`), pass `t` and `rim: 'cyan'` (or `'gold'`) and keep him unobstructed.
    - Use `K.pill('TEXT', 540, 175, 50, C.ink, C.white, sc)` (`size` 46..56, max 1 pill per shot), `K.redX(540, 680, 0.95, alpha)` (`<= 1.05`), and distinct environments without consecutive repeats.
@@ -630,6 +631,7 @@ Remember:
 - ALWAYS use `K.man(...)` for Tony (never hand-draw an oval character), keep `K.redX` scale `<= 1.0`, and never place pills/bars over Tony's face (`y=260..900`).
 - Every `K.pill` MUST use `size` 46..56 centered at `x=540, y=175`.
 - Keep all visuals above y=1180 (captions occupy y=1260..1620), and only use line indices 0..{n_lines - 1}.
+- Replace any tiny `< 100px` icons or plain boxes with full-size (`260–460px`) illustrated props (`K.lungs`, `K.compareCard`, `K.loupe`, `K.satellite`, `K.circuitBoard`, `K.explosion`) and labels `>= 32px`.
 - Storyboard reference: {json.dumps(storyboard, ensure_ascii=False)}
 Current `src/shots.js`:
 ```js

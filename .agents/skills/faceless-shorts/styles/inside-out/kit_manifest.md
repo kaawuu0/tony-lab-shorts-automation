@@ -55,7 +55,7 @@ K.man({
 - `K.planet(x, y, r, type, rot)` · `K.satellite(x, y, s, rot, damaged, t)` · `K.circuitBoard(x, y, w, h, surge, fried)` · `K.explosion(x, y, r, p, col)` · `K.bowlingBall(x, y, r)`
 - `K.dna(x, y, h = 420, t)` · `K.atom(x, y, r = 160, t)` · `K.thermometer(x, y, h = 360, frac, label = '')`
 - `K.brain(x, y, s = 1, pulse = 0, glowOn = false)` · `K.cell(x, y, r = 150, t = 0, label = '')`
-- `K.heart(x, y, s = 1, beat = 0)` · `K.stomach(x, y, s = 1, pulse = 0)` · `K.earth(x, y, r = 180, rot = 0)`
+- `K.heart(x, y, s = 1, beat = 0)` · `K.stomach(x, y, s = 1, pulse = 0)` · `K.lungs(x, y, s = 1, compress = 0)` · `K.earth(x, y, r = 180, rot = 0)`
 - `K.gauge(x, y, r = 170, val = 0.5, label = '', accent = C.red)`
 - `K.barChart(x, y, w = 820, h = 520, items = [{ label, value }], p = 1, { heroIdx: -1, suffix: '', deltaText: '' })`
 - `K.barCompare(x, y, w, h, leftFrac, rightFrac, leftLbl, rightLbl, leftCol = C.cyan, rightCol = C.red)`

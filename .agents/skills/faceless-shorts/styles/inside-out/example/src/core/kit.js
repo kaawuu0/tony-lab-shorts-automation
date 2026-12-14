@@ -1511,6 +1511,29 @@ export function explosion(x, y, r = 240, p = 0.5, col = C.yellow) {
   ctx.restore();
 }
 
+/** Standalone cel-shaded lungs with trachea & optional compression (compress = 0..1) */
+export function lungs(x, y, s = 1, compress = 0) {
+  const sc = s * lerp(1, 0.55, clamp(compress));
+  ctx.save(); ctx.translate(x, y); ctx.scale(sc, sc);
+  // Trachea + bronchial fork
+  line([[0, -155], [0, -55]], C.pinkLight, 26);
+  line([[0, -155], [0, -55]], C.ink, 5);
+  for (let ty = -140; ty <= -75; ty += 18) line([[-11, ty], [11, ty]], C.pinkDark, 4);
+  for (const sd of [-1, 1]) {
+    line([[0, -65], [sd * 48, -32]], C.pinkLight, 18);
+    ctx.beginPath();
+    ctx.moveTo(sd * 18, -100);
+    ctx.bezierCurveTo(sd * 135, -102, sd * 155, 20, sd * 124, 96);
+    ctx.quadraticCurveTo(sd * 72, 122, sd * 20, 88);
+    ctx.closePath();
+    ctx.fillStyle = C.pink; ctx.fill(); ctx.lineWidth = 7; ctx.strokeStyle = C.ink; ctx.stroke();
+    // Cel highlight
+    ctx.beginPath(); ctx.ellipse(sd * 76, -24, 24, 46, sd * 0.2, 0, TAU);
+    ctx.fillStyle = C.pinkLight; ctx.globalAlpha = 0.5; ctx.fill(); ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+}
+
 /** Illustrated bowling ball with 3 finger holes & cel highlight */
 export function bowlingBall(x, y, r = 130) {
   ctx.save(); ctx.translate(x, y);
