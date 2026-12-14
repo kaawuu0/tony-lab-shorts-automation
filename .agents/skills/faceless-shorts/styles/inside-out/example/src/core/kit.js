@@ -406,7 +406,8 @@ export function earth(x, y, r = 160, rot = 0) {
 }
 /** animated semicircular gauge (val 0..1) */
 export function gauge(x, y, r = 160, val = 0.5, labelText = '', col = C.red) {
-  ctx.save(); ctx.translate(x, y);
+  const cx = clamp(x, r + 48, W - r - 48);
+  ctx.save(); ctx.translate(cx, y);
   ctx.beginPath(); ctx.arc(0, 0, r, Math.PI, TAU); ctx.closePath();
   ctx.fillStyle = C.white; ctx.fill(); ctx.lineWidth = 8; ctx.strokeStyle = C.ink; ctx.stroke();
   ctx.beginPath(); ctx.arc(0, 0, r - 24, Math.PI, Math.PI + clamp(val) * Math.PI);
@@ -414,8 +415,8 @@ export function gauge(x, y, r = 160, val = 0.5, labelText = '', col = C.red) {
   const a = Math.PI + clamp(val) * Math.PI;
   line([[0, 0], [Math.cos(a) * (r - 36), Math.sin(a) * (r - 36)]], C.ink, 12);
   circle(0, 0, 18, C.ink);
-  if (labelText) pill(labelText, 0, 56, 34, C.ink, C.white, 1);
   ctx.restore();
+  if (labelText) pill(labelText, cx, y + 56, 42, C.ink, C.white, 1);
 }
 /** animated side-by-side bar comparison */
 export function barCompare(x, y, w, h, leftFrac, rightFrac, leftLbl, rightLbl, leftCol = C.cyan, rightCol = C.red) {
