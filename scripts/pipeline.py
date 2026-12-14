@@ -468,6 +468,15 @@ def _autofix_shots_js(proj: Path) -> None:
     shots_path.write_text(code, encoding="utf-8")
 
 
+def _shots_has_visuals(code: str) -> bool:
+    """Ensure src/shots.js is a complete buildShots module with real K.* rig/scene calls, not empty stubs."""
+    return (
+        "buildShots" in code
+        and len(code) >= 1200
+        and len(re.findall(r"\bK\.\w+\s*\(", code)) >= 4
+    )
+
+
 def generate_and_verify_shots(proj: Path, style: str, topic_info: dict[str, Any] | None = None) -> bool:
     """Plan bespoke storyboard, generate src/shots.js, auto-repair via capture.mjs check, and QA via Gemini Vision."""
     storyboard = plan_storyboard(proj, topic_info or {})
@@ -479,10 +488,22 @@ def generate_and_verify_shots(proj: Path, style: str, topic_info: dict[str, Any]
         models=GEMINI_PRO_MODELS,
         system="You are an expert HTML5 Canvas 2D animator and JavaScript engineer. Output valid ES module code only.",
         temperature=0.35,
-        max_tokens=8192,
+        max_tokens=12288,
         fallback_nvidia=True,
     )
-    shots_path.write_text(extract_code(raw_js), encoding="utf-8")
+    initial_code = extract_code(raw_js)
+    if not _shots_has_visuals(initial_code):
+        print("[shots] initial generation lacked K.* visuals, retrying...", flush=True)
+        raw_js = call_gemini(
+            prompt,
+            models=GEMINI_PRO_MODELS,
+            system="You are an expert HTML5 Canvas 2D animator and JavaScript engineer. Output valid ES module code only.",
+            temperature=0.45,
+            max_tokens=12288,
+            fallback_nvidia=True,
+        )
+        initial_code = extract_code(raw_js)
+    shots_path.write_text(initial_code, encoding="utf-8")
 
     lines_raw = (proj / "data" / "lines.json").read_text(encoding="utf-8")
     n_lines = len(json.loads(lines_raw).get("lines", []))
@@ -513,6 +534,7 @@ Requirements:
 - VALID LINE INDICES: 0 through {n_lines - 1} ONLY ({n_lines} total lines). Delete or merge any shot referencing line {n_lines} or higher!
 - Output ONLY one complete ```js code block starting with `import` and ending with `export function buildShots() {{ ... return {{ shots: S, cues: CUES }}; }}`.
 - Each shot in `S` MUST have `{{ id: 'S01', at: st, cam: [cx, cy], zoom, note: '...', draw(lt, d, t) {{ ... }} }}`.
+- CRITICAL: Preserve ALL rich visual drawing code inside every `draw(lt, d, t)` (`K.labScene`, `K.man`, `K.xray`, `K.pill`, custom props). NEVER strip out visuals or replace shot bodies with empty stubs.
 - Do NOT write prose or truncated snippets.
 
 ERROR OUTPUT:
@@ -535,18 +557,18 @@ Return ONLY the COMPLETE fixed `src/shots.js` ES module."""
                 repair_prompt,
                 system="You output ONLY a complete valid ES module in one ```js block. No commentary.",
                 temperature=0.2,
-                max_tokens=8192,
+                max_tokens=12288,
             )
         else:
             fixed = call_gemini(
                 repair_prompt,
                 models=["gemini-3-flash-preview", "gemini-flash-latest", "gemini-3.5-flash-lite"],
                 temperature=0.2,
-                max_tokens=8192,
+                max_tokens=12288,
             )
         extracted = extract_code(fixed)
-        if len(extracted) > 250 and "buildShots" in extracted:
-            # Guard against truncated LLM code overwriting runnable code when only a runtime error occurred
+        if _shots_has_visuals(extracted):
+            # Guard against truncated/stubbed LLM code overwriting runnable code
             tmp = proj / "src" / "_tmp_check.mjs"
             tmp.write_text(extracted, encoding="utf-8")
             syn2 = _run(["node", "--check", "src/_tmp_check.mjs"], cwd=proj, check=False)
@@ -555,6 +577,8 @@ Return ONLY the COMPLETE fixed `src/shots.js` ES module."""
                 shots_path.write_text(extracted, encoding="utf-8")
             else:
                 print("[check] candidate fix had syntax error, keeping previous file for next repair", flush=True)
+        else:
+            print("[check] candidate fix lacked K.* visuals, keeping previous file", flush=True)
     else:
         raise RuntimeError(f"Failed capture.mjs check after 4 attempts:\n{last_err}")
 
@@ -581,7 +605,23 @@ If there is a real visual defect, reply ONLY with JSON: {"status": "FIX", "issue
                 qa_passed = True
                 break
             qa_passed = False
-            fix_prompt = f"""Improve `src/shots.js` to fix these visual QA issues observed in the rendered frames:
+            issues_text = " ".join(str(x) for x in qa["issues"]).lower()
+            is_empty_frames = any(
+                w in issues_text
+                for w in ("empty", "blank", "missing all", "plain background", "plain canvas")
+            ) or not _shots_has_visuals(shots_path.read_text(encoding="utf-8"))
+            if is_empty_frames:
+                print(f"[vision-qa] round {qa_round} detected empty frames; regenerating full shots.js from storyboard...", flush=True)
+                improved = call_gemini(
+                    prompt,
+                    models=GEMINI_PRO_MODELS,
+                    system="You are an expert HTML5 Canvas 2D animator and JavaScript engineer. Output valid ES module code only.",
+                    temperature=0.4,
+                    max_tokens=12288,
+                    fallback_nvidia=True,
+                )
+            else:
+                fix_prompt = f"""Improve `src/shots.js` to fix these visual QA issues observed in the rendered frames:
 {json.dumps(qa['issues'], indent=2)}
 
 Remember:
@@ -589,21 +629,22 @@ Remember:
 - ALWAYS use `K.man(...)` for Tony (never hand-draw an oval character), keep `K.redX` scale `<= 1.0`, and never place pills/bars over Tony's face (`y=260..900`).
 - Every `K.pill` MUST use `size` 46..56 centered at `x=540, y=175`.
 - Keep all visuals above y=1180 (captions occupy y=1260..1620), and only use line indices 0..{n_lines - 1}.
+- Storyboard reference: {json.dumps(storyboard, ensure_ascii=False)}
 Current `src/shots.js`:
 ```js
 {shots_path.read_text(encoding='utf-8')}
 ```
 Return ONLY the complete updated `src/shots.js`."""
-            improved = call_gemini(
-                fix_prompt,
-                models=GEMINI_PRO_MODELS,
-                temperature=0.2,
-                max_tokens=8192,
-                fallback_nvidia=True,
-            )
+                improved = call_gemini(
+                    fix_prompt,
+                    models=GEMINI_PRO_MODELS,
+                    temperature=0.2,
+                    max_tokens=12288,
+                    fallback_nvidia=True,
+                )
             backup = shots_path.read_text(encoding="utf-8")
             extracted_fix = extract_code(improved)
-            if len(extracted_fix) > 250 and "buildShots" in extracted_fix:
+            if _shots_has_visuals(extracted_fix):
                 shots_path.write_text(extracted_fix, encoding="utf-8")
                 _autofix_shots_js(proj)
             syn2 = _run(["node", "--check", "src/shots.js"], cwd=proj, check=False)
