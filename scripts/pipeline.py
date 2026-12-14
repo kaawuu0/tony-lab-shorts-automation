@@ -152,7 +152,7 @@ AVOID these already-covered topics:
 Requirements for every candidate:
 - Instant 0.5-second curiosity hook ("What happens if...", "Why does...", "How one...")
 - Broad US mass appeal, advertiser-safe (no gore, no politics, no misinformation)
-- Easily animated with Tony Lab's flat 2D character rig + X-ray/macro cutaways + bold shapes/diagrams/props (no photorealism, no tiny abstract dots)
+- Easily visualized with clean, bold flat-2D vector graphics: human body/organs/cells, brain/sleep, space/planets, physics/pressure/heat/electricity, timelines, gauges, comparisons, and layered cross-sections. AVOID topics that require drawing complex animals, dinosaurs, or realistic wildlife from scratch.
 - Backed by real, verifiable facts from authoritative sources (NASA, Mayo Clinic, NOAA, CDC, Britannica, Smithsonian).
 
 Return ONLY valid JSON array of 5 objects with keys:
@@ -303,13 +303,14 @@ Script:
 Timed Lines:
 {json.dumps(lines, indent=2)}
 
-CORE VISUAL PRINCIPLE — DO NOT OVER-RELY ON THE CHARACTER SHEET ALONE:
-- Tony (`K.man`) is the recurring host anchor (Hook shot 0 in `K.labScene(t)` or `K.room()`, optional 1-2 X-ray/reaction beats, and Outro shot {n_lines - 1} reacting to camera).
-- At least 60% of the shots MUST render **brand-new, bespoke custom 2D scenes and diagrams** drawn specifically for that line's topic (`"tony": "none"` or `"corner"`), NOT Tony standing in a living room!
-- Use varied environments matched to the script (`K.spaceScene(t)`, `K.oceanScene(t)`, `K.skyScene(t)`, `K.macroBg(t, ...)`, `K.splitScreen(...)`, `K.xray(t)`, `K.labScene(t)`, or custom full-canvas environments drawn in `shots.js`).
-- Leverage high-impact data/diagram visualizers when the script mentions stats, time, comparisons, anatomy, or internal layers: `K.dotGrid(...)` (ratios/compounding), `K.timelinePill(...)` (time scrubbing), `K.barChart(...)` (multi-bar comparison), `K.explodedLayers(...)` (layered anatomy/object cross-sections), and `K.xrayHotspot(...)` (pulsing X-ray payoff rings).
+CORE VISUAL PRINCIPLE — HIGH-CRAFT FLAT-2D GRAPHIC DESIGN (NO CRUDE OVALS):
+- Tony (`K.man`) is the recurring host anchor (Hook shot 0 in `K.labScene(t)` or `K.room()`, 1-2 X-ray/reaction beats using `K.man({{ ..., xray: true }})`, and Outro shot {n_lines - 1} reacting to camera). NEVER hand-draw a substitute host out of circles/ovals—always call `K.man(...)`.
+- For non-host shots, NEVER invent crude animals or vehicles out of 2-3 basic ovals/triangles. Instead, build rich, crisp flat-2D scenes using our vector `kit.js` components:
+  - Environments: `K.labScene(t)`, `K.xray(t)`, `K.spaceScene(t)`, `K.oceanScene(t)`, `K.skyScene(t)`, `K.macroBg(t, ...)`, `K.insideStomach(t)`, `K.splitScreen(...)`
+  - Vector Props & Visualizers: `K.brain`, `K.cell`, `K.earth`, `K.heart`, `K.stomach`, `K.gauge`, `K.barChart`, `K.barCompare`, `K.dotGrid`, `K.timelinePill`, `K.explodedLayers`, `K.xrayHotspot`, `K.calendar`, `K.stopwatch`, `K.bolt`, `K.flame`, `K.drop`, `K.chomper`, `K.warning`, `K.redX`, `K.arrow`, `K.burst`
+  - Plus clean multi-part geometric diagrams (cel-shaded layers, glowing particles, flow arrows, `K.tag` callouts).
 - NEVER use the same background and layout on two consecutive shots.
-- Every shot must specify bold, large (`>= 180px`) custom-illustrated 2D props/diagrams/characters, clear motion over `(lt, d, t)`, and safe header pills (`y=140..240`, never over Tony's face).
+- Every `header_pill` must be `1-3` uppercase words at `x=540, y=175` (`size >= 44`, never `size < 36` and never over Tony's face).
 
 Return ONLY a valid JSON array of {n_lines} objects (one per line `0..{n_lines - 1}`), each with keys:
 "line" (int), "scene_mode" (string), "environment" (string), "tony" ("full"|"xray"|"corner"|"none"), "custom_drawings" (array of 2-3 specific visual elements to draw), "motion" (string), "header_pill" (short 1-3 word uppercase badge or "")."""
@@ -372,11 +373,11 @@ EXACT AVAILABLE WORDS FOR `Wd(word, line)` (`data/words.txt`):
 HARD TECHNICAL RULES:
 1. Must export `export function buildShots()` returning `{{ shots: S, cues: CUES }}` matching the reference `example/src/shots.js`.
 2. Create ONE shot per line (`S01` at `0`, `S02` at `cut(1)`, ..., up to `S{n_lines:02d}` at `cut({n_lines - 1})`). Every shot MUST keep the camera moving (`cam` + `zoom`), animate shapes smoothly as pure functions of `(lt, d, t)`, and keep all visuals & labels cleanly ABOVE `y = 1180` so they NEVER collide with captions (`y = 1280..1650`)!
-3. BESPOKE SCENE & CHARACTER RULES:
-   - Do NOT just put Tony (`K.man`) in `K.room()` for every shot! Implement dedicated custom Canvas 2D helper functions inside `src/shots.js` (e.g., `drawMuscleFiber(...)`, `drawSubmarine(...)`, `drawNeuron(...)`, `drawRocket(...)`) to render every custom scene in the storyboard above with cel-shaded flat fills, ink outlines, and highlights matching the palette `C`.
-   - Feature Tony (`K.man`) as the host anchor where the storyboard specifies (`S01` hook in `K.labScene(t)` or `K.room()`, X-ray/corner reaction beats, and `S{n_lines:02d}` outro reaction). Use `eyes: 'n'|'wide'|'closed'|'wink'|'squint'`, `mouth: 'o'|'smile'|'smirk'|'grin'|'flat'|'chew'`, `organ: 'stomach'|'heart'|'lungs'|'none'`.
-   - NEVER draw `K.pill`, `K.tag`, or `bigText` at `x=540, y=260..900` on top of Tony's face or chest! Put header callout pills cleanly in `y = 140..240` (above his head) or off to the side (`x <= 220` or `x >= 860`), and NEVER stack two `K.pill` calls at the same `(x, y)` simultaneously (use mutually exclusive `if (...) ... else ...`).
-   - Draw bold, large, unmistakable flat-shaded 2D props & diagrams (`>= 200px` focal illustrations). NEVER use tiny `4px` dots or sparse near-blank frames!
+3. HIGH-CRAFT 2D VISUAL & CHARACTER RULES:
+   - ALWAYS call `K.man(...)` whenever Tony appears (Hook `S01` in `K.labScene(t)` or `K.room()`, mid-video `K.xray(t)` / `K.man({{ ..., xray: true }})`, and Outro `S{n_lines:02d}` facing camera). NEVER hand-draw a crude oval/pill substitute character!
+   - Use `core/kit.js` environments (`K.labScene(t)`, `K.xray(t)`, `K.spaceScene(t)`, `K.oceanScene(t)`, `K.skyScene(t)`, `K.macroBg(t, ...)`, `K.insideStomach(t)`, `K.splitScreen(...)`) and vector props/visualizers (`K.brain`, `K.cell`, `K.earth`, `K.heart`, `K.stomach`, `K.gauge`, `K.barChart`, `K.barCompare`, `K.dotGrid`, `K.timelinePill`, `K.explodedLayers`, `K.xrayHotspot`, `K.calendar`, `K.stopwatch`, `K.bolt`, `K.flame`, `K.drop`, `K.chomper`, `K.warning`, `K.redX`, `K.arrow`, `K.burst`) instead of crude oval+triangle drawings!
+   - NEVER draw `K.pill` with `size < 42`! Use `size = 46..58` centered at `x = 540, y = 175` (above Tony's head, never over his face `y=260..900`), and NEVER stack two `K.pill` calls at the same `(x, y)` simultaneously.
+   - Draw bold, large, clean flat-shaded 2D props & diagrams (`>= 220px` focal illustrations) with smooth motion and crisp ink outlines. NEVER use tiny `4px` dots or sparse near-blank frames!
 4. ONLY call `Wd('word', lineIdx)` using words that ACTUALLY APPEAR on that exact `lineIdx` in `data/words.txt` above (lowercase alphabetic word prefix).
 5. ONLY use valid cue types from: {MIX_CUES}.
 6. Never reference undefined helpers—any topic-specific props not already in `core/kit.js` MUST be cleanly implemented inside `shots.js` using Canvas 2D primitives (`ctx`, `rr`, `circle`, `ell`, `line`, `C`, `TAU`).
@@ -555,11 +556,11 @@ Return ONLY the COMPLETE fixed `src/shots.js` ES module."""
     qa_prompt = """Inspect this contact sheet of our 9:16 Tony Lab Short (`review/all.jpg`, time-stamped frames).
 Check every frame for CRITICAL visual bugs:
 1. Blank, solid-black, mostly-empty, or broken/frozen frames
-2. Over-reliance on generic `K.room()` / `K.man` character frames when the captions describe external scenes or scientific diagrams (the video should show bespoke custom-illustrated scenes!)
-3. Tiny/invisible shapes (e.g. tiny dots or thin lines) instead of bold flat-2D illustrations
+2. Crude primitive placeholder drawings (e.g. a hand-drawn oval+circle character instead of `K.man`, or crude 2-shape oval+triangle animals)
+3. Tiny/unreadable pills (`size < 40`) or tiny shapes instead of bold flat-2D illustrations
 4. Labels/pills covering Tony's face (y 260..900), stacked overlapping labels, or props colliding with the bottom caption zone (y 1250-1650)
 
-If all frames look clean, varied, custom-illustrated for the topic, and legible, reply ONLY with JSON: {"status": "PASS", "notes": "..."}.
+If all frames look clean, varied, polished, and legible, reply ONLY with JSON: {"status": "PASS", "notes": "..."}.
 If there is a real visual defect, reply ONLY with JSON: {"status": "FIX", "issues": ["specific issue with timestamp"]}. """
 
     qa_passed = True
@@ -576,8 +577,9 @@ If there is a real visual defect, reply ONLY with JSON: {"status": "FIX", "issue
 {json.dumps(qa['issues'], indent=2)}
 
 Remember:
-- Render bespoke custom-illustrated 2D scenes and props (`>= 200px`) tailored to the script (use `K.labScene`, `K.spaceScene`, `K.oceanScene`, `K.skyScene`, `K.macroBg`, `K.splitScreen`, and custom Canvas 2D helpers—do NOT leave shots as generic `K.room()` or tiny dots).
-- Feature Tony (`K.man`) as the host anchor (hook, X-ray/reaction, outro), and keep `K.pill`/`K.tag` labels cleanly in `y=140..240` or off to the side—NEVER over Tony's face (`y=260..900`) and NEVER stacked on the same coordinates.
+- ALWAYS use `K.man(...)` for Tony (NEVER hand-draw an oval/circle character!).
+- Use high-craft `kit.js` environments (`K.labScene`, `K.xray`, `K.spaceScene`, `K.oceanScene`, `K.skyScene`, `K.macroBg`, `K.insideStomach`, `K.splitScreen`) and vector props (`K.brain`, `K.cell`, `K.earth`, `K.heart`, `K.stomach`, `K.gauge`, `K.barChart`, `K.dotGrid`, `K.timelinePill`, `K.explodedLayers`, `K.xrayHotspot`, `K.bolt`, `K.flame`, `K.drop`, `K.calendar`, `K.stopwatch`, `K.warning`, `K.redX`).
+- Every `K.pill` MUST use `size` 46..56 centered at `x=540, y=175` (never tiny `size=16`, never over Tony's face `y=260..900`, never stacked on the same coordinates).
 - Keep all labels, pills, and main props safely above y=1180 (captions occupy y=1260..1620), and keep every shot visually distinct.
 - Only use line indices 0..{n_lines - 1}.
 Current `src/shots.js`:
@@ -585,21 +587,13 @@ Current `src/shots.js`:
 {shots_path.read_text(encoding='utf-8')}
 ```
 Return ONLY the complete updated `src/shots.js`."""
-            if qa_round == 1:
-                improved = call_gemini(
-                    fix_prompt,
-                    models=GEMINI_PRO_MODELS,
-                    temperature=0.2,
-                    max_tokens=8192,
-                    fallback_nvidia=True,
-                )
-            else:
-                improved = call_nvidia(
-                    fix_prompt,
-                    system="You output ONLY a complete valid ES module in one ```js block. No commentary.",
-                    temperature=0.2,
-                    max_tokens=8192,
-                )
+            improved = call_gemini(
+                fix_prompt,
+                models=GEMINI_PRO_MODELS,
+                temperature=0.2,
+                max_tokens=8192,
+                fallback_nvidia=True,
+            )
             backup = shots_path.read_text(encoding="utf-8")
             extracted_fix = extract_code(improved)
             if len(extracted_fix) > 250 and "buildShots" in extracted_fix:
