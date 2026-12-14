@@ -4,16 +4,13 @@ Curious, slightly shocking, satisfying. A simple flat hero, x-ray cutaways into 
 vector shapes, bold 1-3 word captions with one yellow word, and a cut every 1-3 seconds with the camera always moving.
 Example to study and copy: `example/` = **WHAT IF YOU SWALLOW GUM?** (30 s, 11 shots). Style sheet: `style-sheet.png`.
 
-## 1. The look (rules from the sheet: do not break them)
-- **Flat shapes only.** No gradients, textures or realistic lighting. Depth comes from flat darker/lighter tones of the
-  same colour (shirt shade, organ highlight), never from blur or glow.
+## 1. The look (Tony Lab V3 Cel-Shaded Lookbook)
+- **Crisp cel-shaded foregrounds + atmospheric backgrounds.** Characters and props use clean 2-tone cel-shading, tapered ink outlines (`6px` outer contour, `2.5–3.5px` interior details), and directional rim lighting (`rim: 'cyan' | 'gold' | 'red'`). Soft radial spotlights, depth-of-field bokeh, and emissive glows (`glow()`) are used on backgrounds and energy/X-ray elements—never muddy airbrushing on characters.
 - **Palette:** skin `#E8B89A` · organ pink `#E57A8A` · danger red `#D62839` · x-ray cyan `#4FD1E8` · highlight yellow
-  `#FFD43B` · background `#F4F1EA`, plus ink `#1A1A1E` and the derived shades in `lib.js` `C`.
-- **X-ray cyan is only for inside-the-body views** (skeleton, x-ray film background, gut glow). **Red marks danger or the
-  problem** (X, warning, blockage ring, stopwatch hand). **Yellow is the one keyword per caption**, impact bursts and acid.
-- **One visual mode per shot.** X-ray means the whole body is x-ray (arms, neck, legs), only the head stays normal.
-- Characters are minimal and friendly: round head, dot eyes with a highlight, simple tee and pants, expressive brows and
-  mouth. They react on the beat (gulp, shock, smirk, finger wag) and may look at the camera on the twist ending.
+  `#FFD43B` · background `#F4F1EA` · ink `#1A1A1E`, plus `rimCyan`, `rimGold`, `rimWarm`, `cardBg`, `cardBorder` in `lib.js` `C`.
+- **X-ray cyan is for inside-the-body views & telemetry** (`xray`, `labScene`). **Red marks danger or the problem** (X, warning, blockage ring, `!WORD` caption). **Yellow is for hooks, highlights, and impact bursts** (`*WORD` caption).
+- **One visual mode per shot.** X-ray means the whole body is x-ray (arms, neck, legs), only the head stays normal (or cranial cutaway with `organ: 'brain'`).
+- Characters are expressive cel-shaded hosts: pass `t` to `K.man` for automatic breathing, natural blinking, speaking cadence, and lip-sync (`mouth: 'talk'`). Use `rim: 'cyan'` in dark scenes so Tony separates cleanly from the background.
 - Mood: curious, slightly shocking, satisfying. Accurate science, no gore, no injury on screen.
 
 ## 2. Format
@@ -52,23 +49,17 @@ Example to study and copy: `example/` = **WHAT IF YOU SWALLOW GUM?** (30 s, 11 s
 | `data/` | `lines.json`, `words.json` (timing), `narration.wav`, `cues.json`, `mix.wav` |
 
 ## 5. The component zoo (`kit.js`, `import * as K`)
-**Hero** `K.man({ x, y, s, arm, armL, finger, eyes, mouth, chew, brow, smirk, frown, look, xray, pulse, holding, inside })`
-- origin = chest centre; at `s: 1` he is ~1100 px tall (head top ≈ -480, feet ≈ +620). Close-up: `s: 1.6-2.0`, y 1150-1300.
-- `arm`: `K.ARM.down | mouth | point | wave | hip`, blend with `K.armPose(a, b, t)`. `finger`: angle (rad) shows a raised
-  index finger (wag with `Math.sin(lt * 11) * 0.35`).
-- `eyes`: `'n' | 'wide' | 'closed'` · `mouth`: `'smile' | 'smirk' | 'chew' | 'o' | 'flat' | 'grin'` · `brow` 0..1 raise.
-- `xray: true` turns the whole body into x-ray (skeleton, stomach), head stays normal. `pulse` 0..1 swells the stomach.
-- `holding: (x, y) => K.gum(x, y, 0.55)` draws a prop AT THE HAND (it follows the arm). `inside: [x, y, rot]` = a gum
-  inside the body in local coords; `K.foodAt(u)` walks mouth → throat → stomach (u 0..1).
-**Organs & props** `K.gum(x, y, s, rot, sx, sy)` · `K.stomach(x, y, s, pulse)` + `K.stomachTop(x, y, s)` · `K.heart(x, y, s, beat)`
-· `K.stopwatch(x, y, s, angle)` · `K.calendar(x, y, s, '7', 'YEARS', rot)` · `K.makeGut()` → `{ draw(), at(u) }` serpentine
-intestine · `K.gutTube(y, t)` straight gut close-up.
-**Graphics** `K.pill(text, x, y, size, bg, fg, scale)` · `K.tag(text, x, y, targetX, targetY, size, scale)` · `K.redX(x, y, s, alpha)`
-· `K.arrow(x, y, len, angle, alpha)` · `K.warning(x, y, s)` · `K.chomper(x, y, r, open, flip)` (enzymes) · `K.burst(x, y, s, a)`
-· `K.speedLines(x, y, a)` · `K.shockLines(x, y, r, a)` · `bigText(text, x, y, size, fill, rot, scale)` (e.g. "GULP!").
-**Backgrounds** `K.room()` (A, real world) · `K.xray(t)` (B, x-ray film + scan line) · `K.insideStomach(t, acid)` (C, macro).
-New topic = new components: add them to kit.js in the same look (flat fills, one darker shade, one light highlight, ink
-outlines only on graphics), document them here, and check them full size.
+**Hero** `K.man({ x, y, s, t, arm, armL, finger, eyes, mouth, lipSync, headTilt, lean, rim, chew, brow, smirk, frown, look, xray, organ, pulse, shadow, holding, inside })`
+- origin = chest centre; at `s: 1` he is ~1100 px tall (head top ≈ -480, feet ≈ +620). Close-up: `s: 1.45-1.85`, y 1120-1260.
+- `arm`: `K.ARM.down | mouth | point | wave | hip | present | shrug | chin | crossed`, blend with `K.armPose(a, b, t)`. `finger`: angle (rad) shows a raised index finger.
+- `eyes`: `'n' | 'wide' | 'closed' | 'wink' | 'squint'` · `mouth`: `'smile' | 'smirk' | 'chew' | 'o' | 'flat' | 'grin' | 'talk'` (auto lip-sync when `t` is passed).
+- `xray: true` with `organ`: `'stomach' | 'heart' | 'lungs' | 'brain' | 'nerves' | 'digestive' | 'none'`.
+- `holding: (x, y) => K.gum(x, y, 0.55)` draws a prop AT THE HAND. `inside: [x, y, rot]` = prop inside the body; `K.foodAt(u)` walks mouth → throat → stomach (u 0..1).
+**Organs & V3 Science Props** `K.gum` · `K.stomach` · `K.heart` · `K.stopwatch` · `K.calendar` · `K.makeGut` · `K.gutTube` · `K.loupe(x, y, r, drawInside, opts)` · `K.counter(x, y, val, opts)` · `K.compareCard(x, y, w, h, left, right, p)` · `K.progressRing(x, y, r, frac, label, col)` · `K.planet(x, y, r, type, rot)` · `K.dna(x, y, h, t)` · `K.atom(x, y, r, t)` · `K.thermometer(x, y, h, frac, label)`
+**Graphics & Charts** `K.pill` · `K.tag` · `K.redX` · `K.arrow` · `K.warning` · `K.chomper` · `K.burst` · `K.speedLines` · `K.shockLines` · `K.barChart` · `K.barCompare` · `K.explodedLayers` · `K.xrayHotspot` · `K.timelinePill` · `K.dotGrid` · `bigText`
+**Backgrounds** `K.labScene(t)` · `K.room(t)` · `K.xray(t)` · `K.insideStomach(t, acid)` · `K.skyScene(t, opts)` · `K.spaceScene(t)` · `K.oceanScene(t, depth)` · `K.macroBg(t)` · `K.splitScreen(l, r, x)`
+**Transitions (`sh.trans`)** `'whip'` (default) · `'cut'` · `'zoomThrough'` · `'xrayScan'` · `'irisWipe'` · `sh.impulses = [{ at, mag, dur }]`
+**Safe Zones** Pills at `y = 175`; Tony + props in `y = 260..1180`; captions occupy `y = 1260..1620` (`maxW = 840`).
 
 ## 6. A shot
 ```js

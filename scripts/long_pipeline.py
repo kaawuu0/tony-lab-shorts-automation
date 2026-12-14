@@ -244,8 +244,19 @@ def render_studio_backdrop(
     img.save(out_png)
 
 
-def render_thumbnail(out_png: Path, *, hook_text: str, badge_text: str = "FULL BREAKDOWN") -> Path:
-    """Render a 1280x720 high-CTR 16:9 thumbnail matching The Tony Lab identity."""
+def render_thumbnail(out_png: Path, *, hook_text: str, badge_text: str = "FULL BREAKDOWN", prop_type: str = "brain", mood: str = "shocked") -> Path:
+    """Render a 1280x720 high-CTR 16:9 thumbnail via Chromium Canvas (falls back to PIL if Chrome unavailable)."""
+    thumb_js = ROOT / "tools" / "thumb_render.mjs"
+    if thumb_js.exists():
+        res = subprocess.run(
+            ["node", str(thumb_js), str(out_png), hook_text, badge_text, prop_type, mood],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode == 0 and out_png.exists() and out_png.stat().st_size > 10_000:
+            return out_png
     W, H = 1280, 720
     img = Image.new("RGB", (W, H), "#121A26")
     draw = ImageDraw.Draw(img)
@@ -311,6 +322,8 @@ def compose_widescreen(
 
     for idx, rec in enumerate(chapter_records):
         bg_png = stage_dir / f"stage_{idx + 1:02d}.png"
+        bumper_png = stage_dir / f"bumper_{idx + 1:02d}.png"
+        bumper_mp4 = stage_dir / f"bumper_{idx + 1:02d}.mp4"
         part_mp4 = stage_dir / f"part_{idx + 1:02d}.mp4"
         render_studio_backdrop(
             bg_png,
@@ -318,10 +331,35 @@ def compose_widescreen(
             chapters=chapters_meta,
             active_idx=idx,
         )
-        src_mp4 = rec["mp4"]
-        chapter_timestamps.append((rec["chapter"]["chapter_title"], elapsed))
-        elapsed += _probe_duration(src_mp4)
+        # 1.2s animated chapter title bumper before each chapter
+        b_img = Image.new("RGB", (1920, 1080), "#0E1622")
+        b_draw = ImageDraw.Draw(b_img)
+        b_draw.rounded_rectangle((760, 390, 1160, 456), radius=16, fill="#FFD43B")
+        b_draw.text((810, 405), f"CHAPTER {idx + 1:02d}", font=_font(FONT_BLACK, 34), fill="#141C28")
+        ch_t = rec["chapter"].get("chapter_title", f"Chapter {idx + 1}")
+        b_draw.text((960, 520), ch_t[:42], font=_font(FONT_BLACK, 64), fill="#FFFFFF", anchor="mm")
+        b_img.save(bumper_png)
+        subprocess.run(
+            [
+                "ffmpeg", "-v", "error", "-y", "-loop", "1", "-t", "1.2", "-i", str(bumper_png),
+                "-f", "lavfi", "-t", "1.2", "-i", "anullsrc=r=48000:cl=stereo",
+                "-vf", "fade=t=in:st=0:d=0.2,fade=t=out:st=0.95:d=0.25,format=yuv420p",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-r", "30",
+                "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+                "-c:a", "aac", "-b:a", "192k", str(bumper_mp4),
+            ],
+            check=True,
+        )
+        part_files.append(bumper_mp4)
+        elapsed += 1.2
 
+        src_mp4 = rec["mp4"]
+        ch_dur = max(0.5, _probe_duration(src_mp4))
+        chapter_timestamps.append((rec["chapter"]["chapter_title"], elapsed))
+        elapsed += ch_dur
+
+        # Live chapter progress bar along the active studio stage + BT.709 color tagging
+        prog_bar = f"drawbox=x=1170:y=1054:w='floor(580*min(1,t/{ch_dur:.2f}))':h=8:color=#FFD43B:t=fill"
         cmd = [
             "ffmpeg",
             "-v",
@@ -334,7 +372,7 @@ def compose_widescreen(
             "-i",
             str(src_mp4),
             "-filter_complex",
-            "[1:v]scale=580:1032:flags=lanczos[fg];[0:v][fg]overlay=1170:24:shortest=1,format=yuv420p[v]",
+            f"[1:v]scale=580:1032:flags=lanczos[fg];[0:v][fg]overlay=1170:24:shortest=1,{prog_bar},format=yuv420p[v]",
             "-map",
             "[v]",
             "-map",
@@ -344,9 +382,15 @@ def compose_widescreen(
             "-preset",
             "veryfast",
             "-crf",
-            "20",
+            "18",
             "-r",
             "30",
+            "-color_primaries",
+            "bt709",
+            "-color_trc",
+            "bt709",
+            "-colorspace",
+            "bt709",
             "-c:a",
             "aac",
             "-b:a",

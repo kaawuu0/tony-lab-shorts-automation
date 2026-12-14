@@ -2,10 +2,10 @@
 // Each script line has "caps": "WHAT IF *YOU | SWALLOW *GUM?"  ("|" = next caption, "*" = the yellow word).
 // Without "caps", the line is chunked automatically (2-3 words, the longest word goes yellow).
 // A chunk appears 0.05 s before its first word and stays until the next chunk (or shortly after the line ends).
-import { ctx, C, clamp, lerp, seg, eob } from './lib.js';
+import { ctx, C, clamp, lerp, seg, eo, eob } from './lib.js';
 import { T, lineWords } from './timing.js';
 
-export const CAP = { y: 1400, size: 150, maxW: 900 };
+export const CAP = { x: 500, y: 1410, size: 136, maxW: 840, minY: 1260, maxY: 1580 };
 let caps = [];
 
 function autoChunks(text) {
@@ -28,12 +28,33 @@ export function buildCaptions(script) {
       let idx = j === 0 ? 0 : ws.findIndex((w, k) => k > from && first && (nm(w.w) === first || (first.length > 2 && nm(w.w).startsWith(first))));
       if (idx < 0) idx = Math.max(from + (j ? 1 : 0), Math.min(ws.length - 1, Math.round(acc * ws.length / N)));
       acc += counts[j]; from = idx;
-      caps.push({ line: i, s: ws[idx].s - 0.05, words: c.split(/\s+/).map((w) => ({ txt: w.replace('*', ''), hi: w.startsWith('*') })) });
+      const rawWords = c.split(/\s+/);
+      let wi = idx;
+      const words = rawWords.map((w, k) => {
+        const tok = w[0] === '*' ? 'gold' : w[0] === '!' ? 'red' : w[0] === '~' ? 'cyan' : null;
+        const clean = tok ? w.slice(1) : w;
+        const target = nm(clean);
+        let match = ws[Math.min(ws.length - 1, wi)];
+        if (k > 0 && target) {
+          const found = ws.findIndex((tw, m) => m >= wi && (nm(tw.w) === target || (target.length > 2 && nm(tw.w).startsWith(target))));
+          if (found >= 0 && found <= wi + 2) { wi = found; match = ws[found]; }
+        }
+        wi = Math.min(ws.length - 1, wi + 1);
+        return { txt: clean, hi: tok === 'gold', tok, s: match.s, e: match.e };
+      });
+      caps.push({ line: i, s: ws[idx].s - 0.05, words });
     });
   });
   caps.forEach((c, k) => {
     const next = caps[k + 1], lineEnd = T.lines[c.line].end;
     c.e = next ? (next.s - lineEnd > 0.7 && next.line !== c.line ? lineEnd + 0.35 : next.s) : T.dur;
+    const span = Math.max(0.15, c.e - c.s);
+    c.words.forEach((w, wi) => {
+      if (w.s == null || w.e == null) {
+        w.s = c.s + (wi / c.words.length) * span;
+        w.e = c.s + ((wi + 1) / c.words.length) * span;
+      }
+    });
   });
   return caps;
 }
@@ -43,7 +64,7 @@ export function drawCaption(t) {
   const c = caps.find((c) => t >= c.s && t < c.e); if (!c) return;
   const lt = t - c.s, size = CAP.size;
   ctx.font = `900 ${size}px Inter`; ctx.letterSpacing = '-2px';
-  const sp = size * 0.26;
+  const sp = size * 0.25;
   c.words.forEach((w) => (w.w = ctx.measureText(w.txt).width));
   const width = (ws) => ws.reduce((a, w) => a + w.w, 0) + sp * (ws.length - 1);
   let lines = [c.words];
@@ -53,15 +74,57 @@ export function drawCaption(t) {
     lines = best.l;
   }
   const fit = Math.min(1, CAP.maxW / Math.max(...lines.map(width)));
-  const sc = (lt < 0.2 ? lerp(0.65, 1, eob(seg(lt, 0, 0.2))) : 1) * fit;
-  ctx.save(); ctx.translate(540, CAP.y); ctx.scale(sc, sc);
-  ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.lineJoin = 'round';
-  const lh = size, y0 = -(lines.length - 1) * lh / 2;
+  const enterSc = lt < 0.18 ? lerp(0.7, 1, eob(seg(lt, 0, 0.18))) : 1;
+  const sc = enterSc * fit;
+  const lh = size * 1.07;
+  const totalH = (lines.length - 1) * lh + size * 1.15;
+  const minCenter = CAP.minY + totalH * 0.5;
+  const maxCenter = CAP.maxY - totalH * 0.5;
+  const capY = clamp(CAP.y, minCenter, maxCenter);
+
+  // Dynamic legibility scrim so captions pop over bright backgrounds without darkening the stage
+  const scrimA = clamp(lt / 0.12);
+  ctx.save();
+  const sg = ctx.createLinearGradient(0, 1140, 0, 1920);
+  sg.addColorStop(0, 'rgba(10, 16, 28, 0)');
+  sg.addColorStop(1, `rgba(10, 16, 28, ${(0.55 * scrimA).toFixed(3)})`);
+  ctx.fillStyle = sg; ctx.fillRect(0, 1140, 1080, 780);
+  ctx.restore();
+
+  ctx.save(); ctx.translate(CAP.x ?? 500, capY); ctx.scale(sc, sc);
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.lineJoin = 'round'; ctx.miterLimit = 2;
+  const y0 = -(lines.length - 1) * lh / 2;
   lines.forEach((ln, li) => {
     let x = -width(ln) / 2; const y = y0 + li * lh;
     for (const w of ln) {
-      ctx.lineWidth = 30; ctx.strokeStyle = C.ink; ctx.strokeText(w.txt, x, y + 10); ctx.strokeText(w.txt, x, y);
-      ctx.fillStyle = w.hi ? C.yellow : C.white; ctx.fillText(w.txt, x, y); x += w.w + sp;
+      const wlt = t - w.s;
+      const isActive = t >= w.s && t < w.e;
+      const pop = wlt >= 0 ? (isActive ? lerp(1.14, 1.04, eo(seg(wlt, 0, 0.16))) : lerp(1.04, 1.0, eo(seg(t - w.e, 0, 0.12)))) : 1;
+      const lift = wlt >= 0 && isActive ? -4 * (1 - eo(seg(wlt, 0, 0.18))) : 0;
+
+      ctx.save();
+      ctx.translate(x + w.w * 0.5, y + lift);
+      ctx.scale(pop, pop);
+      ctx.translate(-w.w * 0.5, 0);
+
+      if (isActive) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(14, 26, 43, 0.72)';
+        ctx.beginPath(); ctx.roundRect(-14, -size * 0.56, w.w + 28, size * 1.12, 22); ctx.fill();
+        ctx.restore();
+      }
+
+      // Soft drop shadow + crisp ink outline + semantic fill (* gold, ! red, ~ cyan)
+      ctx.lineWidth = 26;
+      ctx.strokeStyle = 'rgba(14, 26, 43, 0.42)';
+      ctx.strokeText(w.txt, 0, 10);
+      ctx.strokeStyle = C.ink;
+      ctx.strokeText(w.txt, 0, 0);
+      ctx.fillStyle = w.tok === 'red' ? '#FF4D5E' : w.tok === 'cyan' ? C.cyan : (w.hi || w.tok === 'gold') ? C.yellow : C.white;
+      ctx.fillText(w.txt, 0, 0);
+      ctx.restore();
+
+      x += w.w + sp;
     }
   });
   ctx.letterSpacing = '0px'; ctx.restore();

@@ -313,7 +313,7 @@ CORE VISUAL PRINCIPLE — HIGH-CRAFT FLAT-2D GRAPHIC DESIGN (NO CRUDE OVALS):
 - Every `header_pill` must be `1-3` uppercase words at `x=540, y=175` (`size >= 44`, never `size < 36` and never over Tony's face).
 
 Return ONLY a valid JSON array of {n_lines} objects (one per line `0..{n_lines - 1}`), each with keys:
-"line" (int), "scene_mode" (string), "environment" (string), "tony" ("full"|"xray"|"corner"|"none"), "custom_drawings" (array of 2-3 specific visual elements to draw), "motion" (string), "header_pill" (short 1-3 word uppercase badge or "")."""
+"line" (int), "scene_mode" (string), "environment" (string), "focal_layout" ("Host Hook"|"X-Ray Cutaway"|"Microscope Dive"|"Data Myth-Bust"|"Twist Outro"), "transition" ("cut"|"whip"|"zoomThrough"|"xrayScan"|"irisWipe"), "rim_light" ("cyan"|"gold"|"red"|"none"), "tony" ("full"|"xray"|"corner"|"none"), "custom_drawings" (array of 2-3 specific visual elements to draw), "motion" (string), "header_pill" (short 1-3 word uppercase badge or "")."""
 
     raw = call_gemini(prompt, models=GEMINI_PRO_MODELS, json_mode=True, temperature=0.6, max_tokens=8192)
     try:
@@ -333,7 +333,8 @@ Return ONLY a valid JSON array of {n_lines} objects (one per line `0..{n_lines -
 def _build_shots_prompt(proj: Path, style: str, storyboard: list[dict[str, Any]] | None = None) -> str:
     style_md = (SKILL_DIR / "styles" / style / "STYLE.md").read_text(encoding="utf-8")
     lib_js = (proj / "src" / "core" / "lib.js").read_text(encoding="utf-8")
-    kit_js = (proj / "src" / "core" / "kit.js").read_text(encoding="utf-8")
+    manifest_path = SKILL_DIR / "styles" / style / "kit_manifest.md"
+    kit_ref = manifest_path.read_text(encoding="utf-8") if manifest_path.exists() else (proj / "src" / "core" / "kit.js").read_text(encoding="utf-8")
     ex_shots = (SKILL_DIR / "styles" / style / "example" / "src" / "shots.js").read_text(encoding="utf-8")
     script_json = (proj / "script.json").read_text(encoding="utf-8")
     lines_json = (proj / "data" / "lines.json").read_text(encoding="utf-8")
@@ -352,8 +353,8 @@ STYLE GUIDE:
 AVAILABLE `core/lib.js`:
 {lib_js}
 
-AVAILABLE `core/kit.js` (includes `man`, `labScene`, `room`, `xray`, `insideStomach`, `skyScene`, `spaceScene`, `oceanScene`, `macroBg`, `splitScreen`, `brain`, `cell`, `earth`, `gauge`, `barCompare`, `barChart`, `dotGrid`, `timelinePill`, `explodedLayers`, `xrayHotspot`, `bolt`, `flame`, `drop`, `pill`, `tag`, `redX`, `arrow`, `warning`, `stopwatch`, `calendar`; DO NOT invent exports that do not exist here):
-{kit_js}
+AVAILABLE `core/kit.js` MANIFEST (use ONLY these exported helpers; pass `t` and `rim` to `K.man`, and use `trans` / `impulses` on shots):
+{kit_ref}
 
 REFERENCE `example/src/shots.js` (follow this exact import/export pattern, `buildShots()`, `cut(i)`, `Wd(word, line)`, and cue style):
 {ex_shots}
@@ -582,18 +583,20 @@ Return ONLY the COMPLETE fixed `src/shots.js` ES module."""
     else:
         raise RuntimeError(f"Failed capture.mjs check after 4 attempts:\n{last_err}")
 
-    # Render contact sheet and run multimodal Gemini Vision QA
-    _run(["node", "tools/capture.mjs", "sheet", "review/all.jpg", "1.5", "6"], cwd=proj)
+    # Render high-res per-shot keyframe contact sheet (360x640 per tile) and run rubric-based Gemini Vision QA
+    _run(["node", "tools/capture.mjs", "sheet-shots", "review/all.jpg", "4"], cwd=proj)
     sheet_path = proj / "review" / "all.jpg"
-    qa_prompt = """Inspect this contact sheet of our 9:16 Tony Lab Short (`review/all.jpg`, time-stamped frames).
-Check every frame for CRITICAL visual bugs:
-1. Blank, solid-black, mostly-empty, or broken/frozen frames
-2. Any literal text errors like "undefined" or "NaN", or unreadable tiny pills (`size < 40`)
-3. Overlapping or clipped elements (widgets piled in corners, flames/bolts covering label text, `redX` clipped off-screen, or pills/bars covering Tony's face y 260..900)
-4. Crude primitive placeholder drawings (hand-drawn oval+circle character instead of `K.man`, or props colliding with bottom captions y 1250-1650)
+    qa_prompt = """Inspect this per-shot keyframe sheet of our 9:16 Tony Lab Short (`review/all.jpg`, 360x640 tiles labeled S01..SN).
+Score 1-10 on these 5 rubric criteria and check for CRITICAL visual bugs:
+1. framing (1-10): One clear focal point inside y=260..1160, no corner clutter or clipped graphics
+2. legibility (1-10): No "undefined"/"NaN", no clipped pills/labels, zero overlap with bottom captions y=1260..1580
+3. character_lighting (1-10): Tony rendered via K.man with clean rim contrast on dark scenes (never hand-drawn ovals)
+4. variety (1-10): Distinct environments/compositions across consecutive cuts
+5. fidelity (1-10): Visuals clearly illustrate the spoken science mechanism; no blank or frozen frames
 
-If all frames look clean, well-spaced, legible, and polished, reply ONLY with JSON: {"status": "PASS", "notes": "..."}.
-If there is a real visual defect, reply ONLY with JSON: {"status": "FIX", "issues": ["specific issue with timestamp"]}. """
+Reply ONLY with JSON:
+{"status": "PASS" | "FIX", "overall_score": 1-10, "scores": {"framing": 8, "legibility": 8, "character_lighting": 8, "variety": 8, "fidelity": 8}, "issues": ["specific issue with shot ID if status is FIX"]}
+Set status to "FIX" if overall_score < 8 or any critical defect (blank frames, "undefined", overlapping text, clipped X/labels) exists."""
 
     qa_passed = True
     try:
@@ -651,12 +654,12 @@ Return ONLY the complete updated `src/shots.js`."""
             chk2 = _run(["node", "tools/capture.mjs", "check"], cwd=proj, check=False) if syn2.returncode == 0 else syn2
             cues2 = _run(["node", "tools/capture.mjs", "cues"], cwd=proj, check=False) if (chk2.returncode == 0 and "CHECK OK" in chk2.stdout) else chk2
             if chk2.returncode == 0 and "CHECK OK" in chk2.stdout and cues2.returncode == 0:
-                _run(["node", "tools/capture.mjs", "sheet", "review/all.jpg", "1.5", "6"], cwd=proj)
+                _run(["node", "tools/capture.mjs", "sheet-shots", "review/all.jpg", "4"], cwd=proj)
                 if qa_round == 2:
                     qa_verify_raw = call_gemini(qa_prompt, image_path=sheet_path, json_mode=True, temperature=0.2)
                     qa_verify = extract_json(qa_verify_raw)
                     print("[vision-qa final]", qa_verify, flush=True)
-                    qa_passed = qa_verify.get("status") != "FIX"
+                    qa_passed = qa_verify.get("status") != "FIX" and int(qa_verify.get("overall_score", 8)) >= 8
             else:
                 print(f"[vision-qa] round {qa_round} patch failed check, reverting to verified version", flush=True)
                 shots_path.write_text(backup, encoding="utf-8")

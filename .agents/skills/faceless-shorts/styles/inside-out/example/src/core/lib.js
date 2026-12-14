@@ -13,6 +13,7 @@ export const C = {
   ink: '#1A1A1E', mouth: '#6B2A2A', gum: '#F7F4EE', gumEdge: '#C9C2B5', white: '#FFFFFF',
   stomachBg: '#B83A55', stomachBgDark: '#A3304A', stomachFold: '#D4637C', floor: '#E4DCCB', sky: '#BFE3F2',
   leaf: '#5BAE6A', pot: '#C8734A', watch: '#1E2A44',
+  rimCyan: '#7FE5F8', rimGold: '#FFE066', rimWarm: '#FF9E64', cardBg: '#162233', cardBorder: '#2C425E', inkSoft: '#232630',
 };
 
 // ---------- math ----------
@@ -24,8 +25,34 @@ export const eio = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3)
 export const eob = (t) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); };
 export const rnd = (i) => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 export const TAU = Math.PI * 2;
+/** Damped harmonic overshoot for punchy prop entrances (0 at t<=0, converges to 1). */
+export function spring(t, stiffness = 180, damping = 16) {
+  if (t <= 0) return 0;
+  const w0 = Math.sqrt(stiffness), zeta = damping / (2 * w0);
+  if (zeta >= 1) return 1 - Math.exp(-w0 * t) * (1 + w0 * t);
+  const wd = w0 * Math.sqrt(1 - zeta * zeta);
+  return 1 - Math.exp(-zeta * w0 * t) * (Math.cos(wd * t) + (zeta * w0 / wd) * Math.sin(wd * t));
+}
 
 // ---------- primitives ----------
+export function squash(x, y, sx, sy, drawFn) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(sx, sy); ctx.translate(-x, -y);
+  drawFn();
+  ctx.restore();
+}
+export function shadowPill(x, y, rx, ry, alpha = 0.22) {
+  ctx.save(); ctx.globalAlpha *= alpha; ell(x, y, rx, ry, C.ink); ctx.restore();
+}
+export function glow(color, blur, drawFn) {
+  ctx.save(); ctx.shadowColor = color; ctx.shadowBlur = blur; drawFn(); ctx.restore();
+}
+export function emitParticles(t, count, seed, fn) {
+  for (let i = 0; i < count; i++) {
+    const s = seed * 131 + i * 17.3;
+    const p = (t * (0.4 + rnd(s + 1) * 0.6) + rnd(s + 2)) % 1;
+    fn(i, p < 0 ? p + 1 : p, s);
+  }
+}
 export function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
 export function circle(x, y, r, fill) { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fillStyle = fill; ctx.fill(); }
 export function ell(x, y, rx, ry, fill, rot = 0) { ctx.beginPath(); ctx.ellipse(x, y, rx, ry, rot, 0, TAU); ctx.fillStyle = fill; ctx.fill(); }

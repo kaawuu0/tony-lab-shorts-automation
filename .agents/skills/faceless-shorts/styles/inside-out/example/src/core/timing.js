@@ -21,3 +21,15 @@ export function Wd(word, line, which = 's') {
   return hit[which];
 }
 export const lineWords = (i) => T.words.filter((w) => w.line === i);
+export const isSpeakingAt = (t) => T.words.some((w) => t >= w.s && t <= w.e);
+export function mouthShapeAt(t) {
+  const hit = T.words.find((w) => t >= w.s && t <= w.e);
+  if (!hit) return 'closed';
+  const txt = String(hit.w || '').toLowerCase();
+  const slot = Math.floor((t - hit.s) / 0.09);
+  const vowels = txt.replace(/[^aeiouy]/g, '') || 'a';
+  const ch = vowels[slot % vowels.length];
+  if (ch === 'o' || ch === 'u') return slot % 3 === 2 ? 'narrow' : 'wide';
+  if (ch === 'e' || ch === 'i' || ch === 'y') return slot % 2 ? 'narrow' : 'open';
+  return slot % 3 === 0 ? 'open' : slot % 3 === 1 ? 'wide' : 'narrow';
+}

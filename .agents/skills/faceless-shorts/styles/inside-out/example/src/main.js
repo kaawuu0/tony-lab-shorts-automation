@@ -1,6 +1,6 @@
 // Boot: fonts → script + timing → captions → shots. Then draw(t) renders film time t (pure function of t).
-// window.OP is the API tools/capture.mjs drives: ready, bootError, duration(), draw(t), frame(t, q), cues(), shots().
-import { W, H, setCtx, ctx, clamp, eo, eio } from './core/lib.js';
+// window.OP is the API tools/capture.mjs drives: ready, bootError, duration(), draw(t), frame(t, q, fmt), cues(), shots().
+import { W, H, C, setCtx, ctx, clamp, lerp, eo, eio } from './core/lib.js';
 import { T, loadTiming } from './core/timing.js';
 import { buildCaptions, drawCaption, captionList } from './core/captions.js';
 import { buildShots } from './shots.js';
@@ -9,21 +9,112 @@ const cv = document.getElementById('cv');
 setCtx(cv.getContext('2d'));
 const OP = (window.OP = { ready: false });
 
+// Lightweight tileable 256x256 film/paper grain pattern created once at boot
+let _grainPat = null;
+function getGrainPattern() {
+  if (_grainPat) return _grainPat;
+  const gcv = document.createElement('canvas'); gcv.width = 256; gcv.height = 256;
+  const gx = gcv.getContext('2d'), img = gx.createImageData(256, 256), d = img.data;
+  let s = 1337;
+  for (let i = 0; i < d.length; i += 4) {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    const v = (s >>> 24);
+    d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
+  }
+  gx.putImageData(img, 0, 0);
+  _grainPat = ctx.createPattern(gcv, 'repeat');
+  return _grainPat;
+}
+
+function renderShotLayer(sh, lt, d, t, cx, cy, punch, drift, scaleMul = 1, dx = 0, dy = 0) {
+  const applyCam = (mult) => {
+    const sc = 1 + (punch * drift * scaleMul - 1) * mult;
+    ctx.save();
+    ctx.translate(cx + dx * mult, cy + dy * mult);
+    ctx.scale(sc, sc);
+    ctx.translate(-cx, -cy);
+  };
+  if (sh.drawBg || sh.drawMid || sh.drawFg) {
+    if (sh.drawBg) { applyCam(0.35); sh.drawBg(lt, d, t); ctx.restore(); }
+    if (sh.drawMid) { applyCam(0.70); sh.drawMid(lt, d, t); ctx.restore(); }
+    if (sh.drawFg) { applyCam(1.00); sh.drawFg(lt, d, t); ctx.restore(); }
+  } else if (sh.draw) {
+    applyCam(1.00);
+    sh.draw(lt, d, t);
+    ctx.restore();
+  }
+}
+
+function computeImpulse(sh, lt) {
+  if (!sh.impulses || !sh.impulses.length) return { dx: 0, dy: 0, sc: 1 };
+  let dx = 0, dy = 0, sc = 1;
+  for (const imp of sh.impulses) {
+    const dt = lt - imp.at, dur = imp.dur || 0.28;
+    if (dt >= 0 && dt < dur) {
+      const env = Math.pow(1 - dt / dur, 2), mag = imp.mag ?? 16;
+      dx += Math.sin(dt * 95) * mag * env;
+      dy += Math.cos(dt * 123) * mag * 0.7 * env;
+      sc = Math.max(sc, 1 + 0.03 * env);
+    }
+  }
+  return { dx, dy, sc };
+}
+
 function draw(t) {
   t = clamp(t, 0, T.dur - 1e-4);
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.letterSpacing = '0px';
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
   const S = OP._shots; let i = S.length - 1; while (i > 0 && S[i].at > t) i--;
   const sh = S[i], end = i < S.length - 1 ? S[i + 1].at : T.dur, d = end - sh.at, lt = t - sh.at;
-  // camera: punch-in on the cut + a slow push across the shot ("camera always moving")
   const punch = 1 + 0.13 * (1 - eo(clamp(lt / 0.32)));
   const drift = 1 + (sh.zoom ?? 0.06) * eio(clamp(lt / d));
   const [cx, cy] = sh.cam || [540, 900];
-  ctx.save(); ctx.translate(cx, cy); ctx.scale(punch * drift, punch * drift); ctx.translate(-cx, -cy);
-  sh.draw(lt, d, t);
+  const imp = computeImpulse(sh, lt);
+  const trans = sh.trans || 'whip';
+  const prev = i > 0 ? S[i - 1] : null;
+  const prevD = prev ? sh.at - prev.at : 0;
+
+  if (prev && trans === 'xrayScan' && lt < 0.28) {
+    const p = eio(clamp(lt / 0.28)), scanY = p * H;
+    const [pcx, pcy] = prev.cam || [540, 900];
+    const pDrift = 1 + (prev.zoom ?? 0.06) * eio(clamp((t - prev.at) / prevD));
+    renderShotLayer(prev, t - prev.at, prevD, t, pcx, pcy, 1, pDrift);
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, scanY); ctx.clip();
+    renderShotLayer(sh, lt, d, t, cx, cy, punch, drift, imp.sc, imp.dx, imp.dy);
+    ctx.restore();
+    ctx.save(); ctx.shadowColor = C.cyan; ctx.shadowBlur = 24;
+    ctx.fillStyle = C.cyan; ctx.fillRect(0, scanY - 5, W, 10);
+    ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, scanY - 2, W, 4);
+    ctx.restore();
+  } else if (prev && trans === 'zoomThrough' && lt < 0.24) {
+    const p = eio(clamp(lt / 0.24));
+    const [pcx, pcy] = prev.cam || [540, 900];
+    renderShotLayer(prev, t - prev.at, prevD, t, pcx, pcy, 1, 1 + 0.28 * p);
+    ctx.save(); ctx.globalAlpha = p;
+    renderShotLayer(sh, lt, d, t, cx, cy, 1, lerp(0.86, 1, p) * drift, imp.sc, imp.dx, imp.dy);
+    ctx.restore();
+  } else if (prev && trans === 'irisWipe' && lt < 0.26) {
+    const p = eio(clamp(lt / 0.26)), rad = p * Math.hypot(W, H) * 0.65;
+    const [pcx, pcy] = prev.cam || [540, 900];
+    renderShotLayer(prev, t - prev.at, prevD, t, pcx, pcy, 1, 1);
+    ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.clip();
+    renderShotLayer(sh, lt, d, t, cx, cy, punch, drift, imp.sc, imp.dx, imp.dy);
+    ctx.restore();
+  } else {
+    const cutPunch = trans === 'cut' && lt < 0.08 ? 1 + 0.05 * (1 - lt / 0.08) : punch;
+    const whipDx = trans === 'whip' && prev && lt < 0.14 ? (i % 2 ? 1 : -1) * 90 * (1 - eo(lt / 0.14)) : 0;
+    renderShotLayer(sh, lt, d, t, cx, cy, cutPunch, drift, imp.sc, imp.dx + whipDx, imp.dy);
+    if (prev && trans === 'whip' && lt < 0.12) {
+      ctx.fillStyle = '#FFFFFF'; ctx.globalAlpha = 0.45 * (1 - lt / 0.12); ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
+    }
+  }
+
+  // Subtle filmic paper grain pass to eliminate flat-fill banding on YouTube
+  ctx.save(); ctx.globalAlpha = 0.028; ctx.globalCompositeOperation = 'overlay';
+  ctx.fillStyle = getGrainPattern(); ctx.fillRect(0, 0, W, H);
   ctx.restore();
+
   ctx.globalAlpha = 1; ctx.letterSpacing = '0px';
-  if (i > 0 && lt < 0.12) { ctx.fillStyle = '#FFFFFF'; ctx.globalAlpha = 0.55 * (1 - lt / 0.12); ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
   // fade from / to black on the first and last 0.25 s
   const fade = Math.min(clamp(t / 0.25), clamp((T.dur - t) / 0.35));
   if (fade < 1) { ctx.fillStyle = '#000'; ctx.globalAlpha = 1 - fade; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
@@ -41,7 +132,7 @@ function draw(t) {
     OP._shots = shots; OP.script = script;
     OP.duration = () => T.dur;
     OP.draw = draw;
-    OP.frame = (t, q = 0.92) => { draw(t); return cv.toDataURL('image/jpeg', q); };
+    OP.frame = (t, q = 0.92, fmt = 'image/jpeg') => { draw(t); return cv.toDataURL(fmt, q); };
     OP.shots = () => shots.map((s, i) => ({ id: s.id, at: +s.at.toFixed(3), end: +(i < shots.length - 1 ? shots[i + 1].at : T.dur).toFixed(3), note: s.note || '' }));
     OP.captions = () => captionList().map((c) => ({ s: +c.s.toFixed(3), e: +c.e.toFixed(3), text: c.words.map((w) => (w.hi ? '*' : '') + w.txt).join(' ') }));
     OP.cues = () => cues.slice().sort((a, b) => a.t - b.t);

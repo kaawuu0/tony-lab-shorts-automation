@@ -1,6 +1,7 @@
 // Inside Out engine: the COMPONENT ZOO. Every reusable thing on screen lives here.
 // All functions draw immediately with the shared ctx, in 1080x1920 canvas pixels unless a scale is given.
-import { ctx, C, W, H, TAU, lerp, clamp, seg, eob, rnd, rr, circle, ell, line, fillAll } from './lib.js';
+import { ctx, C, W, H, TAU, lerp, clamp, seg, eob, rnd, rr, circle, ell, line, fillAll, spring, squash, shadowPill, glow } from './lib.js';
+import { isSpeakingAt, mouthShapeAt } from './timing.js';
 
 // ═════════════════════════ PROPS ═════════════════════════
 /** a piece of gum (pill shape). s = scale (1 = 80x52 px) */
@@ -66,26 +67,37 @@ export function calendar(x, y, s, big, small, rot = 0) {
 
 // ═════════════════════════ GRAPHICS ═════════════════════════
 /** dark rounded label ("GUM BASE"). sc animates the pop */
-export function pill(text, x, y, size, bg = C.ink, fg = C.white, sc = 1) {
+export function pill(text, x, y, size = 50, bg = C.ink, fg = C.white, sc = 1) {
   const lbl = text == null ? '' : String(text).trim();
   if (!lbl || sc <= 0) return;
-  ctx.save(); ctx.translate(x, y); ctx.scale(sc, sc);
-  ctx.font = `900 ${size}px Inter`; ctx.letterSpacing = '2px';
-  const w = ctx.measureText(lbl).width + size * 1.1, h = size * 1.6;
-  rr(-w / 2, -h / 2, w, h, h / 2); ctx.fillStyle = bg; ctx.fill();
-  ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(lbl, 0, size * 0.05);
+  let sz = clamp(Number(size) || 50, 42, 64);
+  ctx.save();
+  ctx.font = `900 ${sz}px Inter`; ctx.letterSpacing = '2px';
+  let tw = ctx.measureText(lbl).width + sz * 1.1;
+  if (tw > W - 120) {
+    sz = Math.max(32, Math.floor(sz * ((W - 120) / tw)));
+    ctx.font = `900 ${sz}px Inter`;
+    tw = ctx.measureText(lbl).width + sz * 1.1;
+  }
+  const h = sz * 1.6;
+  const cx = clamp(x, 60 + (tw * sc) / 2, W - 60 - (tw * sc) / 2);
+  ctx.translate(cx, y); ctx.scale(sc, sc);
+  rr(-tw / 2, -h / 2, tw, h, h / 2); ctx.fillStyle = bg; ctx.fill();
+  ctx.fillStyle = fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(lbl, 0, sz * 0.05);
   ctx.letterSpacing = '0px'; ctx.restore();
 }
 /** label with a pointer line down to a target point */
 export function tag(text, x, y, tx, ty, size = 60, sc = 1) {
   if (sc <= 0) return;
-  ctx.save(); ctx.globalAlpha = clamp(sc); line([[x, y], [tx, ty]], C.ink, 8); ctx.restore();
-  pill(text, x, y, size, C.ink, C.white, sc);
+  const cx = clamp(x, 110, W - 110), cy = clamp(y, 140, 1180);
+  ctx.save(); ctx.globalAlpha = clamp(sc); line([[cx, cy], [tx, ty]], C.ink, 8); ctx.restore();
+  pill(text, cx, cy, size, C.ink, C.white, sc);
 }
 /** the danger X (red, ink outline). a = alpha */
-export function redX(x, y, s, a = 1) {
+export function redX(x, y, s = 1, a = 1) {
   if (a <= 0) return;
-  ctx.save(); ctx.translate(x, y); ctx.scale(s, s); ctx.globalAlpha = a; ctx.lineCap = 'round';
+  const cs = Math.min(Number(s) || 1, 1.05);
+  ctx.save(); ctx.translate(x, y); ctx.scale(cs, cs); ctx.globalAlpha = a; ctx.lineCap = 'round';
   for (const [w, c] of [[96, C.ink], [72, C.red]]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(-230, -230); ctx.lineTo(230, 230); ctx.moveTo(230, -230); ctx.lineTo(-230, 230); ctx.stroke(); }
   ctx.restore();
 }
@@ -146,27 +158,53 @@ export function shockLines(x, y, r, a) {
 
 // ═════════════════════════ BACKGROUNDS ═════════════════════════
 /** (A) real world: a simple room with a window, framed picture, plant and floor */
-export function room() {
+export function room(t = 0) {
   fillAll(C.bg);
+  // Subtle wall-to-floor shadow separation & baseboard
   ctx.fillStyle = C.floor; ctx.fillRect(-300, 1560, W + 600, 700);
-  rr(600, 230, 360, 440, 22); ctx.fillStyle = C.white; ctx.fill();
+  ctx.fillStyle = '#D7CEBB'; ctx.fillRect(-300, 1544, W + 600, 18);
+  rr(600, 230, 360, 440, 22); ctx.fillStyle = C.white; ctx.fill(); ctx.lineWidth = 4; ctx.strokeStyle = '#DDD5C5'; ctx.stroke();
   rr(622, 252, 316, 396, 12); ctx.fillStyle = C.sky; ctx.fill();
   ell(720, 360, 70, 30, C.white); ell(770, 345, 50, 34, C.white);
   ctx.fillStyle = C.white; ctx.fillRect(772, 252, 14, 396); ctx.fillRect(622, 442, 316, 14);
+  // Soft diagonal sunlight shaft from window + drifting sunlit dust motes
+  ctx.save();
+  const sunG = ctx.createLinearGradient(780, 250, 220, 1560);
+  sunG.addColorStop(0, 'rgba(255, 243, 196, 0.34)');
+  sunG.addColorStop(1, 'rgba(255, 243, 196, 0.0)');
+  ctx.fillStyle = sunG;
+  ctx.beginPath(); ctx.moveTo(622, 252); ctx.lineTo(938, 252); ctx.lineTo(480, 1560); ctx.lineTo(60, 1560); ctx.closePath(); ctx.fill();
+  for (let i = 0; i < 12; i++) {
+    const mx = 220 + rnd(i * 7 + 1) * 620 + Math.sin(t * 0.9 + i) * 18;
+    const my = 420 + ((rnd(i * 11 + 3) * 900 + t * 18) % 950);
+    ctx.globalAlpha = 0.35 + 0.25 * Math.sin(t * 2 + i);
+    circle(mx, my, 3 + rnd(i) * 3.5, '#FFF8D6');
+  }
+  ctx.restore();
   rr(110, 330, 200, 150, 10); ctx.fillStyle = C.ink; ctx.fill(); rr(124, 344, 172, 122, 4); ctx.fillStyle = '#F7D88A'; ctx.fill();
   ctx.beginPath(); ctx.moveTo(124, 466); ctx.lineTo(190, 390); ctx.lineTo(240, 440); ctx.lineTo(270, 410); ctx.lineTo(296, 466); ctx.fillStyle = '#E0956B'; ctx.fill();
-  for (const [x, y, r] of [[130, 1170, -0.5], [170, 1140, 0], [210, 1170, 0.5], [150, 1110, -0.2], [195, 1105, 0.25]]) ell(x, y, 26, 62, C.leaf, r);
+  const sway = Math.sin(t * 1.4) * 0.04;
+  for (const [x, y, r] of [[130, 1170, -0.5], [170, 1140, 0], [210, 1170, 0.5], [150, 1110, -0.2], [195, 1105, 0.25]]) ell(x, y, 26, 62, C.leaf, r + sway);
   rr(110, 1200, 120, 130, 14); ctx.fillStyle = C.pot; ctx.fill();
 }
-/** (B) x-ray: navy film with a cyan grid and a sweeping scan line */
-export function xray(t) {
+/** (B) x-ray: navy film with cyan grid, vignette, telemetry brackets & dual scan beam */
+export function xray(t = 0) {
   fillAll(C.navy);
-  ctx.strokeStyle = C.cyan; ctx.globalAlpha = 0.07; ctx.lineWidth = 2;
+  const vg = ctx.createRadialGradient(W / 2, H / 2, 180, W / 2, H / 2, 1150);
+  vg.addColorStop(0, 'rgba(18, 52, 82, 0.45)'); vg.addColorStop(1, 'rgba(5, 10, 18, 0.72)');
+  ctx.fillStyle = vg; ctx.fillRect(-300, -300, W + 600, H + 600);
+  ctx.strokeStyle = C.cyan; ctx.globalAlpha = 0.08; ctx.lineWidth = 2;
   for (let x = 0; x <= W; x += 90) { ctx.beginPath(); ctx.moveTo(x, -300); ctx.lineTo(x, H + 300); ctx.stroke(); }
   for (let y = 0; y <= H; y += 90) { ctx.beginPath(); ctx.moveTo(-300, y); ctx.lineTo(W + 300, y); ctx.stroke(); }
+  // Corner medical telemetry brackets
+  ctx.globalAlpha = 0.45; ctx.strokeStyle = C.cyan; ctx.lineWidth = 4;
+  for (const [bx, by, sx, sy] of [[42, 90, 1, 1], [W - 42, 90, -1, 1], [42, H - 90, 1, -1], [W - 42, H - 90, -1, -1]]) {
+    ctx.beginPath(); ctx.moveTo(bx, by + sy * 34); ctx.lineTo(bx, by); ctx.lineTo(bx + sx * 34, by); ctx.stroke();
+  }
+  ctx.font = '800 20px Inter'; ctx.fillStyle = C.cyan; ctx.textAlign = 'left'; ctx.fillText('SCAN // LIVE', 64, 118);
   const sy = ((t * 700) % (H + 400)) - 200;
-  ctx.globalAlpha = 0.1; ctx.fillStyle = C.cyan; ctx.fillRect(-300, sy, W + 600, 70);
-  ctx.globalAlpha = 0.25; ctx.fillRect(-300, sy + 66, W + 600, 6); ctx.globalAlpha = 1;
+  ctx.globalAlpha = 0.12; ctx.fillStyle = C.cyan; ctx.fillRect(-300, sy, W + 600, 76);
+  ctx.globalAlpha = 0.32; ctx.fillRect(-300, sy + 70, W + 600, 6); ctx.globalAlpha = 1;
 }
 /** (C) inside the stomach: wobbling pink wall, folds, acid pool (acid = 0..1 strength), rising bubbles */
 export function insideStomach(t, acid = 1) {
@@ -194,27 +232,38 @@ export function insideStomach(t, acid = 1) {
   ctx.restore();
 }
 
-/** (D) Tony Lab studio backdrop: blueprint wall, cyan monitor, glowing beaker, lab bench */
+/** (D) Tony Lab studio backdrop: overhead studio spotlight, blueprint wall, cyan monitor, glowing beaker, lab bench */
 export function labScene(t = 0) {
   fillAll('#131D2B');
+  // Soft radial overhead studio spotlight
+  const spot = ctx.createRadialGradient(540, 260, 80, 540, 780, 960);
+  spot.addColorStop(0, 'rgba(79, 209, 232, 0.16)'); spot.addColorStop(1, 'rgba(8, 13, 22, 0.55)');
+  ctx.fillStyle = spot; ctx.fillRect(-300, -300, W + 600, H + 600);
   ctx.strokeStyle = 'rgba(79,209,232,0.08)'; ctx.lineWidth = 2;
   for (let x = -240; x <= W + 240; x += 64) { ctx.beginPath(); ctx.moveTo(x, -300); ctx.lineTo(x, H + 300); ctx.stroke(); }
   for (let y = -240; y <= H + 240; y += 64) { ctx.beginPath(); ctx.moveTo(-300, y); ctx.lineTo(W + 300, y); ctx.stroke(); }
-  // Wall display monitor
+  // Wall display monitor with glowing oscilloscope
   rr(620, 220, 360, 240, 18); ctx.fillStyle = '#0D1520'; ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = C.cyan; ctx.stroke();
-  ctx.strokeStyle = C.cyan; ctx.lineWidth = 4; ctx.beginPath();
-  for (let x = 646; x <= 954; x += 12) {
-    const yy = 340 + Math.sin(x * 0.05 - t * 4) * 28 * Math.sin((x - 646) / 308 * Math.PI);
-    x === 646 ? ctx.moveTo(x, yy) : ctx.lineTo(x, yy);
-  }
-  ctx.stroke();
-  // Wall shelf + glowing flask
+  glow(C.cyan, 12, () => {
+    ctx.strokeStyle = C.cyan; ctx.lineWidth = 4; ctx.beginPath();
+    for (let x = 646; x <= 954; x += 12) {
+      const yy = 340 + Math.sin(x * 0.05 - t * 4) * 28 * Math.sin((x - 646) / 308 * Math.PI);
+      x === 646 ? ctx.moveTo(x, yy) : ctx.lineTo(x, yy);
+    }
+    ctx.stroke();
+  });
+  // Wall shelf + glowing flask + drifting ambient dust motes
   rr(100, 420, 260, 18, 8); ctx.fillStyle = '#2A3B52'; ctx.fill();
   ctx.beginPath(); ctx.moveTo(190, 320); ctx.lineTo(220, 320); ctx.lineTo(246, 420); ctx.lineTo(164, 420); ctx.closePath();
   ctx.fillStyle = C.cyan; ctx.globalAlpha = 0.35; ctx.fill(); ctx.globalAlpha = 1; ctx.lineWidth = 4; ctx.strokeStyle = C.cyan; ctx.stroke();
-  // Lab bench floor
+  for (let i = 0; i < 10; i++) {
+    ctx.globalAlpha = 0.18 + 0.15 * Math.sin(t * 2 + i);
+    circle(80 + rnd(i * 3) * 920 + Math.sin(t + i) * 14, 240 + ((rnd(i * 9) * 1100 - t * 14) % 1100 + 1100) % 1100, 3, C.rimCyan);
+  }
+  ctx.globalAlpha = 1;
+  // Lab bench floor + subtle cyan edge reflection
   ctx.fillStyle = '#1C293B'; ctx.fillRect(-300, 1520, W + 600, 740);
-  ctx.fillStyle = C.cyan; ctx.globalAlpha = 0.3; ctx.fillRect(-300, 1520, W + 600, 6); ctx.globalAlpha = 1;
+  ctx.fillStyle = C.cyan; ctx.globalAlpha = 0.36; ctx.fillRect(-300, 1520, W + 600, 6); ctx.globalAlpha = 1;
 }
 /** (E) outdoor sky + horizon ground (night=true for dark sky & moon) */
 export function skyScene(t = 0, { night = false, groundColor = null } = {}) {
@@ -232,20 +281,26 @@ export function skyScene(t = 0, { night = false, groundColor = null } = {}) {
   ctx.fillStyle = groundColor || (night ? '#1B2838' : '#7CB56B');
   ctx.fillRect(-300, 1280, W + 600, 940);
 }
-/** (F) deep space starfield + subtle nebula band */
+/** (F) deep space starfield + nebula + distant ringed planet */
 export function spaceScene(t = 0) {
   fillAll('#08101E');
-  ctx.save(); ctx.globalAlpha = 0.22; ell(540, 660, 520, 260, '#1D3E6E', -0.35); ell(420, 760, 380, 180, '#2B5B78', 0.25); ctx.restore();
-  for (let i = 0; i < 42; i++) {
-    const sx = (rnd(i * 3 + 1) * W + t * (6 + rnd(i) * 16)) % W;
+  ctx.save(); ctx.globalAlpha = 0.26; ell(540, 660, 520, 260, '#1D3E6E', -0.35); ell(420, 760, 380, 180, '#2B5B78', 0.25); ctx.restore();
+  // Distant ringed planet silhouette
+  ctx.save(); ctx.translate(860, 340); ctx.globalAlpha = 0.28;
+  circle(0, 0, 72, '#2B4C7E');
+  ctx.beginPath(); ctx.ellipse(0, 0, 130, 28, -0.25, 0, TAU); ctx.strokeStyle = C.cyan; ctx.lineWidth = 8; ctx.stroke();
+  ctx.restore();
+  for (let i = 0; i < 48; i++) {
+    const layer = i % 3;
+    const speed = [4, 10, 20][layer];
+    const sx = (rnd(i * 3 + 1) * W + t * speed) % W;
     const sy = rnd(i * 5 + 7) * H;
-    const tw = 0.45 + 0.55 * Math.sin(t * 2.5 + i);
-    ctx.globalAlpha = tw;
-    circle(sx, sy, 2 + rnd(i + 9) * 3.5, i % 6 === 0 ? C.cyan : C.white);
+    ctx.globalAlpha = 0.4 + 0.55 * Math.sin(t * 2.5 + i);
+    circle(sx, sy, 1.8 + layer * 1.1, i % 6 === 0 ? C.cyan : C.white);
   }
   ctx.globalAlpha = 1;
 }
-/** (G) layered ocean surface + underwater depth + rising bubbles */
+/** (G) layered ocean surface + volumetric god-rays + rising bubbles */
 export function oceanScene(t = 0, depth = 0.5) {
   fillAll('#BFE3F2');
   const surfY = lerp(520, 260, clamp(depth));
@@ -256,6 +311,16 @@ export function oceanScene(t = 0, depth = 0.5) {
     ctx.lineTo(W + 300, H + 300); ctx.closePath();
     ctx.fillStyle = ['#3587B8', '#1F5E8C', '#103B60'][layer]; ctx.fill();
   }
+  // Angled volumetric god-rays
+  ctx.save();
+  for (let r = 0; r < 3; r++) {
+    const rx = 220 + r * 280 + Math.sin(t * 0.7 + r) * 30;
+    const rg = ctx.createLinearGradient(rx, surfY, rx - 140, H);
+    rg.addColorStop(0, 'rgba(180, 243, 255, 0.22)'); rg.addColorStop(1, 'rgba(180, 243, 255, 0)');
+    ctx.fillStyle = rg;
+    ctx.beginPath(); ctx.moveTo(rx - 40, surfY); ctx.lineTo(rx + 60, surfY); ctx.lineTo(rx - 40, H); ctx.lineTo(rx - 220, H); ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
   for (let i = 0; i < 16; i++) {
     const ph = (t * 0.35 + rnd(i + 4)) % 1;
     const bx = 90 + rnd(i + 19) * 900 + Math.sin(t * 2 + i) * 14;
@@ -265,7 +330,7 @@ export function oceanScene(t = 0, depth = 0.5) {
   }
   ctx.globalAlpha = 1;
 }
-/** (H) generic organic/cellular macro backdrop (muscle, blood, brain, magma, soil) */
+/** (H) generic organic/cellular macro backdrop with depth-of-field bokeh */
 export function macroBg(t = 0, baseColor = '#9B2C46', shadeColor = '#7F2037', rimColor = '#D65C76') {
   fillAll(baseColor);
   for (let i = 0; i < 10; i++) {
@@ -282,6 +347,11 @@ export function macroBg(t = 0, baseColor = '#9B2C46', shadeColor = '#7F2037', ri
       x === -100 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
     }
     ctx.stroke();
+  }
+  // Soft out-of-focus foreground cellular bokeh circles
+  ctx.globalAlpha = 0.14;
+  for (let i = 0; i < 6; i++) {
+    circle(rnd(i * 13 + 2) * W + Math.cos(t * 0.6 + i) * 36, rnd(i * 17 + 5) * H, 65 + rnd(i) * 55, rimColor);
   }
   ctx.globalAlpha = 1;
 }
@@ -440,6 +510,10 @@ export function barChart(x, y, w = 820, h = 520, items = [], p = 1, { heroIdx = 
   const hi = heroIdx >= 0 ? heroIdx : items.reduce((b, d, i) => (d.value > items[b].value ? i : b), 0);
   const n = items.length, slot = w / n, bw = Math.min(110, slot * 0.62);
   ctx.save(); ctx.translate(x - w / 2, y + h / 2);
+  // Glass-card container panel for crisp contrast on any background
+  rr(-28, -h - 46, w + 56, h + 106, 26);
+  ctx.fillStyle = C.cardBg; ctx.fill();
+  ctx.lineWidth = 4; ctx.strokeStyle = C.cardBorder; ctx.stroke();
   // Subtle gridlines & baseline
   for (let g = 1; g <= 3; g++) {
     const gy = -(h * g) / 3;
@@ -472,9 +546,12 @@ export function explodedLayers(x, y, w = 440, layers = [], explodeFrac = 1) {
   const f = clamp(explodeFrac), n = layers.length;
   const gap = lerp(6, 56, f);
   const totH = layers.reduce((a, l) => a + (l.thickness || 58), 0) + gap * (n - 1);
-  const shiftX = lerp(0, -145, f);
-  let curY = y - totH / 2;
   ctx.save();
+  ctx.font = '900 34px Inter';
+  const maxLblW = Math.max(0, ...layers.map((ly) => (ly.label != null ? ctx.measureText(String(ly.label)).width : 0)));
+  const maxShift = Math.min(-145, (W - 48) - (x + w / 2 + 94 + maxLblW));
+  const shiftX = lerp(0, Math.max(maxShift, -(x - w / 2 - 40)), f);
+  let curY = y - totH / 2;
   layers.forEach((ly) => {
     const th = ly.thickness || 58;
     const lx = x + shiftX;
@@ -555,6 +632,10 @@ export const ARM = {
   point: { e: [228, -82], h: [200, -288] },    // index finger up (pass finger: angle)
   wave: { e: [232, -104], h: [270, -290], open: true },
   hip: { e: [232, 22], h: [144, 114] },
+  present: { e: [212, -18], h: [305, -72], open: true }, // open palm toward adjacent prop
+  shrug: { e: [222, -12], h: [262, -126], open: true },  // upturned palm for "What if?"
+  chin: { e: [196, -34], h: [34, -228] },                // hand on chin for skeptical beats
+  crossed: { e: [198, -24], h: [-42, -52] },             // arms folded across chest
 };
 export const armPose = (a, b, t) => ({ e: [lerp(a.e[0], b.e[0], t), lerp(a.e[1], b.e[1], t)], h: [lerp(a.h[0], b.h[0], t), lerp(a.h[1], b.h[1], t)] });
 /** mouth position in the man's local coords (for things going in / out of the mouth) */
@@ -784,6 +865,27 @@ function skeletonTorso(pulse, organ = 'stomach') {
       ctx.fillStyle = C.pink; ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = C.pinkDark; ctx.stroke();
     }
     line([[0, -210], [0, -135]], C.pinkLight, 14);
+  } else if (organ === 'nerves' || organ === 'brain') {
+    // Glowing golden-cyan spinal cord & branching neural pathways
+    glow(C.cyan, 14, () => {
+      line([[0, -210], [0, 170]], C.yellow, 8);
+      for (const y of [-150, -100, -50, 0, 50, 100]) {
+        for (const sd of [-1, 1]) {
+          ctx.beginPath(); ctx.moveTo(0, y);
+          ctx.quadraticCurveTo(sd * 56, y - 14, sd * 112, y + 18);
+          ctx.strokeStyle = C.cyan; ctx.lineWidth = 4; ctx.stroke();
+          circle(sd * 112, y + 18, 4.5, C.yellow);
+        }
+      }
+    });
+  } else if (organ === 'digestive') {
+    line([[0, -210], [-4, -84]], C.pink, 20);
+    stomach(20, 10, 0.72, pulse);
+    ctx.strokeStyle = C.pinkLight; ctx.lineWidth = 22; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(32, 86); ctx.bezierCurveTo(-90, 96, -90, 140, 68, 140);
+    ctx.bezierCurveTo(90, 165, -80, 168, -60, 198);
+    ctx.stroke();
   }
   ctx.restore();
   ctx.save(); ctx.globalAlpha = 0.85; torsoPath(); ctx.strokeStyle = C.cyan; ctx.lineWidth = 6.5; ctx.stroke(); ctx.restore();
@@ -842,7 +944,25 @@ function head(o) {
   ctx.beginPath(); ctx.moveTo(-80, 42); ctx.lineTo(-56, 76); ctx.moveTo(80, 42); ctx.lineTo(56, 76); ctx.stroke();
   ctx.restore();
 
-  faceShape(); ctx.lineWidth = 5; ctx.strokeStyle = C.ink; ctx.stroke();
+  faceShape(); ctx.lineWidth = 6; ctx.strokeStyle = C.ink; ctx.stroke();
+
+  if (o.xray && o.organ === 'brain') {
+    // Cranial X-ray cutaway revealing pulsing cel-shaded brain & synaptic sparks
+    ctx.save();
+    ctx.beginPath(); ctx.ellipse(0, -68, 72, 50, 0, 0, TAU);
+    ctx.fillStyle = C.xnavy; ctx.fill();
+    ctx.lineWidth = 5; ctx.strokeStyle = C.cyan; ctx.stroke();
+    ctx.clip();
+    const sc = 0.56 * (1 + (o.pulse || 0) * 0.08);
+    ctx.save(); ctx.translate(0, -66); ctx.scale(sc, sc);
+    ctx.beginPath(); ctx.ellipse(-28, 0, 46, 52, -0.1, 0, TAU); ctx.ellipse(28, 0, 46, 52, 0.1, 0, TAU);
+    ctx.fillStyle = C.pink; ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = C.pinkDark; ctx.stroke();
+    line([[-36, -18], [-12, -4], [-34, 18]], C.pinkDark, 5);
+    line([[36, -18], [12, -4], [34, 18]], C.pinkDark, 5);
+    ctx.restore();
+    circle(-26, -82, 4, C.yellow); circle(24, -58, 4, C.cyan);
+    ctx.restore();
+  }
 
   // Front hair sweep + single curved forehead strand + warm golden-amber right rim highlight
   ctx.beginPath();
@@ -938,8 +1058,23 @@ function head(o) {
   ctx.quadraticCurveTo(30, 124, 0, 128); ctx.quadraticCurveTo(-30, 124, -52, 92); ctx.lineTo(-46, 86);
   ctx.lineTo(-22, 108); ctx.closePath(); ctx.fill(); ctx.stroke();
 
-  // Mouth expressions inside goatee window: 'smile' | 'smirk' | 'chew' | 'o' | 'flat' | 'grin'
+  // Mouth expressions inside goatee window: 'smile' | 'smirk' | 'chew' | 'o' | 'flat' | 'grin' | 'closed' | 'narrow' | 'open' | 'wide'
   const m = o.mouth || 'smile'; ctx.lineCap = 'round'; ctx.strokeStyle = C.ink; ctx.lineWidth = 4.5;
+  if (m === 'closed') { ctx.beginPath(); ctx.moveTo(-16, 73); ctx.lineTo(16, 73); ctx.stroke(); }
+  if (m === 'narrow') {
+    ctx.beginPath(); ctx.ellipse(0, 74, 18, 6, 0, 0, TAU); ctx.fillStyle = C.mouth; ctx.fill(); ctx.lineWidth = 3.5; ctx.stroke();
+    rr(-12, 68, 24, 4, 2); ctx.fillStyle = C.white; ctx.fill();
+  }
+  if (m === 'open') {
+    ctx.beginPath(); ctx.ellipse(0, 75, 20, 11, 0, 0, TAU); ctx.fillStyle = C.mouth; ctx.fill(); ctx.lineWidth = 3.5; ctx.stroke();
+    rr(-14, 65, 28, 6, 3); ctx.fillStyle = C.white; ctx.fill();
+    ell(0, 82, 11, 4, C.pink);
+  }
+  if (m === 'wide') {
+    ctx.beginPath(); ctx.ellipse(0, 76, 17, 15, 0, 0, TAU); ctx.fillStyle = C.mouth; ctx.fill(); ctx.lineWidth = 3.5; ctx.stroke();
+    rr(-11, 63, 22, 6, 3); ctx.fillStyle = C.white; ctx.fill();
+    ell(0, 86, 10, 5, C.pink);
+  }
   if (m === 'smile') { ctx.beginPath(); ctx.moveTo(-18, 70); ctx.quadraticCurveTo(0, 82, 18, 70); ctx.stroke(); }
   if (m === 'smirk') { ctx.beginPath(); ctx.moveTo(-16, 73); ctx.quadraticCurveTo(6, 82, 24, 67); ctx.stroke(); }
   if (m === 'flat') {
@@ -970,15 +1105,32 @@ function head(o) {
   ctx.restore();
 }
 /**
- * The hero. o = { x, y, s, arm (pose), finger (rad or null), eyes ('n'|'wide'|'closed'|'wink'|'squint'),
- *   mouth ('smile'|'smirk'|'chew'|'o'|'flat'|'grin'), chew, brow, smirk, frown, look (-1..1),
- *   xray (bool: whole body becomes x-ray, head stays normal), organ ('stomach'|'heart'|'none'), pulse (0..1),
- *   shadow (bool: soft floor ellipse under sneakers), holding: (x, y) => ..., inside: [x, y, rot] }
+ * The hero V3. o = { x, y, s, t (optional film time for breathing/blink/lip-sync),
+ *   arm (pose), armL (left pose), finger (rad or null),
+ *   eyes ('n'|'wide'|'closed'|'wink'|'squint'), mouth ('smile'|'smirk'|'chew'|'o'|'flat'|'grin'|'talk'),
+ *   lipSync (bool), headTilt (rad), lean (rad), rim ('cyan'|'gold'|'red'|'none'),
+ *   chew, brow, smirk, frown, look (-1..1), xray (bool), organ ('stomach'|'heart'|'lungs'|'brain'|'nerves'|'digestive'|'none'),
+ *   pulse (0..1), shadow (bool), holding: (x, y) => ..., inside: [x, y, rot] }
  */
 export function man(o) {
-  const s = o.s || 1, XR = !!o.xray;
+  const s = o.s || 1, XR = !!o.xray, t = o.t ?? null;
+  // Idle breathing, deterministic blinking, speaking cadence & lip-sync when t is provided
+  let effEyes = o.eyes || 'n', effMouth = o.mouth || 'smile';
+  let breathSc = 1, shoulderLift = 0, talkBob = 0;
+  if (t != null) {
+    const breath = Math.sin(t * 2.6);
+    breathSc = 1 + 0.008 * breath;
+    shoulderLift = -2.5 * breath;
+    const slot = Math.floor(t / 3.7), localT = t - slot * 3.7;
+    const blinkAt = 1.6 + rnd(slot + 91) * 1.4;
+    if (effEyes === 'n' && localT >= blinkAt && localT <= blinkAt + 0.14) effEyes = 'closed';
+    if (o.talking !== false && isSpeakingAt(t)) talkBob = Math.sin(t * 18) * 2.2;
+    if (o.lipSync || effMouth === 'talk') effMouth = mouthShapeAt(t);
+  }
+  const effO = { ...o, eyes: effEyes, mouth: effMouth };
+
   ctx.save(); ctx.translate(o.x, o.y); ctx.scale(s, s);
-  if (o.shadow) ell(0, 636, 152, 22, 'rgba(26, 26, 30, 0.14)');
+  if (o.shadow) ell(0, 636, 152, 22, 'rgba(26, 26, 30, 0.16)');
   if (XR) {
     // Tapered organic x-ray leg silhouette + bones
     for (const [sd, xOut, xIn] of [[-1, -124, -10], [1, 124, 10]]) {
@@ -1042,7 +1194,13 @@ export function man(o) {
     ctx.fillStyle = C.skinShade; ctx.fill();
     rr(-36, -250, 72, 60, 20); ctx.lineWidth = 4.5; ctx.strokeStyle = C.ink; ctx.stroke();
   }
-  arm(-1, o.armL || ARM.down, null, XR);
+  // Upper body group (supports lean, breathing, headTilt, and rim lighting)
+  ctx.save();
+  if (o.lean) { ctx.translate(0, 190); ctx.rotate(o.lean); ctx.translate(0, -190); }
+  ctx.translate(0, shoulderLift + talkBob * 0.4);
+  ctx.scale(1, breathSc);
+
+  arm(-1, o.armL || (o.arm === ARM.shrug ? ARM.shrug : ARM.down), null, XR);
   if (XR) skeletonTorso(o.pulse || 0, o.organ || 'stomach');
   else {
     torsoPath(); ctx.fillStyle = C.shirt; ctx.fill();
@@ -1052,22 +1210,212 @@ export function man(o) {
     ctx.beginPath(); ctx.moveTo(95, -220); ctx.quadraticCurveTo(75, 0, 105, 220); ctx.lineTo(200, 220); ctx.lineTo(200, -220); ctx.closePath();
     ctx.fillStyle = C.shirtShade; ctx.fill();
     ctx.restore();
-    torsoPath(); ctx.lineWidth = 5; ctx.strokeStyle = C.ink; ctx.stroke();
+    torsoPath(); ctx.lineWidth = 6; ctx.strokeStyle = C.ink; ctx.stroke();
     // Crew-neck collar + subtle cyan pulse-wave chest emblem
     ctx.beginPath(); ctx.ellipse(0, -214, 48, 25, 0, 0, Math.PI); ctx.fillStyle = C.skin; ctx.fill();
     ctx.strokeStyle = C.shirtShade; ctx.lineWidth = 11; ctx.stroke();
     ctx.strokeStyle = C.ink; ctx.lineWidth = 4.5; ctx.stroke();
     line([[34, -108], [46, -108], [52, -124], [60, -90], [67, -116], [73, -108], [86, -108]], C.cyan, 4.5);
   }
-  head(o);
+
+  // Directional rim highlight on right contour of torso & head
+  const rimCol = o.rim === 'cyan' ? C.rimCyan : o.rim === 'gold' ? C.rimGold : o.rim === 'red' ? '#FF5D6C' : null;
+  if (rimCol && !XR) {
+    ctx.save();
+    ctx.strokeStyle = rimCol; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.globalAlpha = 0.85;
+    ctx.beginPath(); ctx.moveTo(118, -192); ctx.quadraticCurveTo(164, -172, 166, -104); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(114, 24); ctx.lineTo(118, 188); ctx.stroke();
+    ctx.restore();
+  }
+
+  ctx.save();
+  if (o.headTilt) { ctx.translate(0, -240); ctx.rotate(o.headTilt); ctx.translate(0, 240); }
+  ctx.translate(0, talkBob * 0.6);
+  head(effO);
+  if (rimCol) {
+    ctx.save(); ctx.translate(0, -354);
+    ctx.strokeStyle = rimCol; ctx.lineWidth = 4.5; ctx.lineCap = 'round'; ctx.globalAlpha = 0.88;
+    ctx.beginPath(); ctx.moveTo(64, -142); ctx.quadraticCurveTo(106, -116, 102, -32); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(95, -24); ctx.lineTo(96, 16); ctx.lineTo(82, 74); ctx.stroke();
+    ctx.restore();
+  }
+  ctx.restore();
+
   const ra = o.arm || ARM.down;
   arm(1, ra, o.finger ?? null, XR);
   if (o.holding) o.holding(ra.h[0] - 34, ra.h[1] - 14);
   if (o.inside) gum(o.inside[0], o.inside[1], 0.5, o.inside[2] || 0);
+  ctx.restore();
   ctx.restore();
 }
 /** follow FOOD_PATH: u 0..1 → [x, y] in the man's local coords */
 export function foodAt(u) {
   const P = FOOD_PATH, n = P.length - 1, k = clamp(u) * n, i = Math.min(n - 1, Math.floor(k)), f = k - i;
   return [lerp(P[i][0], P[i + 1][0], f), lerp(P[i][1], P[i + 1][1], f)];
+}
+
+// ═════════════════════════ V3 SCIENCE & EXPLAINER PROPS ═════════════════════════
+/** Circular magnifying glass / microscope inset with drop shadow, glare arc & clipped zoomed content */
+export function loupe(x, y, r = 240, drawInside, { label = '', borderCol = C.cyan } = {}) {
+  ctx.save();
+  shadowPill(x, y + r * 0.92, r * 0.72, 24, 0.28);
+  // Handle
+  const hx = x + r * 0.68, hy = y + r * 0.68;
+  line([[hx, hy], [hx + r * 0.55, hy + r * 0.55]], C.ink, 34);
+  line([[hx, hy], [hx + r * 0.55, hy + r * 0.55]], '#354963', 22);
+  // Lens backdrop + clipped content
+  circle(x, y, r, C.navy);
+  ctx.save(); ctx.beginPath(); ctx.arc(x, y, r - 6, 0, TAU); ctx.clip();
+  if (drawInside) drawInside(x, y, r);
+  ctx.restore();
+  // Specular glass glare arc + rim
+  ctx.beginPath(); ctx.arc(x, y, r - 18, -2.35, -1.55);
+  ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 10; ctx.lineCap = 'round'; ctx.stroke();
+  ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.lineWidth = 10; ctx.strokeStyle = C.ink; ctx.stroke();
+  ctx.beginPath(); ctx.arc(x, y, r - 4, 0, TAU); ctx.lineWidth = 5; ctx.strokeStyle = borderCol; ctx.stroke();
+  if (label) {
+    ctx.font = '900 28px Inter'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const tw = ctx.measureText(label).width + 44;
+    rr(x - tw / 2, y + r - 18, tw, 46, 23); ctx.fillStyle = C.ink; ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = borderCol; ctx.stroke();
+    ctx.fillStyle = C.white; ctx.fillText(label, x, y + r + 5);
+  }
+  ctx.restore();
+}
+
+/** Bold animated odometer/stat readout with backing badge */
+export function counter(x, y, value, { prefix = '', suffix = '', label = '', col = C.yellow, size = 76 } = {}) {
+  const txt = `${prefix}${value ?? ''}${suffix}`;
+  ctx.save();
+  ctx.font = `900 ${size}px Inter`;
+  const tw = Math.max(220, ctx.measureText(txt).width + 72);
+  const bh = label ? size + 74 : size + 44;
+  rr(x - tw / 2, y - bh / 2, tw, bh, 24);
+  ctx.fillStyle = C.cardBg; ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = C.cardBorder; ctx.stroke();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  const ty = label ? y - 16 : y;
+  ctx.lineWidth = size * 0.16; ctx.strokeStyle = C.ink; ctx.strokeText(txt, x, ty);
+  ctx.fillStyle = col; ctx.fillText(txt, x, ty);
+  if (label) {
+    ctx.font = '800 24px Inter'; ctx.fillStyle = '#B9CBE0'; ctx.fillText(String(label), x, y + size * 0.52);
+  }
+  ctx.restore();
+}
+
+/** Clean VS split-card comparison layout so side-by-side beats never collide */
+export function compareCard(x, y, w = 880, h = 420, leftSpec = {}, rightSpec = {}, p = 1) {
+  const k = clamp(p), half = (w - 32) / 2;
+  ctx.save(); ctx.translate(x, y); ctx.scale(lerp(0.9, 1, eob(k)), lerp(0.9, 1, eob(k)));
+  for (const [sx, spec, defCol] of [[-w / 2, leftSpec, C.red], [16, rightSpec, C.cyan]]) {
+    const col = spec.color || defCol;
+    rr(sx, -h / 2, half, h, 26); ctx.fillStyle = C.cardBg; ctx.fill();
+    ctx.lineWidth = 5; ctx.strokeStyle = col; ctx.stroke();
+    ctx.font = '900 30px Inter'; ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(String(spec.title || ''), sx + half / 2, -h / 2 + 54);
+    ctx.font = '900 64px Inter'; ctx.fillStyle = C.white;
+    ctx.fillText(String(spec.value || ''), sx + half / 2, 10);
+    if (spec.sub) {
+      ctx.font = '700 24px Inter'; ctx.fillStyle = '#B9CBE0';
+      ctx.fillText(String(spec.sub), sx + half / 2, h / 2 - 46);
+    }
+  }
+  circle(0, 0, 38, C.yellow); ctx.lineWidth = 5; ctx.strokeStyle = C.ink; ctx.stroke();
+  ctx.font = '900 28px Inter'; ctx.fillStyle = C.ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('VS', 0, 2);
+  ctx.restore();
+}
+
+/** Circular percentage / countdown ring visualizer */
+export function progressRing(x, y, r = 130, frac = 0.75, label = '', col = C.cyan) {
+  const f = clamp(frac);
+  ctx.save();
+  circle(x, y, r + 18, C.cardBg); ctx.lineWidth = 4; ctx.strokeStyle = C.cardBorder; ctx.stroke();
+  ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 24; ctx.stroke();
+  glow(col, 14, () => {
+    ctx.beginPath(); ctx.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + f * TAU);
+    ctx.strokeStyle = col; ctx.lineWidth = 24; ctx.lineCap = 'round'; ctx.stroke();
+  });
+  ctx.font = '900 54px Inter'; ctx.fillStyle = C.white; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(`${Math.round(f * 100)}%`, x, label ? y - 14 : y);
+  if (label) { ctx.font = '800 24px Inter'; ctx.fillStyle = '#B9CBE0'; ctx.fillText(String(label), x, y + 34); }
+  ctx.restore();
+}
+
+/** Configurable cel-shaded planet ('earth' | 'mars' | 'sun' | 'moon' | 'blackhole') */
+export function planet(x, y, r = 160, type = 'earth', rot = 0) {
+  if (type === 'earth') return earth(x, y, r, rot);
+  ctx.save(); ctx.translate(x, y);
+  if (type === 'blackhole') {
+    glow('#FF9E64', 28, () => {
+      ctx.beginPath(); ctx.ellipse(0, 0, r * 1.65, r * 0.42, -0.2, 0, TAU);
+      ctx.strokeStyle = C.rimWarm; ctx.lineWidth = 20; ctx.stroke();
+    });
+    circle(0, 0, r * 0.78, '#05070B'); ctx.lineWidth = 6; ctx.strokeStyle = C.rimGold; ctx.stroke();
+    ctx.restore(); return;
+  }
+  const cols = {
+    mars: ['#D95B43', '#A63A28', '#F28B6B'],
+    sun: ['#FFD43B', '#F08C00', '#FFF3BF'],
+    moon: ['#C7CEDB', '#96A0B2', '#EEF2F8'],
+  }[type] || ['#D95B43', '#A63A28', '#F28B6B'];
+  if (type === 'sun') glow(C.yellow, 32, () => circle(0, 0, r, cols[0]));
+  else circle(0, 0, r, cols[0]);
+  ctx.save(); ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.clip();
+  for (let i = 0; i < 4; i++) {
+    const cx = ((i * 0.55 - 0.8 + rot * 0.4) % 1.6) * r;
+    circle(cx, (i % 2 ? 0.3 : -0.35) * r, r * (0.18 + (i % 3) * 0.08), cols[1]);
+  }
+  ctx.beginPath(); ctx.arc(r * 0.25, r * 0.2, r * 1.05, 0, TAU); ctx.fillStyle = 'rgba(8,14,24,0.22)';
+  if (type !== 'sun') {
+    ctx.beginPath(); ctx.arc(-r * 0.32, -r * 0.3, r * 0.9, 0, TAU); ctx.fillStyle = cols[2]; ctx.globalAlpha = 0.28; ctx.fill(); ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+  ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.lineWidth = 6; ctx.strokeStyle = C.ink; ctx.stroke();
+  ctx.restore();
+}
+
+/** Animated double-helix DNA strand */
+export function dna(x, y, h = 420, t = 0) {
+  ctx.save(); ctx.translate(x, y - h / 2);
+  const steps = 12, dy = h / steps;
+  for (let i = 0; i <= steps; i++) {
+    const ph = i * 0.55 + t * 2.5, x1 = Math.sin(ph) * 76, x2 = Math.sin(ph + Math.PI) * 76, yy = i * dy;
+    line([[x1, yy], [x2, yy]], 'rgba(255,255,255,0.45)', 6);
+    circle(x1, yy, 11, C.cyan); circle(x2, yy, 11, C.pink);
+  }
+  ctx.restore();
+}
+
+/** Animated orbital atom diagram */
+export function atom(x, y, r = 160, t = 0) {
+  ctx.save(); ctx.translate(x, y);
+  for (let i = 0; i < 3; i++) {
+    const ang = (i * Math.PI) / 3;
+    ctx.save(); ctx.rotate(ang);
+    ctx.beginPath(); ctx.ellipse(0, 0, r, r * 0.36, 0, 0, TAU);
+    ctx.strokeStyle = C.cyan; ctx.lineWidth = 5; ctx.stroke();
+    const ep = t * 3 + i * 2.1;
+    circle(Math.cos(ep) * r, Math.sin(ep) * r * 0.36, 12, C.yellow);
+    ctx.restore();
+  }
+  glow(C.red, 16, () => circle(0, 0, 26, C.red));
+  circle(-6, -6, 10, C.pinkLight);
+  ctx.restore();
+}
+
+/** Animated heat/cold thermometer scale */
+export function thermometer(x, y, h = 360, frac = 0.7, label = '') {
+  const f = clamp(frac), col = f > 0.6 ? C.red : f > 0.3 ? C.yellow : C.cyan;
+  ctx.save(); ctx.translate(x, y);
+  rr(-24, -h / 2, 48, h - 36, 24); ctx.fillStyle = C.cardBg; ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = C.ink; ctx.stroke();
+  const fillH = Math.max(20, (h - 70) * f);
+  rr(-12, h / 2 - 46 - fillH, 24, fillH + 14, 12); ctx.fillStyle = col; ctx.fill();
+  glow(col, 14, () => circle(0, h / 2 - 22, 42, col));
+  ctx.beginPath(); ctx.arc(0, h / 2 - 22, 42, 0, TAU); ctx.lineWidth = 6; ctx.strokeStyle = C.ink; ctx.stroke();
+  if (label) {
+    ctx.font = '900 30px Inter'; ctx.fillStyle = C.white; ctx.textAlign = 'center';
+    ctx.lineWidth = 7; ctx.strokeStyle = C.ink; ctx.strokeText(String(label), 0, -h / 2 - 28);
+    ctx.fillText(String(label), 0, -h / 2 - 28);
+  }
+  ctx.restore();
 }
