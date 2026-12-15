@@ -1,4 +1,4 @@
-// 1280x720 Chromium Canvas Thumbnail Renderer for The Tony Lab
+// 1280x720 Studio Chromium Canvas Thumbnail Renderer for The Tony Lab
 // Usage: node tools/thumb_render.mjs <out.png> <hookText> [badgeText] [propType] [mood]
 import { spawn } from 'node:child_process';
 import http from 'node:http';
@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const KIT_DIR = path.join(ROOT, '.agents', 'skills', 'faceless-shorts', 'styles', 'inside-out', 'example');
+const ASSETS_DIR = path.join(ROOT, 'assets');
 const [outPng, hookText = 'WHAT HAPPENS?', badgeText = 'FULL BREAKDOWN', propType = 'brain', mood = 'shocked'] = process.argv.slice(2);
 if (!outPng) throw new Error('Usage: node tools/thumb_render.mjs <out.png> <hookText> [badgeText] [propType] [mood]');
 
@@ -24,65 +25,101 @@ if (!CHROME) throw new Error('Chrome not found');
 const HTML = `<!doctype html><html><body style="margin:0;background:#000">
 <canvas id="cv" width="1280" height="720"></canvas>
 <script type="module">
-import { setCtx, ctx, C, rr, circle, ell, glow } from '/src/core/lib.js';
+import { setCtx, ctx, C, rr, circle, ell, glow, vignette } from '/src/core/lib.js';
 import * as K from '/src/core/kit.js';
 const cv = document.getElementById('cv');
 setCtx(cv.getContext('2d'));
+
+async function preloadThumbSprites() {
+  const loaded = {};
+  try {
+    const r = await fetch('/assets/props/manifest.json', { cache: 'no-store' });
+    if (r.ok) {
+      const man = await r.json();
+      await Promise.all(Object.entries(man.props || man || {}).map(([k, f]) => new Promise((res) => {
+        const src = typeof f === 'string' ? f : f?.file;
+        if (!src) return res();
+        const img = new Image();
+        img.onload = () => { loaded[k.toLowerCase()] = img; res(); };
+        img.onerror = () => res();
+        img.src = src.startsWith('/') ? src : '/assets/props/' + src;
+      })));
+    }
+  } catch {}
+  K.registerSprites(loaded);
+}
+
 window.renderThumb = async (hook, badge, prop, mood) => {
   await document.fonts.load('900 100px Inter').catch(() => {});
+  await preloadThumbSprites();
   const W = 1280, H = 720;
-  // Deep navy radial backdrop + blueprint grid + comic halftone dots
-  const bg = ctx.createRadialGradient(930, 360, 60, 760, 360, 920);
-  bg.addColorStop(0, '#1D3958'); bg.addColorStop(1, '#0C1420');
+
+  // Atmospheric radial backdrop + blueprint grid + subtle speedburst rays
+  const bg = ctx.createRadialGradient(890, 360, 60, 740, 360, 960);
+  bg.addColorStop(0, '#224770'); bg.addColorStop(0.55, '#112238'); bg.addColorStop(1, '#080E18');
   ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
-  ctx.strokeStyle = 'rgba(79,209,232,0.09)'; ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(79,209,232,0.08)'; ctx.lineWidth = 2;
   for (let x = 0; x <= W; x += 48) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
   for (let y = 0; y <= H; y += 48) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
-  ctx.fillStyle = 'rgba(255,212,59,0.08)';
-  for (let x = 680; x < W; x += 26) for (let y = 20; y < H; y += 26) circle(x, y, 4, 'rgba(79,209,232,0.09)');
 
-  // Diagonal accent wedge + glowing cyan divider
-  ctx.beginPath(); ctx.moveTo(760, 0); ctx.lineTo(1280, 0); ctx.lineTo(1280, 720); ctx.lineTo(640, 720); ctx.closePath();
-  ctx.fillStyle = '#15253B'; ctx.fill();
-  glow(C.cyan, 20, () => {
-    ctx.strokeStyle = C.cyan; ctx.lineWidth = 10;
-    ctx.beginPath(); ctx.moveTo(760, 0); ctx.lineTo(640, 720); ctx.stroke();
-  });
-
-  // Hero prop beside Tony
-  ctx.save();
-  if (prop === 'heart') K.heart(740, 460, 1.35, 0.4);
-  else if (prop === 'atom') K.atom(740, 460, 130, 0.4);
-  else if (prop === 'earth') K.planet(740, 460, 135, 'earth', 0.3);
-  else if (prop === 'blackhole') K.planet(740, 460, 110, 'blackhole', 0.3);
-  else K.brain(740, 460, 1.15, 0.35, true);
+  // Comic radial action beams behind focal subject
+  ctx.save(); ctx.translate(890, 380);
+  for (let i = 0; i < 18; i++) {
+    const a0 = (i / 18) * Math.PI * 2;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 980, a0, a0 + 0.085); ctx.closePath();
+    ctx.fillStyle = 'rgba(79, 209, 232, 0.05)'; ctx.fill();
+  }
   ctx.restore();
 
-  // Tony in expressive close-up with rim light
+  // Diagonal split panel + glowing accent slash
+  ctx.beginPath(); ctx.moveTo(760, 0); ctx.lineTo(1280, 0); ctx.lineTo(1280, 720); ctx.lineTo(630, 720); ctx.closePath();
+  ctx.fillStyle = '#15253B'; ctx.fill();
+  glow(C.cyan, 24, () => {
+    ctx.strokeStyle = C.cyan; ctx.lineWidth = 10;
+    ctx.beginPath(); ctx.moveTo(760, 0); ctx.lineTo(630, 720); ctx.stroke();
+  });
+
+  // Hero prop with glowing rim halo beside Tony
+  const pName = String(prop || 'brain').toLowerCase();
+  ctx.save();
+  const halo = ctx.createRadialGradient(690, 465, 20, 690, 465, 210);
+  halo.addColorStop(0, 'rgba(79,209,232,0.42)'); halo.addColorStop(1, 'rgba(79,209,232,0)');
+  ctx.fillStyle = halo; ctx.fillRect(460, 220, 470, 480);
+  if (pName === 'heart') K.heart(690, 465, 1.4, 0.45);
+  else if (pName === 'atom') K.atom(690, 465, 138, 0.4);
+  else if (pName === 'earth' || pName === 'mars' || pName === 'sun' || pName === 'blackhole') K.planet(690, 465, 132, pName, 0.35);
+  else if (pName === 'brain') K.brain(690, 465, 1.22, 0.35);
+  else K.sprite(pName, 690, 465, 320, { rim: 'cyan', t: 0.5 });
+  ctx.restore();
+
+  // Tony in expressive close-up with directional rim light (armL down so hand never covers prop)
   const manOpts = mood === 'skeptical'
-    ? { x: 1015, y: 690, s: 1.15, t: 0.5, arm: K.ARM.chin, eyes: 'squint', mouth: 'smirk', brow: 0.7, rim: 'cyan' }
+    ? { x: 1030, y: 695, s: 1.18, t: 0.5, arm: K.ARM.chin, armL: K.ARM.down, eyes: 'squint', mouth: 'smirk', brow: 0.7, rim: 'cyan' }
     : mood === 'excited'
-    ? { x: 1015, y: 690, s: 1.15, t: 0.5, arm: K.ARM.point, finger: -0.2, eyes: 'wide', mouth: 'grin', brow: 0.9, rim: 'gold' }
-    : { x: 1015, y: 690, s: 1.15, t: 0.5, arm: K.ARM.shrug, eyes: 'wide', mouth: 'o', brow: 1.0, rim: 'cyan' };
+    ? { x: 1030, y: 695, s: 1.18, t: 0.5, arm: K.ARM.point, armL: K.ARM.down, finger: -0.2, eyes: 'wide', mouth: 'grin', brow: 0.9, rim: 'gold' }
+    : { x: 1030, y: 695, s: 1.18, t: 0.5, arm: K.ARM.shrug, armL: K.ARM.down, eyes: 'wide', mouth: 'o', brow: 1.0, rim: 'cyan' };
   K.man(manOpts);
 
-  // Top-left badge
-  rr(56, 54, 410, 68, 16); ctx.fillStyle = C.yellow; ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = C.ink; ctx.stroke();
-  ctx.font = '900 32px Inter, sans-serif'; ctx.fillStyle = C.ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(String(badge).slice(0, 18).toUpperCase(), 261, 89);
+  // Subtle top/edge vignette (keep text pop bright)
+  vignette(0.28, '#050912');
 
-  // Massive 2-3 word tilted headline
+  // Top-left gold pill badge
+  rr(56, 52, 420, 68, 16); ctx.fillStyle = C.yellow; ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = C.ink; ctx.stroke();
+  ctx.font = '900 32px Inter, sans-serif'; ctx.fillStyle = C.ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(String(badge).slice(0, 18).toUpperCase(), 266, 87);
+
+  // Bold tilted 2-3 word headline
   const words = String(hook).toUpperCase().trim().split(/\\s+/);
   const lines = [];
   for (let i = 0; i < words.length && lines.length < 3; i += 2) lines.push(words.slice(i, i + 2).join(' '));
-  ctx.save(); ctx.translate(58, 196); ctx.rotate(-0.025);
-  let fs = 104;
+  ctx.save(); ctx.translate(58, 188); ctx.rotate(-0.025);
+  let fs = 108;
   ctx.font = \`900 \${fs}px Inter, sans-serif\`;
   while (fs > 54 && lines.some((l) => ctx.measureText(l).width > 590)) { fs -= 6; ctx.font = \`900 \${fs}px Inter, sans-serif\`; }
   ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.lineJoin = 'round';
   lines.forEach((ln, idx) => {
     const yy = idx * (fs * 1.12);
-    ctx.lineWidth = fs * 0.24; ctx.strokeStyle = '#070B12'; ctx.strokeText(ln, 6, yy + 8);
+    ctx.lineWidth = fs * 0.25; ctx.strokeStyle = '#060A12'; ctx.strokeText(ln, 6, yy + 9);
     ctx.strokeStyle = C.ink; ctx.strokeText(ln, 0, yy);
     ctx.fillStyle = idx === lines.length - 1 ? C.yellow : C.white;
     ctx.fillText(ln, 0, yy);
@@ -92,12 +129,13 @@ window.renderThumb = async (hook, badge, prop, mood) => {
 };
 </script></body></html>`;
 
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json' };
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
 const srv = http.createServer((req, res) => {
   const u = decodeURIComponent(req.url.split('?')[0]);
   if (u === '/thumb.html') { res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(HTML); return; }
-  const f = path.join(KIT_DIR, u);
-  if (!f.startsWith(KIT_DIR) || !fs.existsSync(f)) { res.writeHead(404); res.end(); return; }
+  const f = u.startsWith('/assets/') ? path.join(ROOT, u) : path.join(KIT_DIR, u);
+  const rootAllowed = u.startsWith('/assets/') ? ASSETS_DIR : KIT_DIR;
+  if (!f.startsWith(rootAllowed) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); res.end(); return; }
   res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream' });
   fs.createReadStream(f).pipe(res);
 });

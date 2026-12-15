@@ -6,8 +6,8 @@ import { ctx, C, W, H, clamp, lerp, seg, eo, eob } from './lib.js';
 import { T, lineWords } from './timing.js';
 
 export const CAP = W > H
-  ? { x: 960, y: 940, size: 86, maxW: 1280, minY: 820, maxY: 1020 }
-  : { x: 500, y: 1410, size: 136, maxW: 840, minY: 1260, maxY: 1580 };
+  ? { x: 960, y: 925, size: 84, maxW: 1380, minY: 810, maxY: 1025 }
+  : { x: 540, y: 1410, size: 136, maxW: 860, minY: 1260, maxY: 1580 };
 let caps = [];
 
 function autoChunks(text) {
@@ -111,19 +111,28 @@ export function drawCaption(t) {
 
       if (isActive) {
         ctx.save();
-        ctx.fillStyle = 'rgba(14, 26, 43, 0.72)';
-        ctx.beginPath(); ctx.roundRect(-14, -size * 0.56, w.w + 28, size * 1.12, 22); ctx.fill();
+        ctx.fillStyle = 'rgba(11, 20, 34, 0.82)';
+        ctx.beginPath(); ctx.roundRect(-16, -size * 0.56, w.w + 32, size * 1.12, 22); ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = w.tok === 'red' ? 'rgba(255,77,94,0.65)' : w.tok === 'cyan' ? 'rgba(79,209,232,0.65)' : (w.hi || w.tok === 'gold') ? 'rgba(255,212,59,0.72)' : 'rgba(255,255,255,0.28)';
+        ctx.stroke();
         ctx.restore();
       }
 
       // Soft drop shadow + crisp ink outline + semantic fill (* gold, ! red, ~ cyan)
       ctx.lineWidth = 26;
-      ctx.strokeStyle = 'rgba(14, 26, 43, 0.42)';
+      ctx.strokeStyle = 'rgba(10, 16, 28, 0.48)';
       ctx.strokeText(w.txt, 0, 10);
       ctx.strokeStyle = C.ink;
       ctx.strokeText(w.txt, 0, 0);
+      ctx.save();
+      if (isActive && (w.hi || w.tok)) {
+        ctx.shadowColor = w.tok === 'red' ? '#FF4D5E' : w.tok === 'cyan' ? C.cyan : C.yellow;
+        ctx.shadowBlur = 18;
+      }
       ctx.fillStyle = w.tok === 'red' ? '#FF4D5E' : w.tok === 'cyan' ? C.cyan : (w.hi || w.tok === 'gold') ? C.yellow : C.white;
       ctx.fillText(w.txt, 0, 0);
+      ctx.restore();
       ctx.restore();
 
       x += w.w + sp;

@@ -4,8 +4,8 @@ Curious, slightly shocking, satisfying. A simple flat hero, x-ray cutaways into 
 vector shapes, bold 1-3 word captions with one yellow word, and a cut every 1-3 seconds with the camera always moving.
 Example to study and copy: `example/` = **WHAT IF YOU SWALLOW GUM?** (30 s, 11 shots). Style sheet: `style-sheet.png`.
 
-## 1. The look (Tony Lab V3 Cel-Shaded Lookbook)
-- **Crisp cel-shaded foregrounds + atmospheric backgrounds.** Characters and props use clean 2-tone cel-shading, tapered ink outlines (`6px` outer contour, `2.5–3.5px` interior details), and directional rim lighting (`rim: 'cyan' | 'gold' | 'red'`). Soft radial spotlights, depth-of-field bokeh, and emissive glows (`glow()`) are used on backgrounds and energy/X-ray elements—never muddy airbrushing on characters.
+## 1. The look (Tony Lab V4 Studio Lookbook)
+- **Crisp cel-shaded foregrounds + 3-layer atmospheric backgrounds (`drawBg`, `drawMid`, `drawFg`).** Characters, `K.sprite` PNGs, and `K.asset` vectors use clean 2-tone cel-shading, tapered ink outlines (`6px` outer contour, `2.5–3.5px` interior details), directional rim lighting (`rim: 'cyan' | 'gold' | 'red'`), and soft ambient vignetting.
 - **Palette:** skin `#E8B89A` · organ pink `#E57A8A` · danger red `#D62839` · x-ray cyan `#4FD1E8` · highlight yellow
   `#FFD43B` · background `#F4F1EA` · ink `#1A1A1E`, plus `rimCyan`, `rimGold`, `rimWarm`, `cardBg`, `cardBorder` in `lib.js` `C`.
 - **X-ray cyan is for inside-the-body views & telemetry** (`xray`, `labScene`). **Red marks danger or the problem** (X, warning, blockage ring, `!WORD` caption). **Yellow is for hooks, highlights, and impact bursts** (`*WORD` caption).
@@ -14,17 +14,16 @@ Example to study and copy: `example/` = **WHAT IF YOU SWALLOW GUM?** (30 s, 11 s
 - Mood: curious, slightly shocking, satisfying. Accurate science, no gore, no injury on screen.
 
 ## 2. Format
-- **1080x1920, 30 fps, 25-45 s.** Lead silence 0.45 s, outro 0.9 s (they're in `script.json`).
-- **Story shape:** hook question (hero + the thing) → x-ray: where it goes → close-up of what happens → the key fact →
+- **1080x1920 (9:16 Shorts) or 1920x1080 (16:9 Cinema via `--aspect 16x9`), 30 fps, 25-45 s per segment.** Lead silence 0.35 s, outro 0.85 s.
+- **Story shape:** hook question (hero + the thing) → mechanism / x-ray → close-up of what happens → the key fact →
   myth busted (red X) → what really happens → time passes → **twist: "but if you…"** (danger, red) → the hero's punchy
   last line to camera (loops back to the hook).
 - **One line = one shot = one cut**, and a sentence usually spans 2-3 lines (`"It slides down your throat and lands
   right in your stomach,"` / `"where strong acid gets to work on it."`). The voice speaks each sentence in one pass, so
-  it sounds natural, and the cuts are found at the pauses inside it. Shots are 1.5-3.5 s; split a line that runs longer. Every cut gets a punch-in + a brief
-  white flash + a whoosh (automatic in `main.js`; add the whoosh cue yourself).
+  it sounds natural, and the cuts are found at the pauses inside it. Shots are 1.5-3.5 s; split a line that runs longer. Every cut gets a punch-in + transition + whoosh.
 - **Narration:** conversational, like explaining to a friend: flowing sentences with connecting words, never a list of
-  caption-like fragments. Kokoro `am_michael` x1.0 (or `am_puck` for playful, `af_heart` for a warm female voice). Calm, curious,
-  matter-of-fact. Numbers spelled as said.
+  caption-like fragments. Kokoro `am_michael` x1.07 (or `am_puck` / `af_heart`). Calm, curious, matter-of-fact. Numbers spelled as said.
+- **Music moods:** `"bed"` (curiosity) · `"tension"` (danger/mystery) · `"wonder"` (space/ocean) · `"pulse"` (extreme physics/speed).
 
 ## 3. Captions
 `script.json` line: `{ "text": "Stuck for seven years? Total myth.", "caps": "STUCK 7 *YEARS? | TOTAL *MYTH" }`

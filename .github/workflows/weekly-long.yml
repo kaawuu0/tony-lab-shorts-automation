@@ -12,7 +12,7 @@ on:
         default: ""
         type: string
       chapters:
-        description: "Number of connected ~40s chapters (4 = ~3 min video)"
+        description: "Number of connected ~40s chapters (4 = ~3 min full-screen 16:9 video)"
         required: false
         default: "4"
         type: string
@@ -27,6 +27,11 @@ on:
           - private
       dry_run:
         description: "Render 1920x1080 video & thumbnail without uploading"
+        required: false
+        default: false
+        type: boolean
+      use_kaggle:
+        description: "Generate novel chapter props on Kaggle T4x2 if secrets are configured"
         required: false
         default: false
         type: boolean
@@ -57,6 +62,15 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Install optional Kaggle CLI when configured
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+        run: |
+          if [ -n "$KAGGLE_USERNAME" ] && [ -n "$KAGGLE_KEY" ]; then
+            pip install --quiet --upgrade kaggle
+          fi
+
       - name: Install Python Pillow & verify ffmpeg / Google Chrome
         run: |
           python3 -m pip install --quiet pillow
@@ -73,8 +87,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.faceless-shorts
-          key: faceless-shorts-v2-${{ runner.os }}-${{ hashFiles('.agents/skills/faceless-shorts/scripts/setup.sh') }}
+          key: faceless-shorts-v3-${{ runner.os }}-${{ hashFiles('.agents/skills/faceless-shorts/scripts/setup.sh') }}
           restore-keys: |
+            faceless-shorts-v3-${{ runner.os }}-
             faceless-shorts-v2-${{ runner.os }}-
 
       - name: Bootstrap Kokoro TTS & Whisper environment
@@ -82,17 +97,22 @@ jobs:
           chmod +x .agents/skills/faceless-shorts/scripts/*.sh .agents/skills/faceless-shorts/scripts/py
           bash .agents/skills/faceless-shorts/scripts/setup.sh
 
-      - name: Produce 1920x1080 Deep Dive, thumbnail & upload
+      - name: Produce full-screen 1920x1080 Deep Dive, thumbnail & upload
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+          KAGGLE_MODEL_SOURCES: ${{ secrets.KAGGLE_MODEL_SOURCES || '' }}
+          KAGGLE_DATASET_SOURCES: ${{ secrets.KAGGLE_DATASET_SOURCES || '' }}
           TOPIC_INPUT: ${{ inputs.topic || '' }}
           CHAPTERS_INPUT: ${{ inputs.chapters || '4' }}
           PRIVACY_INPUT: ${{ inputs.privacy_status || 'public' }}
           DRY_RUN_INPUT: ${{ inputs.dry_run || false }}
+          USE_KAGGLE_INPUT: ${{ inputs.use_kaggle || false }}
         run: |
           ARGS=(--chapters "$CHAPTERS_INPUT" --privacy "$PRIVACY_INPUT" --out-dir artifacts_out)
           if [ -n "$TOPIC_INPUT" ]; then
@@ -101,9 +121,12 @@ jobs:
           if [ "$DRY_RUN_INPUT" = "true" ]; then
             ARGS+=(--dry-run)
           fi
-          python3 scripts/long_pipeline.py "${ARGS[@]}"
+          if [ "$USE_KAGGLE_INPUT" = "true" ]; then
+            ARGS+=(--use-kaggle)
+          fi
+          python3 scripts/long_pipeline.py "${ARGS[@]}" | tee run_output.log
 
-      - name: Save updated topic history to repository
+      - name: Save updated topic history to repository (rebase-safe)
         if: ${{ success() }}
         run: |
           if [ -n "$(git status --porcelain data/history.json)" ]; then
@@ -111,8 +134,20 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add data/history.json
             git commit -m "chore: record weekly long video in topic history [skip ci]"
-            git push
+            for attempt in 1 2 3; do
+              git pull --rebase --autostash origin main || true
+              if git push; then
+                break
+              fi
+              sleep 5
+            done
           fi
+
+      - name: Write workflow summary
+        if: always()
+        run: |
+          echo "### The Tony Lab Weekly 16:9 Deep Dive" >> "$GITHUB_STEP_SUMMARY"
+          grep -E "^\[(long-topic|long uploaded|long 4/5|qa-gate)" run_output.log | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY" || true
 
       - name: Upload thumbnail, contact sheet & metadata artifacts
         if: always()

@@ -1,9 +1,33 @@
 // Boot: fonts → script + timing → captions → shots. Then draw(t) renders film time t (pure function of t).
 // window.OP is the API tools/capture.mjs drives: ready, bootError, duration(), draw(t), frame(t, q, fmt), cues(), shots().
-import { W, H, C, setCtx, ctx, clamp, lerp, eo, eio } from './core/lib.js';
+import { W, H, C, setCtx, ctx, clamp, lerp, eo, eio, vignette } from './core/lib.js';
 import { T, loadTiming } from './core/timing.js';
 import { buildCaptions, drawCaption, captionList } from './core/captions.js';
+import { registerSprites } from './core/kit.js';
 import { buildShots } from './shots.js';
+
+async function loadSprites() {
+  const loaded = {};
+  for (const manifestUrl of ['assets/props/manifest.json', 'data/props/manifest.json']) {
+    try {
+      const r = await fetch(manifestUrl, { cache: 'no-store' });
+      if (!r.ok) continue;
+      const man = await r.json();
+      const baseDir = manifestUrl.slice(0, manifestUrl.lastIndexOf('/') + 1);
+      const entries = Object.entries(man.props || man || {});
+      await Promise.all(entries.map(([key, file]) => new Promise((res) => {
+        const srcPath = typeof file === 'string' ? file : (file && file.file);
+        if (!srcPath) return res();
+        const img = new Image();
+        img.onload = () => { loaded[String(key).toLowerCase()] = img; res(); };
+        img.onerror = () => res();
+        img.src = srcPath.startsWith('http') || srcPath.startsWith('/') ? srcPath : `${baseDir}${srcPath}`;
+      })));
+    } catch {}
+  }
+  registerSprites(loaded);
+  return Object.keys(loaded);
+}
 
 const cv = document.getElementById('cv');
 cv.width = W; cv.height = H;
@@ -110,8 +134,9 @@ function draw(t) {
     }
   }
 
-  // Subtle filmic paper grain pass to eliminate flat-fill banding on YouTube
-  ctx.save(); ctx.globalAlpha = 0.028; ctx.globalCompositeOperation = 'overlay';
+  // Subtle ambient vignette + filmic paper grain pass for studio depth & anti-banding
+  vignette(0.15, '#060A14');
+  ctx.save(); ctx.globalAlpha = 0.026; ctx.globalCompositeOperation = 'overlay';
   ctx.fillStyle = getGrainPattern(); ctx.fillRect(0, 0, W, H);
   ctx.restore();
 
@@ -126,7 +151,7 @@ function draw(t) {
   try {
     await document.fonts.load('900 100px Inter');
     const script = await (await fetch('script.json', { cache: 'no-store' })).json();
-    await loadTiming();
+    await Promise.all([loadTiming(), loadSprites()]);
     buildCaptions(script);
     const { shots, cues } = buildShots();
     shots.sort((a, b) => a.at - b.at);

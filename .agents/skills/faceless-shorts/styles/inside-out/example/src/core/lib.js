@@ -1,7 +1,11 @@
 // Inside Out engine: canvas, palette, math and drawing primitives.
 // Every drawing function in the kit uses the shared `ctx` exported here (set once by main.js).
 const _is16x9 = typeof location !== 'undefined' && new URLSearchParams(location.search).get('aspect') === '16x9';
+export const IS_WIDE = _is16x9;
 export const W = _is16x9 ? 1920 : 1080, H = _is16x9 ? 1080 : 1920, FPS = 30;
+export const SAFE = _is16x9
+  ? { x0: 96, x1: 1824, y0: 130, y1: 800, cx: 960, cy: 465, pillY: 88, hostX: 380, stageX: 1220 }
+  : { x0: 76, x1: 1004, y0: 250, y1: 1170, cx: 540, cy: 680, pillY: 175, hostX: 540, stageX: 540 };
 export let ctx = null;
 export function setCtx(c) { ctx = c; }
 
@@ -68,5 +72,39 @@ export function bigText(text, x, y, size, fill = C.white, rot = 0, sc = 1) {
   ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.scale(sc, sc);
   ctx.font = `900 ${size}px Inter`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
   ctx.lineWidth = size * 0.2; ctx.strokeStyle = C.ink; ctx.strokeText(text, 0, 0); ctx.fillStyle = fill; ctx.fillText(text, 0, 0);
+  ctx.restore();
+}
+export function linGrad(x0, y0, x1, y1, stops) {
+  const g = ctx.createLinearGradient(x0, y0, x1, y1);
+  for (const [offset, color] of stops) g.addColorStop(offset, color);
+  return g;
+}
+export function radGrad(x0, y0, r0, x1, y1, r1, stops) {
+  const g = ctx.createRadialGradient(x0, y0, r0, x1, y1, r1);
+  for (const [offset, color] of stops) g.addColorStop(offset, color);
+  return g;
+}
+export function vignette(strength = 0.36, tint = 'rgba(5, 9, 18, 1)') {
+  ctx.save();
+  const rOut = Math.hypot(W, H) * 0.62;
+  const g = ctx.createRadialGradient(W * 0.5, H * 0.45, Math.min(W, H) * 0.22, W * 0.5, H * 0.5, rOut);
+  g.addColorStop(0, 'rgba(0,0,0,0)');
+  g.addColorStop(1, tint);
+  ctx.globalAlpha = clamp(strength);
+  ctx.fillStyle = g;
+  ctx.fillRect(-300, -300, W + 600, H + 600);
+  ctx.restore();
+}
+export function softShadow(dx, dy, blur, col = 'rgba(6, 10, 18, 0.36)', drawFn) {
+  ctx.save();
+  ctx.shadowOffsetX = dx; ctx.shadowOffsetY = dy; ctx.shadowBlur = blur; ctx.shadowColor = col;
+  drawFn();
+  ctx.restore();
+}
+export function withClip(pathFn, drawFn) {
+  ctx.save();
+  pathFn();
+  ctx.clip();
+  drawFn();
   ctx.restore();
 }

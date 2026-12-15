@@ -1,9 +1,14 @@
-"""Dual-provider AI client (Gemini + NVIDIA NIM) using Python stdlib only."""
+"""Resilient Dual-Provider AI Client (Gemini + NVIDIA NIM) with live model discovery.
+
+Uses Python stdlib only. Automatically discovers active Gemini & NVIDIA models at runtime
+so deprecated preview model IDs never break scheduled runs over infinite time.
+"""
 from __future__ import annotations
 
 import base64
 import json
 import os
+import random
 import re
 import time
 import urllib.error
@@ -13,27 +18,41 @@ from typing import Any
 
 GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 NVIDIA_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
+NVIDIA_MODELS_URL = "https://integrate.api.nvidia.com/v1/models"
 
-GEMINI_MODELS = [
+FALLBACK_GEMINI_MODELS = [
     "gemini-3-flash-preview",
     "gemini-3.5-flash",
+    "gemini-2.5-flash",
     "gemini-flash-latest",
     "gemini-3.5-flash-lite",
+    "gemini-2.5-flash-lite",
     "gemini-flash-lite-latest",
 ]
 
-GEMINI_PRO_MODELS = [
+FALLBACK_GEMINI_PRO_MODELS = [
     "gemini-3-flash-preview",
     "gemini-3.5-flash",
+    "gemini-2.5-pro",
+    "gemini-2.5-flash",
     "gemini-flash-latest",
     "gemini-3.5-flash-lite",
 ]
 
-NVIDIA_MODELS = [
+FALLBACK_NVIDIA_MODELS = [
     "nvidia/nemotron-3.5-super-vl-120b-a12b",
     "nvidia/nemotron-3.5-lightning-30b-a3b",
+    "qwen/qwen2.5-coder-32b-instruct",
+    "meta/llama-3.3-70b-instruct",
     "poolside/laguna-xs-2.1",
 ]
+
+GEMINI_MODELS = list(FALLBACK_GEMINI_MODELS)
+GEMINI_PRO_MODELS = list(FALLBACK_GEMINI_PRO_MODELS)
+NVIDIA_MODELS = list(FALLBACK_NVIDIA_MODELS)
+
+_DISCOVERED_GEMINI: dict[str, list[str]] | None = None
+_DISCOVERED_NVIDIA: list[str] | None = None
 
 
 def extract_json(text: str) -> Any:
@@ -56,18 +75,24 @@ def extract_json(text: str) -> Any:
 def extract_code(text: str) -> str:
     """Extract JavaScript code from the longest fenced block or raw module."""
     cleaned = text.strip()
-    blocks = re.findall(r"```(?:javascript|js)?[ \t]*\r?\n([\s\S]*?)```", cleaned, re.IGNORECASE)
+    blocks = re.findall(r"```(?:javascript|js|mjs)?[ \t]*\r?\n([\s\S]*?)```", cleaned, re.IGNORECASE)
     if blocks:
         code_blocks = [b.strip() for b in blocks if ("import " in b or "export " in b)]
         chosen = max(code_blocks or blocks, key=len)
         return chosen.strip() + "\n"
-    m_open = re.search(r"```(?:javascript|js)?[ \t]*\r?\n([\s\S]+)$", cleaned, re.IGNORECASE)
+    m_open = re.search(r"```(?:javascript|js|mjs)?[ \t]*\r?\n([\s\S]+)$", cleaned, re.IGNORECASE)
     if m_open:
         cleaned = m_open.group(1).strip()
     idx_imp = cleaned.find("import ")
     if idx_imp > 0 and "export " in cleaned[idx_imp:]:
         cleaned = cleaned[idx_imp:]
     return cleaned.strip() + "\n"
+
+
+def _http_get_json(url: str, headers: dict[str, str], timeout: int = 12) -> dict:
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
 
 
 def _http_post_json(url: str, headers: dict[str, str], body: dict, timeout: int = 90) -> dict:
@@ -82,10 +107,11 @@ def _http_post_json(url: str, headers: dict[str, str], body: dict, timeout: int 
 
 
 def _get_gemini_keys() -> list[str]:
-    """Read one or more Gemini API keys from GEMINI_API_KEY (comma-separated) and GEMINI_API_KEY_2."""
+    """Read Gemini API keys from GEMINI_API_KEY (comma/whitespace-separated) and GEMINI_API_KEY_2/3."""
     raw_values = [
         os.environ.get("GEMINI_API_KEY", ""),
         os.environ.get("GEMINI_API_KEY_2", ""),
+        os.environ.get("GEMINI_API_KEY_3", ""),
     ]
     keys: list[str] = []
     for raw in raw_values:
@@ -94,6 +120,106 @@ def _get_gemini_keys() -> list[str]:
             if k and k not in keys:
                 keys.append(k)
     return keys
+
+
+def _rank_gemini_model(name: str, prefer_pro: bool) -> tuple[int, str]:
+    low = name.lower()
+    if any(bad in low for bad in ("embedding", "aqa", "imagen", "veo", "tts", "audio", "robotics", "thinking-exp")):
+        return (999, low)
+    # Extract major.minor version if present (e.g. 3.5 -> 35, 2.5 -> 25)
+    m = re.search(r"gemini-(\d+)(?:\.(\d+))?", low)
+    ver = int(m.group(1)) * 10 + int(m.group(2) or 0) if m else 10
+    score = -ver * 10
+    if prefer_pro:
+        if "pro" in low:
+            score -= 8
+        elif "flash" in low and "lite" not in low:
+            score -= 5
+    else:
+        if "flash" in low and "lite" not in low:
+            score -= 8
+        elif "pro" in low:
+            score -= 4
+    if "preview" in low or "exp" in low:
+        score += 2
+    if "lite" in low:
+        score += 4
+    return (score, low)
+
+
+def _discover_gemini_models(keys: list[str]) -> dict[str, list[str]]:
+    global _DISCOVERED_GEMINI
+    if _DISCOVERED_GEMINI is not None:
+        return _DISCOVERED_GEMINI
+    discovered: list[str] = []
+    for api_key in keys[:2]:
+        try:
+            data = _http_get_json(GEMINI_BASE, {"x-goog-api-key": api_key}, timeout=10)
+            for m in data.get("models") or []:
+                methods = m.get("supportedGenerationMethods") or []
+                if "generateContent" not in methods:
+                    continue
+                mid = str(m.get("name") or "").replace("models/", "").strip()
+                if mid and mid.startswith("gemini-"):
+                    discovered.append(mid)
+            if discovered:
+                break
+        except Exception:
+            continue
+
+    if not discovered:
+        _DISCOVERED_GEMINI = {"flash": list(FALLBACK_GEMINI_MODELS), "pro": list(FALLBACK_GEMINI_PRO_MODELS)}
+        return _DISCOVERED_GEMINI
+
+    flash_ranked = sorted(
+        [m for m in discovered if _rank_gemini_model(m, False)[0] < 500],
+        key=lambda m: _rank_gemini_model(m, False),
+    )
+    pro_ranked = sorted(
+        [m for m in discovered if _rank_gemini_model(m, True)[0] < 500],
+        key=lambda m: _rank_gemini_model(m, True),
+    )
+
+    def _merge(primary: list[str], fallback: list[str]) -> list[str]:
+        out: list[str] = []
+        # Keep proven fast fallbacks first if present in discovered, then remaining discovered
+        for cand in [*fallback, *primary]:
+            if cand in discovered and cand not in out:
+                out.append(cand)
+        for cand in fallback:
+            if cand not in out:
+                out.append(cand)
+        return out[:8]
+
+    _DISCOVERED_GEMINI = {
+        "flash": _merge(flash_ranked, FALLBACK_GEMINI_MODELS),
+        "pro": _merge(pro_ranked, FALLBACK_GEMINI_PRO_MODELS),
+    }
+    return _DISCOVERED_GEMINI
+
+
+def _discover_nvidia_models(api_key: str) -> list[str]:
+    global _DISCOVERED_NVIDIA
+    if _DISCOVERED_NVIDIA is not None:
+        return _DISCOVERED_NVIDIA
+    try:
+        data = _http_get_json(NVIDIA_MODELS_URL, {"Authorization": f"Bearer {api_key}"}, timeout=10)
+        avail = {str(m.get("id") or "").strip() for m in (data.get("data") or []) if m.get("id")}
+        if avail:
+            ordered = [m for m in FALLBACK_NVIDIA_MODELS if m in avail]
+            for extra_pat in ("nemotron", "qwen", "llama-3.3", "deepseek"):
+                for mid in sorted(avail):
+                    if extra_pat in mid.lower() and mid not in ordered and "embed" not in mid.lower():
+                        ordered.append(mid)
+                        if len(ordered) >= 8:
+                            break
+            if ordered:
+                _DISCOVERED_NVIDIA = ordered[:8]
+                return _DISCOVERED_NVIDIA
+    except Exception:
+        pass
+    _DISCOVERED_NVIDIA = list(FALLBACK_NVIDIA_MODELS)
+    return _DISCOVERED_NVIDIA
 
 
 def call_gemini(
@@ -108,12 +234,21 @@ def call_gemini(
     max_tokens: int = 8192,
     fallback_nvidia: bool = True,
 ) -> str:
-    """Call Gemini generateContent with multi-key rotation, model fallback, and optional NVIDIA fallback."""
+    """Call Gemini generateContent with live model discovery, multi-key rotation, and backoff."""
     keys = _get_gemini_keys()
     if not keys:
         if fallback_nvidia and image_path is None and os.environ.get("NVIDIA_API_KEY", "").strip():
             return call_nvidia(prompt, system=system, temperature=min(temperature, 0.7), max_tokens=max_tokens)
         raise RuntimeError("GEMINI_API_KEY is not set")
+
+    disc = _discover_gemini_models(keys)
+    if models is None:
+        model_list = disc["flash"]
+    elif models is GEMINI_PRO_MODELS:
+        model_list = disc["pro"]
+    else:
+        # Preserve caller list, append live-discovered backups if all fail
+        model_list = list(dict.fromkeys([*models, *disc["flash"]]))
 
     parts: list[dict[str, Any]] = [{"text": prompt}]
     if image_path is not None and image_path.exists():
@@ -141,13 +276,13 @@ def call_gemini(
     search_modes = [True, False] if use_search else [False]
     for with_search in search_modes:
         body = _build_body(with_search)
-        for model in models or GEMINI_MODELS:
+        for model in model_list:
             url = f"{GEMINI_BASE}/{model}:generateContent"
             for key_idx, api_key in enumerate(keys, start=1):
-                for attempt in range(2):
+                for attempt in range(3):
                     try:
                         print(f"[ai] gemini/{model} (key #{key_idx}, search={with_search})...", flush=True)
-                        data = _http_post_json(url, {"x-goog-api-key": api_key}, body, timeout=90)
+                        data = _http_post_json(url, {"x-goog-api-key": api_key}, body, timeout=100)
                         cands = data.get("candidates") or []
                         if not cands:
                             raise RuntimeError(f"Empty Gemini candidates from {model}: {data}")
@@ -163,17 +298,22 @@ def call_gemini(
                         err_body = exc.read().decode("utf-8", errors="replace")
                         last_err = RuntimeError(f"Gemini {model} key#{key_idx} HTTP {exc.code}: {err_body[:300]}")
                         print(f"[ai] gemini/{model} key#{key_idx} error: HTTP {exc.code}", flush=True)
-                        if exc.code in (400, 403, 429):
+                        if exc.code in (400, 403, 404):
                             break
-                        if exc.code in (500, 503) and attempt == 0:
-                            time.sleep(2)
+                        if exc.code == 429:
+                            if attempt == 0 and len(keys) == 1:
+                                time.sleep(2.5 + random.random() * 1.5)
+                                continue
+                            break
+                        if exc.code in (500, 502, 503, 504) and attempt < 2:
+                            time.sleep((2 ** attempt) + random.random())
                             continue
                         break
                     except Exception as exc:
                         last_err = exc
                         print(f"[ai] gemini/{model} key#{key_idx} error: {exc}", flush=True)
-                        if attempt == 0:
-                            time.sleep(2)
+                        if attempt < 2:
+                            time.sleep((1.5 * (attempt + 1)) + random.random())
                             continue
                         break
 
@@ -192,20 +332,21 @@ def call_nvidia(
     max_tokens: int = 8192,
     fallback_gemini: bool = True,
 ) -> str:
-    """Call NVIDIA NIM OpenAI-compatible chat completions with fallback."""
+    """Call NVIDIA NIM OpenAI-compatible chat completions with live discovery & fallback."""
     api_key = os.environ.get("NVIDIA_API_KEY", "").strip()
     if not api_key:
-        if fallback_gemini and os.environ.get("GEMINI_API_KEY", "").strip():
+        if fallback_gemini and _get_gemini_keys():
             return call_gemini(prompt, system=system, temperature=temperature, max_tokens=max_tokens, fallback_nvidia=False)
         raise RuntimeError("NVIDIA_API_KEY is not set")
 
+    model_list = models or _discover_nvidia_models(api_key)
     messages = []
     if system:
         messages.append({"role": "system", "content": system})
     messages.append({"role": "user", "content": prompt})
 
     last_err: Exception | None = None
-    for model in models or NVIDIA_MODELS:
+    for model in model_list:
         body: dict[str, Any] = {
             "model": model,
             "messages": messages,
@@ -214,14 +355,14 @@ def call_nvidia(
         }
         if model.startswith("nvidia/nemotron-3.5"):
             body["chat_template_kwargs"] = {"enable_thinking": False}
-        for attempt in range(2):
+        for attempt in range(3):
             try:
                 print(f"[ai] nvidia/{model}...", flush=True)
                 data = _http_post_json(
                     NVIDIA_URL,
                     {"Authorization": f"Bearer {api_key}"},
                     body,
-                    timeout=90,
+                    timeout=100,
                 )
                 msg = (data.get("choices") or [{}])[0].get("message", {})
                 content = (msg.get("content") or "").strip()
@@ -232,18 +373,18 @@ def call_nvidia(
                 err_body = exc.read().decode("utf-8", errors="replace")
                 last_err = RuntimeError(f"NVIDIA {model} HTTP {exc.code}: {err_body[:300]}")
                 print(f"[ai] nvidia/{model} error: HTTP {exc.code}", flush=True)
-                if exc.code in (429, 500, 502, 503) and attempt == 0:
-                    time.sleep(3)
+                if exc.code in (429, 500, 502, 503, 504) and attempt < 2:
+                    time.sleep((2 ** attempt) + random.random())
                     continue
                 break
             except Exception as exc:
                 last_err = exc
                 print(f"[ai] nvidia/{model} error: {exc}", flush=True)
-                if attempt == 0:
-                    time.sleep(2)
+                if attempt < 2:
+                    time.sleep((1.5 * (attempt + 1)) + random.random())
                     continue
                 break
-    if fallback_gemini and os.environ.get("GEMINI_API_KEY", "").strip():
+    if fallback_gemini and _get_gemini_keys():
         print(f"[ai] NVIDIA unavailable ({last_err}); falling back to Gemini...", flush=True)
         return call_gemini(prompt, system=system, temperature=temperature, max_tokens=max_tokens, fallback_nvidia=False)
     raise RuntimeError(f"All NVIDIA models failed: {last_err}")

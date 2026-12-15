@@ -12,7 +12,7 @@ on:
         default: ""
         type: string
       style:
-        description: "2D visual style (locked to The Tony Lab character sheet style)"
+        description: "2D visual style (locked to The Tony Lab Studio V4 style)"
         required: false
         default: "inside-out"
         type: choice
@@ -29,6 +29,11 @@ on:
           - private
       dry_run:
         description: "Render video & inspect without uploading to YouTube"
+        required: false
+        default: false
+        type: boolean
+      use_kaggle:
+        description: "Generate novel per-Short props on Kaggle T4x2 if secrets are configured"
         required: false
         default: false
         type: boolean
@@ -59,6 +64,15 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Install optional Kaggle CLI when configured
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+        run: |
+          if [ -n "$KAGGLE_USERNAME" ] && [ -n "$KAGGLE_KEY" ]; then
+            pip install --quiet --upgrade kaggle
+          fi
+
       - name: Install or verify ffmpeg and Google Chrome
         run: |
           if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
@@ -76,8 +90,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.faceless-shorts
-          key: faceless-shorts-v2-${{ runner.os }}-${{ hashFiles('.agents/skills/faceless-shorts/scripts/setup.sh') }}
+          key: faceless-shorts-v3-${{ runner.os }}-${{ hashFiles('.agents/skills/faceless-shorts/scripts/setup.sh') }}
           restore-keys: |
+            faceless-shorts-v3-${{ runner.os }}-
             faceless-shorts-v2-${{ runner.os }}-
 
       - name: Bootstrap Kokoro TTS & Whisper environment
@@ -85,17 +100,22 @@ jobs:
           chmod +x .agents/skills/faceless-shorts/scripts/*.sh .agents/skills/faceless-shorts/scripts/py
           bash .agents/skills/faceless-shorts/scripts/setup.sh
 
-      - name: Run automated Short discovery, scripting, rendering & upload
+      - name: Run automated Studio V4 Short pipeline
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+          KAGGLE_MODEL_SOURCES: ${{ secrets.KAGGLE_MODEL_SOURCES || '' }}
+          KAGGLE_DATASET_SOURCES: ${{ secrets.KAGGLE_DATASET_SOURCES || '' }}
           TOPIC_INPUT: ${{ inputs.topic || '' }}
           STYLE_INPUT: ${{ inputs.style || 'inside-out' }}
           PRIVACY_INPUT: ${{ inputs.privacy_status || 'public' }}
           DRY_RUN_INPUT: ${{ inputs.dry_run || false }}
+          USE_KAGGLE_INPUT: ${{ inputs.use_kaggle || false }}
         run: |
           ARGS=(--style "$STYLE_INPUT" --privacy "$PRIVACY_INPUT" --out-dir artifacts_out)
           if [ -n "$TOPIC_INPUT" ]; then
@@ -104,9 +124,12 @@ jobs:
           if [ "$DRY_RUN_INPUT" = "true" ]; then
             ARGS+=(--dry-run)
           fi
-          python3 scripts/pipeline.py "${ARGS[@]}"
+          if [ "$USE_KAGGLE_INPUT" = "true" ]; then
+            ARGS+=(--use-kaggle)
+          fi
+          python3 scripts/pipeline.py "${ARGS[@]}" | tee run_output.log
 
-      - name: Save updated topic history to repository
+      - name: Save updated topic history to repository (rebase-safe)
         if: ${{ success() }}
         run: |
           if [ -n "$(git status --porcelain data/history.json)" ]; then
@@ -114,8 +137,20 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add data/history.json
             git commit -m "chore: record published Short in topic history [skip ci]"
-            git push
+            for attempt in 1 2 3; do
+              git pull --rebase --autostash origin main || true
+              if git push; then
+                break
+              fi
+              sleep 5
+            done
           fi
+
+      - name: Write workflow summary
+        if: always()
+        run: |
+          echo "### The Tony Lab Daily Short Run" >> "$GITHUB_STEP_SUMMARY"
+          grep -E "^\[(topic|meta|uploaded|done|qa-gate)" run_output.log | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY" || true
 
       - name: Upload rendered Short, contact sheet & metadata artifacts
         if: always()

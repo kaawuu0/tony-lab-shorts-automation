@@ -1,8 +1,10 @@
-"""Resumable YouTube Data API v3 Short uploader for The Tony Lab."""
+"""Resumable YouTube Data API v3 uploader with infinite-run transient retry resilience."""
 from __future__ import annotations
 
 import json
 import os
+import random
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -22,7 +24,15 @@ def _get_access_token() -> str:
     refresh_token = os.environ.get("YOUTUBE_REFRESH_TOKEN", "").strip()
     if not (client_id and client_secret and refresh_token):
         raise RuntimeError("Missing YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET / YOUTUBE_REFRESH_TOKEN")
-    return refresh_access_token(client_id, client_secret, refresh_token)
+    last_err: Exception | None = None
+    for attempt in range(3):
+        try:
+            return refresh_access_token(client_id, client_secret, refresh_token)
+        except Exception as exc:
+            last_err = exc
+            if attempt < 2:
+                time.sleep(2 ** attempt)
+    raise RuntimeError(f"YouTube OAuth refresh failed after retries: {last_err}")
 
 
 def upload_video(
@@ -36,7 +46,7 @@ def upload_video(
     notify_subscribers: bool = True,
     is_short: bool = True,
 ) -> dict[str, Any]:
-    """Upload an MP4 video via YouTube Data API v3 resumable upload."""
+    """Upload an MP4 video via YouTube Data API v3 resumable upload with retry."""
     if not video_path.exists():
         raise FileNotFoundError(f"Video not found: {video_path}")
 
@@ -66,30 +76,43 @@ def upload_video(
     }
 
     init_params = urllib.parse.urlencode({"uploadType": "resumable", "part": "snippet,status"})
-    init_req = urllib.request.Request(
-        f"{UPLOAD_URL}?{init_params}",
-        data=json.dumps(metadata).encode("utf-8"),
-        headers={
-            "Authorization": f"Bearer {access_token}",
-            "Content-Type": "application/json; charset=UTF-8",
-            "X-Upload-Content-Length": str(file_size),
-            "X-Upload-Content-Type": "video/mp4",
-        },
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(init_req, timeout=30) as resp:
-            upload_session_url = resp.headers.get("Location")
-    except urllib.error.HTTPError as exc:
-        body = exc.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"YouTube upload init failed ({exc.code}): {body}") from exc
+    upload_session_url: str | None = None
+    for attempt in range(4):
+        init_req = urllib.request.Request(
+            f"{UPLOAD_URL}?{init_params}",
+            data=json.dumps(metadata).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "Content-Type": "application/json; charset=UTF-8",
+                "X-Upload-Content-Length": str(file_size),
+                "X-Upload-Content-Type": "video/mp4",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(init_req, timeout=30) as resp:
+                upload_session_url = resp.headers.get("Location")
+                break
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", errors="replace")
+            if exc.code in (500, 502, 503, 504) and attempt < 3:
+                time.sleep((2 ** attempt) + random.random())
+                continue
+            raise RuntimeError(f"YouTube upload init failed ({exc.code}): {body}") from exc
+        except Exception as exc:
+            if attempt < 3:
+                time.sleep((2 ** attempt) + random.random())
+                continue
+            raise RuntimeError(f"YouTube upload init connection failed: {exc}") from exc
 
     if not upload_session_url:
         raise RuntimeError("YouTube resumable upload did not return Location header")
 
     with video_path.open("rb") as fh:
         offset = 0
+        transient_retries = 0
         while offset < file_size:
+            fh.seek(offset)
             chunk = fh.read(CHUNK_SIZE)
             end = offset + len(chunk) - 1
             put_req = urllib.request.Request(
@@ -105,19 +128,28 @@ def upload_video(
             )
             try:
                 with urllib.request.urlopen(put_req, timeout=180) as resp:
-                    result = json.loads(resp.read().decode("utf-8"))
-                    return result
+                    return json.loads(resp.read().decode("utf-8"))
             except urllib.error.HTTPError as exc:
                 if exc.code == 308:
+                    transient_retries = 0
                     range_hdr = exc.headers.get("Range", "")
                     if range_hdr.startswith("bytes=0-"):
                         offset = int(range_hdr.split("-")[1]) + 1
-                        fh.seek(offset)
                     else:
                         offset += len(chunk)
                     continue
                 body = exc.read().decode("utf-8", errors="replace")
+                if exc.code in (500, 502, 503, 504) and transient_retries < 4:
+                    transient_retries += 1
+                    time.sleep((2 ** transient_retries) + random.random())
+                    continue
                 raise RuntimeError(f"YouTube chunk upload failed ({exc.code}): {body}") from exc
+            except Exception as exc:
+                if transient_retries < 4:
+                    transient_retries += 1
+                    time.sleep((2 ** transient_retries) + random.random())
+                    continue
+                raise RuntimeError(f"YouTube chunk upload error: {exc}") from exc
 
     raise RuntimeError("YouTube upload finished loop without server response")
 
@@ -128,20 +160,31 @@ def set_thumbnail(video_id: str, image_path: Path) -> bool:
         return False
     mime = "image/png" if image_path.suffix.lower() == ".png" else "image/jpeg"
     params = urllib.parse.urlencode({"videoId": video_id, "uploadType": "media"})
-    req = urllib.request.Request(
-        f"{THUMB_URL}?{params}",
-        data=image_path.read_bytes(),
-        headers={
-            "Authorization": f"Bearer {_get_access_token()}",
-            "Content-Type": mime,
-        },
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            resp.read()
-        return True
-    except urllib.error.HTTPError as exc:
-        body = exc.read().decode("utf-8", errors="replace")
-        print(f"[thumbnail] skipped non-fatal HTTP {exc.code}: {body[:200]}", flush=True)
-        return False
+    for attempt in range(3):
+        req = urllib.request.Request(
+            f"{THUMB_URL}?{params}",
+            data=image_path.read_bytes(),
+            headers={
+                "Authorization": f"Bearer {_get_access_token()}",
+                "Content-Type": mime,
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                resp.read()
+            return True
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", errors="replace")
+            if exc.code in (500, 502, 503, 504) and attempt < 2:
+                time.sleep(2 ** attempt)
+                continue
+            print(f"[thumbnail] skipped non-fatal HTTP {exc.code}: {body[:200]}", flush=True)
+            return False
+        except Exception as exc:
+            if attempt < 2:
+                time.sleep(2 ** attempt)
+                continue
+            print(f"[thumbnail] skipped non-fatal error: {exc}", flush=True)
+            return False
+    return False
