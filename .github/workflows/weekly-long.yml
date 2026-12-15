@@ -46,7 +46,7 @@ concurrency:
 jobs:
   produce-and-publish-long:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
 
     steps:
       - name: Checkout repository
@@ -125,6 +125,7 @@ jobs:
           if [ "$USE_KAGGLE_INPUT" = "true" ]; then
             ARGS+=(--use-kaggle)
           fi
+          set -o pipefail
           python3 scripts/long_pipeline.py "${ARGS[@]}" | tee run_output.log
 
       - name: Save updated topic history to repository (rebase-safe)
@@ -156,8 +157,6 @@ jobs:
         with:
           name: tony-lab-long-${{ github.run_number }}
           path: |
-            artifacts_out/*-thumb.png
-            artifacts_out/*-sheet.jpg
-            artifacts_out/*-meta.json
+            artifacts_out/
           retention-days: 3
           if-no-files-found: ignore

@@ -312,10 +312,12 @@ def call_gemini(
                                 time.sleep(2.0 + random.random())
                                 continue
                             break
-                        if exc.code in (500, 502, 503, 504) and attempt < 2:
-                            time.sleep((2 ** attempt) + random.random())
-                            continue
-                        break
+                        if exc.code in (500, 502, 503, 504):
+                            if attempt == 0:
+                                time.sleep(1.5 + random.random())
+                                continue
+                            _GEMINI_COOLDOWN[(model, key_idx)] = time.monotonic() + 90.0
+                            break
                     except Exception as exc:
                         last_err = exc
                         print(f"[ai] gemini/{model} key#{key_idx} error: {exc}", flush=True)
