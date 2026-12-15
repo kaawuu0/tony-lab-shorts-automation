@@ -70,7 +70,8 @@ jobs:
           KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
         run: |
           if [ -n "$KAGGLE_USERNAME" ] && [ -n "$KAGGLE_KEY" ]; then
-            pip install --quiet --upgrade kaggle
+            pip install --quiet --upgrade kaggle six requests urllib3 python-dateutil
+            kaggle --version || true
           fi
 
       - name: Install or verify ffmpeg and Google Chrome
