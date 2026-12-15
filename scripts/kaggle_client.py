@@ -102,12 +102,14 @@ def run_prop_batch(
     prompts: list[dict[str, Any]] | None = None,
     *,
     target_dir: Path = REPO_PROPS_DIR,
-    timeout_sec: int = 900,
+    timeout_sec: int | None = None,
     enable_internet: bool | None = None,
     model_sources: list[str] | None = None,
     dataset_sources: list[str] | None = None,
 ) -> list[str]:
     """Push Kaggle GPU job, wait for completion, download & merge props. Non-fatal on failure."""
+    if timeout_sec is None:
+        timeout_sec = int(os.environ.get("KAGGLE_TIMEOUT_SEC", "1500") or 1500)
     if not kaggle_configured():
         print("[kaggle] KAGGLE_USERNAME/KAGGLE_KEY not set; skipping GPU prop batch.", flush=True)
         return []
@@ -171,9 +173,11 @@ def poll_and_fetch_kernel(
     kernel_id: str,
     *,
     target_dir: Path = REPO_PROPS_DIR,
-    timeout_sec: int = 900,
+    timeout_sec: int | None = None,
 ) -> list[str]:
     """Poll an active Kaggle kernel (resilient to transient SSL/HTTP blips) and merge PNG outputs."""
+    if timeout_sec is None:
+        timeout_sec = int(os.environ.get("KAGGLE_TIMEOUT_SEC", "1500") or 1500)
     deadline = time.time() + timeout_sec
     completed = False
     while time.time() < deadline:
