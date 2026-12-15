@@ -18,6 +18,35 @@ THUMB_URL = "https://www.googleapis.com/upload/youtube/v3/thumbnails/set"
 CHUNK_SIZE = 4 * 1024 * 1024  # 4 MiB (multiple of 256 KiB required by YouTube resumable API)
 
 
+class YouTubeQuotaExceededError(RuntimeError):
+    """Raised when YouTube API rejects an upload due to daily quota or upload limits."""
+
+
+def _query_resumable_offset(upload_session_url: str, access_token: str, file_size: int) -> int | None:
+    req = urllib.request.Request(
+        upload_session_url,
+        data=b"",
+        headers={
+            "Authorization": f"Bearer {access_token}",
+            "Content-Length": "0",
+            "Content-Range": f"bytes */{file_size}",
+        },
+        method="PUT",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return file_size if resp.status in (200, 201) else None
+    except urllib.error.HTTPError as exc:
+        if exc.code == 308:
+            range_hdr = exc.headers.get("Range", "")
+            if range_hdr.startswith("bytes=0-"):
+                return int(range_hdr.split("-")[1]) + 1
+            return 0
+    except Exception:
+        pass
+    return None
+
+
 def _get_access_token() -> str:
     client_id = os.environ.get("YOUTUBE_CLIENT_ID", "").strip()
     client_secret = os.environ.get("YOUTUBE_CLIENT_SECRET", "").strip()
@@ -95,6 +124,8 @@ def upload_video(
                 break
         except urllib.error.HTTPError as exc:
             body = exc.read().decode("utf-8", errors="replace")
+            if exc.code == 403 and any(k in body.lower() for k in ("quotaexceeded", "uploadlimitexceeded")):
+                raise YouTubeQuotaExceededError(f"YouTube quota/upload limit reached: {body}") from exc
             if exc.code in (500, 502, 503, 504) and attempt < 3:
                 time.sleep((2 ** attempt) + random.random())
                 continue
@@ -111,6 +142,7 @@ def upload_video(
     with video_path.open("rb") as fh:
         offset = 0
         transient_retries = 0
+        refreshed_auth = False
         while offset < file_size:
             fh.seek(offset)
             chunk = fh.read(CHUNK_SIZE)
@@ -139,33 +171,46 @@ def upload_video(
                         offset += len(chunk)
                     continue
                 body = exc.read().decode("utf-8", errors="replace")
+                if exc.code == 401 and not refreshed_auth:
+                    refreshed_auth = True
+                    access_token = _get_access_token()
+                    continue
+                if exc.code == 403 and any(k in body.lower() for k in ("quotaexceeded", "uploadlimitexceeded")):
+                    raise YouTubeQuotaExceededError(f"YouTube quota/upload limit reached: {body}") from exc
                 if exc.code in (500, 502, 503, 504) and transient_retries < 4:
                     transient_retries += 1
                     time.sleep((2 ** transient_retries) + random.random())
+                    srv_off = _query_resumable_offset(upload_session_url, access_token, file_size)
+                    if srv_off is not None:
+                        offset = srv_off
                     continue
                 raise RuntimeError(f"YouTube chunk upload failed ({exc.code}): {body}") from exc
             except Exception as exc:
                 if transient_retries < 4:
                     transient_retries += 1
                     time.sleep((2 ** transient_retries) + random.random())
+                    srv_off = _query_resumable_offset(upload_session_url, access_token, file_size)
+                    if srv_off is not None:
+                        offset = srv_off
                     continue
                 raise RuntimeError(f"YouTube chunk upload error: {exc}") from exc
 
     raise RuntimeError("YouTube upload finished loop without server response")
 
 
-def set_thumbnail(video_id: str, image_path: Path) -> bool:
+def set_thumbnail(video_id: str, image_path: Path, access_token: str | None = None) -> bool:
     """Attach a custom PNG/JPEG thumbnail to a YouTube video (non-fatal if channel lacks permission)."""
     if not video_id or not image_path.exists():
         return False
     mime = "image/png" if image_path.suffix.lower() == ".png" else "image/jpeg"
     params = urllib.parse.urlencode({"videoId": video_id, "uploadType": "media"})
+    tok = access_token or _get_access_token()
     for attempt in range(3):
         req = urllib.request.Request(
             f"{THUMB_URL}?{params}",
             data=image_path.read_bytes(),
             headers={
-                "Authorization": f"Bearer {_get_access_token()}",
+                "Authorization": f"Bearer {tok}",
                 "Content-Type": mime,
             },
             method="POST",

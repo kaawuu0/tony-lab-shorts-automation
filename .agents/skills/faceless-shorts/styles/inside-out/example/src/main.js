@@ -1,6 +1,6 @@
 // Boot: fonts → script + timing → captions → shots. Then draw(t) renders film time t (pure function of t).
 // window.OP is the API tools/capture.mjs drives: ready, bootError, duration(), draw(t), frame(t, q, fmt), cues(), shots().
-import { W, H, C, setCtx, ctx, clamp, lerp, eo, eio, vignette } from './core/lib.js';
+import { W, H, IS_WIDE, SAFE, C, setCtx, ctx, clamp, lerp, eo, eio, vignette } from './core/lib.js';
 import { T, loadTiming } from './core/timing.js';
 import { buildCaptions, drawCaption, captionList } from './core/captions.js';
 import { registerSprites } from './core/kit.js';
@@ -34,7 +34,7 @@ cv.width = W; cv.height = H;
 setCtx(cv.getContext('2d'));
 const OP = (window.OP = { ready: false });
 
-// Lightweight tileable 256x256 film/paper grain pattern created once at boot
+// Lightweight tileable 256x256 pre-alpha film grain pattern created once at boot (fast source-over draw)
 let _grainPat = null;
 function getGrainPattern() {
   if (_grainPat) return _grainPat;
@@ -44,12 +44,15 @@ function getGrainPattern() {
   for (let i = 0; i < d.length; i += 4) {
     s = (s * 1664525 + 1013904223) >>> 0;
     const v = (s >>> 24);
-    d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
+    d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 7;
   }
   gx.putImageData(img, 0, 0);
   _grainPat = ctx.createPattern(gcv, 'repeat');
   return _grainPat;
 }
+const _urlParams = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
+const _chIdx = Math.max(0, parseInt(_urlParams.get('ch') || '0', 10) || 0);
+const _chTotal = Math.max(0, parseInt(_urlParams.get('chs') || '0', 10) || 0);
 
 function renderShotLayer(sh, lt, d, t, cx, cy, punch, drift, scaleMul = 1, dx = 0, dy = 0) {
   const applyCam = (mult) => {
@@ -66,6 +69,11 @@ function renderShotLayer(sh, lt, d, t, cx, cy, punch, drift, scaleMul = 1, dx = 
   } else if (sh.draw) {
     applyCam(1.00);
     sh.draw(lt, d, t);
+    ctx.restore();
+  }
+  if (sh.drawHud) {
+    ctx.save();
+    sh.drawHud(lt, d, t);
     ctx.restore();
   }
 }
@@ -93,7 +101,7 @@ function draw(t) {
   const sh = S[i], end = i < S.length - 1 ? S[i + 1].at : T.dur, d = end - sh.at, lt = t - sh.at;
   const punch = 1 + 0.13 * (1 - eo(clamp(lt / 0.32)));
   const drift = 1 + (sh.zoom ?? 0.06) * eio(clamp(lt / d));
-  const [cx, cy] = sh.cam || [540, 900];
+  const [cx, cy] = sh.cam || [SAFE.cx, SAFE.cy];
   const imp = computeImpulse(sh, lt);
   const trans = sh.trans || 'whip';
   const prev = i > 0 ? S[i - 1] : null;
@@ -101,7 +109,7 @@ function draw(t) {
 
   if (prev && trans === 'xrayScan' && lt < 0.28) {
     const p = eio(clamp(lt / 0.28)), scanY = p * H;
-    const [pcx, pcy] = prev.cam || [540, 900];
+    const [pcx, pcy] = prev.cam || [SAFE.cx, SAFE.cy];
     const pDrift = 1 + (prev.zoom ?? 0.06) * eio(clamp((t - prev.at) / prevD));
     renderShotLayer(prev, t - prev.at, prevD, t, pcx, pcy, 1, pDrift);
     ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, scanY); ctx.clip();
@@ -113,14 +121,14 @@ function draw(t) {
     ctx.restore();
   } else if (prev && trans === 'zoomThrough' && lt < 0.24) {
     const p = eio(clamp(lt / 0.24));
-    const [pcx, pcy] = prev.cam || [540, 900];
+    const [pcx, pcy] = prev.cam || [SAFE.cx, SAFE.cy];
     renderShotLayer(prev, t - prev.at, prevD, t, pcx, pcy, 1, 1 + 0.28 * p);
     ctx.save(); ctx.globalAlpha = p;
     renderShotLayer(sh, lt, d, t, cx, cy, 1, lerp(0.86, 1, p) * drift, imp.sc, imp.dx, imp.dy);
     ctx.restore();
   } else if (prev && trans === 'irisWipe' && lt < 0.26) {
     const p = eio(clamp(lt / 0.26)), rad = p * Math.hypot(W, H) * 0.65;
-    const [pcx, pcy] = prev.cam || [540, 900];
+    const [pcx, pcy] = prev.cam || [SAFE.cx, SAFE.cy];
     renderShotLayer(prev, t - prev.at, prevD, t, pcx, pcy, 1, 1);
     ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.clip();
     renderShotLayer(sh, lt, d, t, cx, cy, punch, drift, imp.sc, imp.dx, imp.dy);
@@ -134,11 +142,17 @@ function draw(t) {
     }
   }
 
-  // Subtle ambient vignette + filmic paper grain pass for studio depth & anti-banding
+  // Subtle ambient vignette (cached offscreen) + pre-alpha filmic paper grain
   vignette(0.15, '#060A14');
-  ctx.save(); ctx.globalAlpha = 0.026; ctx.globalCompositeOperation = 'overlay';
-  ctx.fillStyle = getGrainPattern(); ctx.fillRect(0, 0, W, H);
-  ctx.restore();
+  ctx.fillStyle = getGrainPattern();
+  ctx.fillRect(0, 0, W, H);
+  if (IS_WIDE && _chIdx > 0 && _chTotal > 0) {
+    const chapFrac = (_chIdx - 1 + clamp(t / Math.max(0.1, T.dur))) / _chTotal;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.fillRect(0, 0, W, 6);
+    ctx.fillStyle = C.yellow;
+    ctx.fillRect(0, 0, Math.max(4, W * chapFrac), 6);
+  }
 
   ctx.globalAlpha = 1; ctx.letterSpacing = '0px';
   // fade from / to black on the first and last 0.25 s

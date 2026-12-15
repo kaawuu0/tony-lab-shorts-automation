@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -150,11 +151,20 @@ def run_prop_batch(
         push_out = ""
         push_ok = False
         for attempt in range(3):
-            push = subprocess.run(["kaggle", "kernels", "push", "-p", str(work)], capture_output=True, text=True, check=False)
-            push_out = ((push.stdout or "") + "\n" + (push.stderr or "")).strip()
-            if push.returncode == 0:
-                push_ok = True
-                break
+            try:
+                push = subprocess.run(
+                    ["kaggle", "kernels", "push", "-p", str(work)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=120,
+                )
+                push_out = ((push.stdout or "") + "\n" + (push.stderr or "")).strip()
+                if push.returncode == 0:
+                    push_ok = True
+                    break
+            except subprocess.TimeoutExpired:
+                push_out = "kaggle kernels push timed out after 120s"
             print(f"[kaggle] push attempt {attempt + 1}/3 failed: {push_out}", flush=True)
             if attempt < 2:
                 time.sleep(5 * (attempt + 1))
@@ -180,10 +190,20 @@ def poll_and_fetch_kernel(
         timeout_sec = int(os.environ.get("KAGGLE_TIMEOUT_SEC", "1500") or 1500)
     deadline = time.time() + timeout_sec
     completed = False
+    consecutive_net_errs = 0
     while time.time() < deadline:
         time.sleep(20)
-        st = subprocess.run(["kaggle", "kernels", "status", kernel_id], capture_output=True, text=True, check=False)
-        out = (st.stdout or st.stderr or "").strip()
+        try:
+            st = subprocess.run(
+                ["kaggle", "kernels", "status", kernel_id],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=45,
+            )
+            out = (st.stdout or st.stderr or "").strip()
+        except subprocess.TimeoutExpired:
+            out = "timeout polling kaggle kernels status"
         print(f"[kaggle] status: {out}", flush=True)
         low = out.lower()
         if "kernelworkerstatus.complete" in low or ('"complete"' in low and "status" in low):
@@ -200,6 +220,14 @@ def poll_and_fetch_kernel(
         ):
             print(f"[kaggle] kernel failed: {out}", flush=True)
             return []
+        if any(net in low for net in ("ssl", "eof", "connection", "timeout", "max retries", "502", "503")):
+            consecutive_net_errs += 1
+            if consecutive_net_errs >= 8:
+                print(f"[kaggle] aborting after {consecutive_net_errs} consecutive network/timeout errors.", flush=True)
+                return []
+            time.sleep(min(60.0, 10.0 * consecutive_net_errs) + random.uniform(0, 5))
+        else:
+            consecutive_net_errs = 0
 
     if not completed:
         print("[kaggle] timed out waiting for kernel; falling back to vector bank.", flush=True)
@@ -210,16 +238,20 @@ def poll_and_fetch_kernel(
         dl_ok = False
         dl_err = ""
         for attempt in range(3):
-            dl = subprocess.run(
-                ["kaggle", "kernels", "output", kernel_id, "-p", str(dl_dir)],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if dl.returncode == 0:
-                dl_ok = True
-                break
-            dl_err = (dl.stderr or dl.stdout or "").strip()
+            try:
+                dl = subprocess.run(
+                    ["kaggle", "kernels", "output", kernel_id, "-p", str(dl_dir)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=120,
+                )
+                if dl.returncode == 0:
+                    dl_ok = True
+                    break
+                dl_err = (dl.stderr or dl.stdout or "").strip()
+            except subprocess.TimeoutExpired:
+                dl_err = "kaggle kernels output timed out after 120s"
             print(f"[kaggle] output download attempt {attempt + 1}/3 failed: {dl_err}", flush=True)
             if attempt < 2:
                 time.sleep(5 * (attempt + 1))

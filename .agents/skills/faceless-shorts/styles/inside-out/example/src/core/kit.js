@@ -1,6 +1,6 @@
 // Inside Out engine: the COMPONENT ZOO. Every reusable thing on screen lives here.
 // All functions draw immediately with the shared ctx, in 1080x1920 canvas pixels unless a scale is given.
-import { ctx, C, W, H, IS_WIDE, SAFE, TAU, lerp, clamp, seg, eob, rnd, rr, circle, ell, line, fillAll, spring, squash, shadowPill, glow, linGrad, radGrad, softShadow } from './lib.js';
+import { ctx, C, W, H, IS_WIDE, SAFE, TAU, lerp, clamp, seg, eob, rnd, rr, circle, ell, line, fillAll, spring, squash, shadowPill, glow, linGrad, radGrad, softShadow, cleanText } from './lib.js';
 import { isSpeakingAt, mouthShapeAt } from './timing.js';
 import { drawAsset, ASSET_NAMES } from './svg_bank.js';
 export { drawAsset as asset, ASSET_NAMES, SAFE, IS_WIDE };
@@ -129,7 +129,7 @@ export function calendar(x, y, s, big, small, rot = 0) {
 // ═════════════════════════ GRAPHICS ═════════════════════════
 /** dark rounded label ("GUM BASE"). sc animates the pop */
 export function pill(text, x, y, size = 50, bg = C.ink, fg = C.white, sc = 1) {
-  const lbl = text == null ? '' : String(text).trim();
+  const lbl = cleanText(text);
   if (!lbl || sc <= 0) return;
   let sz = clamp(Number(size) || 50, 38, 64);
   ctx.save();
@@ -593,9 +593,9 @@ export function dotGrid(x, y, cols = 6, rows = 4, totalDots = 24, filledFrac = 1
 /** scrubbing pill timeline (minimal-graphics pattern). frac 0..1 */
 export function timelinePill(x, y, w = 720, frac = 0.5, label = '', startLbl = '', endLbl = '') {
   const h = 112, pad = 54, tw = w - pad * 2, f = clamp(Number.isFinite(frac) ? frac : 0.5);
-  const lbl = label == null ? '' : String(label);
-  const sLbl = startLbl == null ? '' : String(startLbl);
-  const eLbl = endLbl == null ? '' : String(endLbl);
+  const lbl = cleanText(label);
+  const sLbl = cleanText(startLbl);
+  const eLbl = cleanText(endLbl);
   ctx.save(); ctx.translate(x, y);
   rr(-w / 2, -h / 2, w, h, h / 2); ctx.fillStyle = C.ink; ctx.fill();
   if (lbl) {
@@ -675,9 +675,10 @@ export function explodedLayers(x, y, w = 440, layers = [], explodeFrac = 1) {
       ctx.save(); ctx.globalAlpha = a;
       line([[px, py], [tx, py]], C.white, 5);
       circle(px, py, 8, C.yellow);
+      const lblTxt = cleanText(ly.label);
       ctx.font = '900 34px Inter'; ctx.fillStyle = C.white; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.lineWidth = 9; ctx.strokeStyle = C.ink; ctx.strokeText(String(ly.label), tx + 14, py);
-      ctx.fillText(String(ly.label), tx + 14, py);
+      ctx.lineWidth = 9; ctx.strokeStyle = C.ink; ctx.strokeText(lblTxt, tx + 14, py);
+      ctx.fillText(lblTxt, tx + 14, py);
       ctx.restore();
     }
     curY += th + gap;
@@ -1258,7 +1259,11 @@ export function man(o) {
   }
   const effO = { ...o, eyes: effEyes, mouth: effMouth };
 
-  ctx.save(); ctx.translate(o.x, o.y); ctx.scale(s, s);
+  // Hair crown peaks at local y = -522. Clamp o.y so Tony's hair never collides with top K.pill.
+  const crownOffset = 528 * s;
+  const minAllowedY = (SAFE.manMinHeadY || (IS_WIDE ? 138 : 205)) + crownOffset;
+  const effY = o.allowTopClip ? o.y : Math.max(o.y, minAllowedY);
+  ctx.save(); ctx.translate(o.x, effY); ctx.scale(s, s);
   if (o.shadow) ell(0, 636, 152, 22, 'rgba(26, 26, 30, 0.16)');
   if (XR) {
     // Tapered organic x-ray leg silhouette + bones
@@ -1426,7 +1431,7 @@ export function counter(x, y, value, { prefix = '', suffix = '', label = '', col
   ctx.lineWidth = size * 0.16; ctx.strokeStyle = C.ink; ctx.strokeText(txt, x, ty);
   ctx.fillStyle = col; ctx.fillText(txt, x, ty);
   if (label) {
-    ctx.font = '800 24px Inter'; ctx.fillStyle = '#B9CBE0'; ctx.fillText(String(label), x, y + size * 0.52);
+    ctx.font = '800 24px Inter'; ctx.fillStyle = '#B9CBE0'; ctx.fillText(cleanText(label), x, y + size * 0.52);
   }
   ctx.restore();
 }
@@ -1440,9 +1445,9 @@ export function compareCard(x, y, w = 880, h = 420, leftSpec = {}, rightSpec = {
     rr(sx, -h / 2, half, h, 26); ctx.fillStyle = C.cardBg; ctx.fill();
     ctx.lineWidth = 5; ctx.strokeStyle = col; ctx.stroke();
     ctx.font = '900 30px Inter'; ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(String(spec.title || ''), sx + half / 2, -h / 2 + 54);
+    ctx.fillText(cleanText(spec.title || ''), sx + half / 2, -h / 2 + 54);
     ctx.font = '900 64px Inter'; ctx.fillStyle = C.white;
-    ctx.fillText(String(spec.value || ''), sx + half / 2, 10);
+    ctx.fillText(cleanText(spec.value || ''), sx + half / 2, 10);
     if (spec.sub) {
       ctx.font = '700 24px Inter'; ctx.fillStyle = '#B9CBE0';
       ctx.fillText(String(spec.sub), sx + half / 2, h / 2 - 46);

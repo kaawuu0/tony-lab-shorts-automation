@@ -32,7 +32,8 @@ from ai_clients import (
     extract_json,
 )
 from kaggle_client import kaggle_configured, run_prop_batch
-from youtube_upload import upload_video
+from qa_gate import validate_render
+from youtube_upload import YouTubeQuotaExceededError, upload_video
 
 ROOT = Path(__file__).resolve().parent.parent
 SKILL_DIR = ROOT / ".agents" / "skills" / "faceless-shorts"
@@ -76,8 +77,15 @@ def _load_env_file(env_path: Path) -> None:
         os.environ.setdefault(k.strip(), v.strip().strip("\"'"))
 
 
-def _run(cmd: list[str], cwd: Path | None = None, check: bool = True) -> subprocess.CompletedProcess[str]:
+def _run(
+    cmd: list[str],
+    cwd: Path | None = None,
+    check: bool = True,
+    extra_env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
+    if extra_env:
+        env.update(extra_env)
     local_bin = str(ROOT / ".local_bin")
     if (ROOT / ".local_bin").exists():
         env["PATH"] = f"{local_bin}{os.pathsep}{env.get('PATH', '')}"
@@ -654,6 +662,19 @@ def _autofix_shots_js(proj: Path, topic_text: str = "") -> None:
     if "K.skyScene(" in code and ("'sun'" in code or '"sun"' in code):
         code = re.sub(r"K\.skyScene\(\s*([^,)]+)\s*\)", r"K.skyScene(\1, { sun: false })", code)
 
+    # 5. Strip caption-only emphasis tokens (*, ~) accidentally copied into K.pill / K.tag / bigText
+    def _strip_emphasis_lit(m: re.Match[str]) -> str:
+        fn_head, quote, body = m.group(1), m.group(2), m.group(3)
+        cleaned = re.sub(r"(^|\s)[*!~]+(?=[A-Za-z0-9])", r"\1", body)
+        cleaned = re.sub(r"\*", "", cleaned).strip()
+        return f"{fn_head}{quote}{cleaned}{quote}"
+
+    code = re.sub(
+        r"(K\.(?:pill|tag)|bigText)\(\s*(['\"])([^'\"]*[*~][^'\"]*)\2",
+        _strip_emphasis_lit,
+        code,
+    )
+
     shots_path.write_text(code, encoding="utf-8")
 
 
@@ -667,12 +688,32 @@ def _shots_has_visuals(code: str) -> bool:
     )
 
 
+FOCAL_RE = re.compile(
+    r"K\.(?:sprite|asset|man|planet|satellite|circuitBoard|explosion|bowlingBall|"
+    r"dna|atom|thermometer|brain|heart|stomach|lungs|earth|loupe|compareCard|"
+    r"barChart|barCompare|explodedLayers|gauge|calendar|stopwatch|dotGrid|progressRing|timelinePill)\s*\("
+)
+
+
 def _lint_shots_visuals(code: str, aspect: str = "9x16") -> list[str]:
     """Catch obvious layout/visual quality issues before rendering."""
     warnings: list[str] = []
-    shot_blocks = re.findall(r"id:\s*['\"](S\d+)['\"][\s\S]*?(?=\n\s*\{|\n\s*return\s*\{)", code)
-    if len(re.findall(r"K\.(?:sprite|asset|man|planet|satellite|circuitBoard|explosion|bowlingBall|dna|atom|thermometer|brain|heart|stomach|lungs|earth|loupe|compareCard|barChart|barCompare|explodedLayers|gauge|calendar|stopwatch)", code)) < 4:
+    shot_matches = list(re.finditer(r"id:\s*['\"](S\d+)['\"]", code))
+    if not FOCAL_RE.search(code) or len(FOCAL_RE.findall(code)) < 4:
         warnings.append("Too few rich kit/sprite visual primitives across shots.")
+    for i, m in enumerate(shot_matches):
+        sid = m.group(1)
+        start = m.start()
+        end = shot_matches[i + 1].start() if i + 1 < len(shot_matches) else len(code)
+        block = code[start:end]
+        if not FOCAL_RE.search(block):
+            warnings.append(f"{sid}: empty shot — has no focal K.sprite/K.asset/K.man/diagram primitive.")
+        if re.search(r"(?:K\.(?:pill|tag)|bigText)\(\s*['\"][^'\"]*[*~][^'\"]*['\"]", block):
+            warnings.append(f"{sid}: literal caption token (* or ~) inside K.pill/K.tag/bigText.")
+        pill_m = re.search(r"K\.pill\(\s*['\"]([^'\"]+)['\"]", block)
+        big_m = re.search(r"bigText\(\s*['\"]([^'\"]+)['\"]", block)
+        if pill_m and big_m and pill_m.group(1).strip().upper() == big_m.group(1).strip().upper():
+            warnings.append(f"{sid}: duplicate text {pill_m.group(1)!r} in both K.pill and bigText.")
     if aspect == "9x16":
         for m in re.finditer(r"K\.(?:pill|tag)\([^)]*?,\s*[^,]+,\s*(\d{4})", code):
             if int(m.group(1)) > 1180:
@@ -681,7 +722,7 @@ def _lint_shots_visuals(code: str, aspect: str = "9x16") -> list[str]:
         for m in re.finditer(r"K\.(?:pill|tag)\([^)]*?,\s*[^,]+,\s*(\d{3,4})", code):
             if int(m.group(1)) > 800:
                 warnings.append(f"16:9 pill/tag placed at y={m.group(1)} which collides with widescreen captions (y>800).")
-    if shot_blocks and len(shot_blocks) < 3:
+    if shot_matches and len(shot_matches) < 3:
         warnings.append("Fewer than 3 shot blocks detected.")
     return warnings
 
@@ -833,8 +874,8 @@ Reply ONLY with JSON:
 {{"status": "PASS" | "FIX", "overall_score": 1-10, "scores": {{"framing": 8, "legibility": 8, "character_lighting": 8, "variety": 8, "fidelity": 8}}, "issues": ["S0X: exact concrete issue and how to fix it"]}}
 Set status to "FIX" if overall_score < 8 or any defect (plain boxes, floating words, wrong organ, clipped label, double sun, overlapping text) exists."""
 
-    qa_passed = True
-    qa_score = 8
+    qa_passed = False
+    qa_score = 0
     try:
         for qa_round in range(1, 4):
             qa_raw = call_gemini(qa_prompt, image_path=sheet_path, json_mode=True, temperature=0.2)
@@ -1008,6 +1049,8 @@ def produce_segment(
     draft: bool = False,
     aspect: str = "9x16",
     use_kaggle: bool = False,
+    chapter_idx: int = 0,
+    chapter_total: int = 0,
 ) -> tuple[Path, dict[str, Any], Path, bool]:
     """Script, voice, optional Kaggle props, animate, Vision QA, mix, and render one MP4."""
     style = "inside-out"
@@ -1069,7 +1112,8 @@ def produce_segment(
         cap_cmd.extend(["--aspect", "16x9"])
     if draft:
         cap_cmd.append("--draft")
-    _run(cap_cmd, cwd=proj)
+    cap_env = {"QS": f"&ch={chapter_idx}&chs={chapter_total}"} if (chapter_idx > 0 and chapter_total > 0) else None
+    _run(cap_cmd, cwd=proj, extra_env=cap_env)
     return proj, script_data, out_mp4, qa_ok
 
 
@@ -1127,24 +1171,31 @@ def main() -> None:
             shutil.copy2(proj / "review" / "all.jpg", od / f"{slug}-sheet.jpg")
         (od / f"{slug}-meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
+    gate = validate_render(out_mp4, aspect="9x16")
+    print(f"[qa-gate] render={gate['passed']} issues={gate['issues']} metrics={gate['metrics']}", flush=True)
+
     if args.dry_run:
         print(f"[done] Dry run complete. Rendered: {out_mp4}", flush=True)
         return
 
     privacy = args.privacy
-    if not qa_ok and privacy == "public":
-        print("[qa-gate] Vision QA repair could not reach >=8/10; downgrading upload privacy to 'unlisted'", flush=True)
+    if (not qa_ok or not gate["passed"]) and privacy == "public":
+        print("[qa-gate] QA or broadcast gate did not pass; downgrading upload privacy to 'unlisted'", flush=True)
         privacy = "unlisted"
 
     print(f"[6/6] Uploading Short to YouTube ({privacy})...", flush=True)
-    res = upload_video(
-        out_mp4,
-        title=meta["title"],
-        description=meta["description"],
-        tags=meta.get("tags", ["shorts", "whatif", "facts", "science"]),
-        category_id="27",
-        privacy_status=privacy,
-    )
+    try:
+        res = upload_video(
+            out_mp4,
+            title=meta["title"],
+            description=meta["description"],
+            tags=meta.get("tags", ["shorts", "whatif", "facts", "science"]),
+            category_id="27",
+            privacy_status=privacy,
+        )
+    except YouTubeQuotaExceededError as exc:
+        print(f"[upload-quota] {exc}; rendered MP4 preserved without crash.", flush=True)
+        return
     vid = res.get("id", "")
     yt_url = f"https://www.youtube.com/shorts/{vid}" if vid else ""
     print(f"[uploaded] {yt_url}", flush=True)

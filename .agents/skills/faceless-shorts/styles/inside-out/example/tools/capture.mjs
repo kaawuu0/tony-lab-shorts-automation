@@ -17,15 +17,17 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const rawArgs = process.argv.slice(2);
 const fpsIdx = rawArgs.indexOf('--fps');
 const aspIdx = rawArgs.indexOf('--aspect');
+const wrkIdx = rawArgs.indexOf('--workers');
 const FPS = +(fpsIdx >= 0 && rawArgs[fpsIdx + 1] ? rawArgs[fpsIdx + 1] : (process.env.FPS || 30));
 const ASPECT = aspIdx >= 0 && rawArgs[aspIdx + 1] ? rawArgs[aspIdx + 1] : (process.env.ASPECT || '9x16');
+const WORKERS = Math.max(1, +(wrkIdx >= 0 && rawArgs[wrkIdx + 1] ? rawArgs[wrkIdx + 1] : (process.env.CAPTURE_WORKERS || Math.min(4, os.cpus().length))));
 const IS_WIDE = ASPECT === '16x9';
 const CHROME = [process.env.CHROME, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium',
   '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium',
   '/usr/bin/chromium-browser', '/snap/bin/chromium', 'C:/Program Files/Google/Chrome/Application/chrome.exe',
   'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe'].find((p) => p && fs.existsSync(p));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const skipIdx = new Set([fpsIdx, fpsIdx >= 0 ? fpsIdx + 1 : -1, aspIdx, aspIdx >= 0 ? aspIdx + 1 : -1]);
+const skipIdx = new Set([fpsIdx, fpsIdx >= 0 ? fpsIdx + 1 : -1, aspIdx, aspIdx >= 0 ? aspIdx + 1 : -1, wrkIdx, wrkIdx >= 0 ? wrkIdx + 1 : -1]);
 const args = rawArgs.filter((a, i) => !skipIdx.has(i)), flags = new Set(args.filter((a) => a.startsWith('--')));
 const [mode, ...rest] = args.filter((a) => !a.startsWith('--'));
 
@@ -48,8 +50,16 @@ async function openPage(port) {
   if (!CHROME) throw new Error('Chrome not found: install Google Chrome or set CHROME=/path/to/chrome');
   const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'fs-chrome-'));
   const winSize = IS_WIDE ? '1920,1080' : '1080,1920';
-  const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${prof}`, '--no-first-run', '--no-default-browser-check',
-    '--hide-scrollbars', `--window-size=${winSize}`, '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', ...(process.env.SOFTWARE_GL ? ['--use-angle=swiftshader'] : []), ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), '--disable-background-timer-throttling', '--disable-renderer-backgrounding', 'about:blank'], { stdio: 'ignore' });
+  const chrome = spawn(CHROME, [
+    '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${prof}`,
+    '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', `--window-size=${winSize}`,
+    '--disable-dev-shm-usage', '--disable-extensions', '--disable-sync', '--mute-audio',
+    '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
+    '--disable-features=TranslateUI,BlinkGenPropertyTrees',
+    ...(process.env.SOFTWARE_GL || process.env.USE_GPU ? ['--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', '--use-angle=swiftshader'] : ['--disable-gpu']),
+    ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+    'about:blank',
+  ], { stdio: 'ignore' });
   let dbg;
   for (let i = 0; i < 200 && !dbg; i++) { try { dbg = fs.readFileSync(path.join(prof, 'DevToolsActivePort'), 'utf8').split('\n')[0].trim(); } catch { await sleep(100); } }
   if (!dbg) throw new Error('Chrome did not start');
@@ -129,22 +139,66 @@ else {
     } else if (mode === 'video') {
       const out = path.resolve(ROOT, rest[0] || 'renders/video.mp4'); fs.mkdirSync(path.dirname(out), { recursive: true });
       const mix = path.join(ROOT, 'data/mix.wav'), hasMix = fs.existsSync(mix), a0 = rest[1] ? +rest[1] : 0, a1 = rest[2] ? Math.min(+rest[2], dur) : dur, n = Math.round((a1 - a0) * FPS);
-      const isDraft = flags.has('--draft'), fmt = isDraft ? 'image/jpeg' : 'image/png', q = isDraft ? 0.8 : 1.0;
-      const ffArgs = ['-v', 'error', '-y', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-',
-        ...(hasMix ? ['-ss', String(a0), '-t', String(a1 - a0), '-i', mix] : ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo']), '-map', '0:v', '-map', '1:a',
-        '-c:v', 'libx264', '-preset', isDraft ? 'ultrafast' : 'medium', '-crf', isDraft ? '28' : '16',
-        ...(!isDraft ? ['-profile:v', 'high', '-level', '4.2'] : []),
-        '-pix_fmt', 'yuv420p', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
-        '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', out];
-      const ff = spawn('ffmpeg', ffArgs, { stdio: ['pipe', 'inherit', 'inherit'] });
+      const isDraft = flags.has('--draft'), useLossless = flags.has('--lossless-png') && !isDraft;
+      const fmt = useLossless ? 'image/png' : 'image/jpeg', q = isDraft ? 0.8 : (useLossless ? 1.0 : 0.96);
+      const preset = isDraft ? 'ultrafast' : 'veryfast', crf = isDraft ? '28' : '16';
+      const x264Flags = ['-c:v', 'libx264', '-preset', preset, '-crf', crf, ...(!isDraft ? ['-profile:v', 'high', '-level', '4.2'] : []),
+        '-pix_fmt', 'yuv420p', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709'];
       const t0 = Date.now();
-      for (let i = 0; i < n; i++) {
-        const b = imgBuf(await P.ev(FRAME(a0 + i / FPS, q, false, fmt)));
-        if (!ff.stdin.write(b)) await new Promise((r) => ff.stdin.once('drain', r));
-        if (i % 150 === 0) process.stdout.write(`\r${i}/${n} frames`);
+      const useWorkers = n >= 120 ? Math.min(WORKERS, Math.max(1, Math.floor(n / 30))) : 1;
+      if (useWorkers <= 1) {
+        const ffArgs = ['-v', 'error', '-y', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-',
+          ...(hasMix ? ['-ss', String(a0), '-t', String(a1 - a0), '-i', mix] : ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo']),
+          '-map', '0:v', '-map', '1:a', ...x264Flags, '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', out];
+        const ff = spawn('ffmpeg', ffArgs, { stdio: ['pipe', 'inherit', 'inherit'] });
+        for (let i = 0; i < n; i++) {
+          const b = imgBuf(await P.ev(FRAME(a0 + i / FPS, q, false, fmt)));
+          if (!ff.stdin.write(b)) await new Promise((r) => ff.stdin.once('drain', r));
+          if (i % 150 === 0) process.stdout.write(`\r${i}/${n} frames`);
+        }
+        ff.stdin.end();
+        const code = await new Promise((r) => ff.on('close', r));
+        if (code) throw new Error(`ffmpeg exited with code ${code}`);
+      } else {
+        const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fs-vid-'));
+        const extraPages = [];
+        try {
+          const chunkSize = Math.ceil(n / useWorkers);
+          const jobs = [];
+          for (let w = 0; w < useWorkers; w++) {
+            const s0 = w * chunkSize, s1 = Math.min(n, (w + 1) * chunkSize);
+            if (s0 >= s1) continue;
+            const page = w === 0 ? P : await openPage(port);
+            if (w > 0) extraPages.push(page);
+            const chunkPath = path.join(tmp, `c${String(w).padStart(2, '0')}.mp4`);
+            jobs.push((async () => {
+              const ff = spawn('ffmpeg', ['-v', 'error', '-y', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-', '-an', ...x264Flags, chunkPath],
+                { stdio: ['pipe', 'inherit', 'inherit'] });
+              for (let i = s0; i < s1; i++) {
+                const b = imgBuf(await page.ev(FRAME(a0 + i / FPS, q, false, fmt)));
+                if (!ff.stdin.write(b)) await new Promise((r) => ff.stdin.once('drain', r));
+              }
+              ff.stdin.end();
+              const code = await new Promise((r) => ff.on('close', r));
+              if (code) throw new Error(`chunk ${w} ffmpeg exited with code ${code}`);
+              return chunkPath;
+            })());
+          }
+          const chunkPaths = await Promise.all(jobs);
+          const listPath = path.join(tmp, 'chunks.txt');
+          fs.writeFileSync(listPath, chunkPaths.map((p) => `file '${p.replace(/\\/g, '/')}'`).join('\n'));
+          const mux = spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', listPath,
+            ...(hasMix ? ['-ss', String(a0), '-t', String(a1 - a0), '-i', mix] : ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo']),
+            '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', out],
+            { encoding: 'utf8' });
+          if (mux.status) throw new Error('ffmpeg concat/mux: ' + mux.stderr);
+        } finally {
+          for (const ep of extraPages) ep.close();
+          fs.rmSync(tmp, { recursive: true, force: true });
+        }
       }
-      ff.stdin.end(); await new Promise((r) => ff.on('close', r));
-      console.log(`\r${out} (${n} frames @ ${FPS}fps ${isDraft ? 'draft-jpg' : 'lossless-png'}, ${hasMix ? 'with data/mix.wav' : 'SILENT: no data/mix.wav'}, ${((Date.now() - t0) / 1000).toFixed(0)} s)`);
+      const modeTag = useLossless ? 'lossless-png' : (isDraft ? 'draft-jpg' : 'fast-jpg');
+      console.log(`\r${out} (${n} frames @ ${FPS}fps ${modeTag} x${useWorkers}w, ${hasMix ? 'with data/mix.wav' : 'SILENT: no data/mix.wav'}, ${((Date.now() - t0) / 1000).toFixed(0)} s)`);
     } else console.log('modes: check · cues · sheet · sheet-shots · frames · video · preview');
   } finally { P.close(); srv.close(); }
 }

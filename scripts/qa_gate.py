@@ -1,0 +1,173 @@
+"""Pre-upload broadcast QA gate for rendered Short (9:16) and Long-Form (16:9) MP4s."""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+
+def _probe_streams(mp4_path: Path) -> dict[str, Any]:
+    out = subprocess.check_output(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_type,codec_name,width,height,r_frame_rate,pix_fmt,color_space,channels,sample_rate,duration:format=duration",
+            "-of",
+            "json",
+            str(mp4_path),
+        ],
+        text=True,
+        timeout=60,
+    )
+    return json.loads(out)
+
+
+def _measure_loudness(mp4_path: Path) -> dict[str, float]:
+    res = subprocess.run(
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-i",
+            str(mp4_path),
+            "-af",
+            "loudnorm=I=-14:TP=-1.5:LRA=7:print_format=json",
+            "-f",
+            "null",
+            "-",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    m = re.findall(r"\{[\s\S]*?\}", res.stderr or "")
+    if not m:
+        return {}
+    try:
+        data = json.loads(m[-1])
+        return {
+            "lufs": float(data.get("input_i", -99.0)),
+            "true_peak": float(data.get("input_tp", 0.0)),
+            "lra": float(data.get("input_lra", 0.0)),
+        }
+    except Exception:
+        return {}
+
+
+def _detect_video_glitches(mp4_path: Path, total_dur: float) -> tuple[list[str], list[str]]:
+    res = subprocess.run(
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-i",
+            str(mp4_path),
+            "-vf",
+            "blackdetect=d=0.6:pix_th=0.05,freezedetect=n=0.002:d=3.0",
+            "-an",
+            "-f",
+            "null",
+            "-",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=180,
+    )
+    stderr = res.stderr or ""
+    black_issues: list[str] = []
+    for bm in re.finditer(r"black_start:([0-9.]+)\s+black_end:([0-9.]+)\s+black_duration:([0-9.]+)", stderr):
+        bs, be, bd = float(bm.group(1)), float(bm.group(2)), float(bm.group(3))
+        # Ignore intentional 0.35s intro/0.45s outro fades
+        if bs > 0.40 and be < max(0.0, total_dur - 0.50) and bd > 0.60:
+            black_issues.append(f"mid-video black {bs:.2f}s-{be:.2f}s ({bd:.2f}s)")
+
+    freeze_issues: list[str] = []
+    for fm in re.finditer(r"lavfi\.freezedetect\.freeze_duration:\s*([0-9.]+)", stderr):
+        fd = float(fm.group(1))
+        if fd > 3.5:
+            freeze_issues.append(f"frozen frames ({fd:.2f}s)")
+    return black_issues, freeze_issues
+
+
+def validate_render(mp4_path: Path, *, aspect: str = "9x16") -> dict[str, Any]:
+    """Validate stream specs, audio loudness, and visual black/freeze defects."""
+    issues: list[str] = []
+    if not mp4_path.exists() or mp4_path.stat().st_size < 10_000:
+        return {"passed": False, "issues": [f"missing or empty MP4: {mp4_path}"], "metrics": {}}
+
+    probe = _probe_streams(mp4_path)
+    streams = probe.get("streams") or []
+    v = next((s for s in streams if s.get("codec_type") == "video"), None)
+    a = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    dur = float((probe.get("format") or {}).get("duration") or 0.0)
+
+    exp_w, exp_h = (1920, 1080) if aspect == "16x9" else (1080, 1920)
+    if not v:
+        issues.append("missing video stream")
+    else:
+        if v.get("codec_name") != "h264":
+            issues.append(f"unexpected video codec {v.get('codec_name')!r}")
+        if (v.get("width"), v.get("height")) != (exp_w, exp_h):
+            issues.append(f"unexpected dimensions {v.get('width')}x{v.get('height')} != {exp_w}x{exp_h}")
+        if v.get("pix_fmt") != "yuv420p":
+            issues.append(f"unexpected pix_fmt {v.get('pix_fmt')!r}")
+        if v.get("r_frame_rate") != "30/1":
+            issues.append(f"unexpected fps {v.get('r_frame_rate')!r}")
+
+    if not a:
+        issues.append("missing audio stream")
+    else:
+        if int(a.get("sample_rate") or 0) != 48000:
+            issues.append(f"audio sample_rate={a.get('sample_rate')} != 48000")
+        if int(a.get("channels") or 0) != 2:
+            issues.append(f"audio channels={a.get('channels')} != 2")
+        a_dur = float(a.get("duration") or dur)
+        v_dur = float((v or {}).get("duration") or dur)
+        if abs(v_dur - a_dur) > 0.35:
+            issues.append(f"A/V duration mismatch: video={v_dur:.2f}s audio={a_dur:.2f}s")
+
+    if aspect == "9x16" and dur > 59.5:
+        issues.append(f"Short exceeds 59.5s limit ({dur:.2f}s)")
+    elif dur < 5.0:
+        issues.append(f"duration too short ({dur:.2f}s)")
+
+    loud = _measure_loudness(mp4_path)
+    if loud:
+        lufs = loud.get("lufs", -99.0)
+        tp = loud.get("true_peak", 0.0)
+        if lufs < -45.0:
+            issues.append(f"audio silent ({lufs:.2f} LUFS)")
+        elif lufs < -18.0 or lufs > -12.0:
+            issues.append(f"loudness out of range ({lufs:.2f} LUFS)")
+        if tp > -0.2:
+            issues.append(f"true peak clipping ({tp:.2f} dBTP)")
+
+    blacks, freezes = _detect_video_glitches(mp4_path, dur)
+    issues.extend(blacks)
+    issues.extend(freezes)
+
+    return {
+        "passed": len(issues) == 0,
+        "issues": issues,
+        "metrics": {"duration_sec": round(dur, 2), **loud},
+    }
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("mp4", type=Path)
+    ap.add_argument("--aspect", default="9x16", choices=("9x16", "16x9"))
+    args = ap.parse_args()
+    res = validate_render(args.mp4, aspect=args.aspect)
+    print(json.dumps(res, indent=2))
+    sys.exit(0 if res["passed"] else 1)
+
+
+if __name__ == "__main__":
+    main()

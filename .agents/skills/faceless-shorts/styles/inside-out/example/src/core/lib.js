@@ -4,8 +4,18 @@ const _is16x9 = typeof location !== 'undefined' && new URLSearchParams(location.
 export const IS_WIDE = _is16x9;
 export const W = _is16x9 ? 1920 : 1080, H = _is16x9 ? 1080 : 1920, FPS = 30;
 export const SAFE = _is16x9
-  ? { x0: 96, x1: 1824, y0: 130, y1: 800, cx: 960, cy: 465, pillY: 88, hostX: 380, stageX: 1220 }
-  : { x0: 76, x1: 1004, y0: 250, y1: 1170, cx: 540, cy: 680, pillY: 175, hostX: 540, stageX: 540 };
+  ? { x0: 96, x1: 1824, y0: 132, y1: 795, cx: 960, cy: 465, pillY: 74, hostX: 380, stageX: 1240, manMinHeadY: 138 }
+  : { x0: 76, x1: 1004, y0: 215, y1: 1170, cx: 540, cy: 690, pillY: 124, hostX: 540, stageX: 540, manMinHeadY: 205 };
+
+/** Strip caption-only emphasis tokens (*, !, ~) and collapse whitespace for non-caption UI labels. */
+export function cleanText(text) {
+  if (text == null) return '';
+  return String(text)
+    .replace(/(^|\s)[*!~]+(?=[A-Za-z0-9"'(\[])/g, '$1')
+    .replace(/(?<=[A-Za-z0-9])\*(?=\s|$|[.,!?])/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 export let ctx = null;
 export function setCtx(c) { ctx = c; }
 
@@ -69,9 +79,11 @@ export function line(pts, color, w) {
 export function fillAll(color) { ctx.fillStyle = color; ctx.fillRect(-300, -300, W + 600, H + 600); }
 /** outlined bold text (the caption look), centred at x, y */
 export function bigText(text, x, y, size, fill = C.white, rot = 0, sc = 1) {
+  const lbl = cleanText(text);
+  if (!lbl) return;
   ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.scale(sc, sc);
   ctx.font = `900 ${size}px Inter`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-  ctx.lineWidth = size * 0.2; ctx.strokeStyle = C.ink; ctx.strokeText(text, 0, 0); ctx.fillStyle = fill; ctx.fillText(text, 0, 0);
+  ctx.lineWidth = size * 0.2; ctx.strokeStyle = C.ink; ctx.strokeText(lbl, 0, 0); ctx.fillStyle = fill; ctx.fillText(lbl, 0, 0);
   ctx.restore();
 }
 export function linGrad(x0, y0, x1, y1, stops) {
@@ -84,15 +96,27 @@ export function radGrad(x0, y0, r0, x1, y1, r1, stops) {
   for (const [offset, color] of stops) g.addColorStop(offset, color);
   return g;
 }
+const _vignetteCache = new Map();
 export function vignette(strength = 0.36, tint = 'rgba(5, 9, 18, 1)') {
+  const key = `${W}x${H}:${tint}`;
+  let off = _vignetteCache.get(key);
+  if (!off && typeof document !== 'undefined') {
+    off = document.createElement('canvas');
+    off.width = W; off.height = H;
+    const octx = off.getContext('2d');
+    const rOut = Math.hypot(W, H) * 0.62;
+    const g = octx.createRadialGradient(W * 0.5, H * 0.45, Math.min(W, H) * 0.22, W * 0.5, H * 0.5, rOut);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(1, tint);
+    octx.fillStyle = g;
+    octx.fillRect(0, 0, W, H);
+    _vignetteCache.set(key, off);
+  }
   ctx.save();
-  const rOut = Math.hypot(W, H) * 0.62;
-  const g = ctx.createRadialGradient(W * 0.5, H * 0.45, Math.min(W, H) * 0.22, W * 0.5, H * 0.5, rOut);
-  g.addColorStop(0, 'rgba(0,0,0,0)');
-  g.addColorStop(1, tint);
-  ctx.globalAlpha = clamp(strength);
-  ctx.fillStyle = g;
-  ctx.fillRect(-300, -300, W + 600, H + 600);
+  ctx.globalAlpha *= clamp(strength);
+  if (off) {
+    ctx.drawImage(off, 0, 0);
+  }
   ctx.restore();
 }
 export function softShadow(dx, dy, blur, col = 'rgba(6, 10, 18, 0.36)', drawFn) {

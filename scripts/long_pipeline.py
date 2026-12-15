@@ -27,7 +27,8 @@ from pipeline import (
     prune_old_work,
     save_history,
 )
-from youtube_upload import set_thumbnail, upload_video
+from qa_gate import validate_render
+from youtube_upload import YouTubeQuotaExceededError, set_thumbnail, upload_video
 
 FONT_BLACK = SKILL_DIR / "styles" / "inside-out" / "example" / "fonts" / "Inter-Black.otf"
 FONT_BOLD = SKILL_DIR / "styles" / "deep-dive" / "example" / "fonts" / "Inter-ExtraBold.otf"
@@ -215,7 +216,11 @@ def _render_chapter_bumper(
         ty += 86
 
     if ch.get("key_twist"):
-        draw.text((960, 660), ch["key_twist"][:85], font=_font(FONT_BOLD, 28), fill="#A8DFEA", anchor="mm")
+        twist_lines = textwrap.wrap(str(ch["key_twist"]).strip(), width=66)[:2]
+        ky = 648 if len(twist_lines) == 2 else 664
+        for tln in twist_lines:
+            draw.text((960, ky), tln, font=_font(FONT_BOLD, 28), fill="#A8DFEA", anchor="mm")
+            ky += 38
 
     # Bottom chapter timeline stepper bar
     total = len(chapters)
@@ -305,23 +310,8 @@ def compose_widescreen(
         ch_dur = max(0.5, _probe_duration(src_mp4))
         chapter_timestamps.append((rec["chapter"]["chapter_title"], elapsed))
         elapsed += ch_dur
-
-        # Add subtle top progress bar across full-screen 1920x1080 chapter + normalize audio/pixel format
-        prog_bar = f"drawbox=x=0:y=0:w='floor(1920*min(1,t/{ch_dur:.2f}))':h=6:color=#FFD43B:t=fill"
-        subprocess.run(
-            [
-                "ffmpeg", "-v", "error", "-y",
-                "-i", str(src_mp4),
-                "-vf", f"scale=1920:1080:flags=lanczos,{prog_bar},format=yuv420p",
-                "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-r", "30",
-                "-profile:v", "high", "-level", "4.2",
-                "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
-                "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
-                str(part_mp4),
-            ],
-            check=True,
-        )
-        part_files.append(part_mp4)
+        # Progress bar is already rendered directly in main.js during 16:9 capture; avoid redundant x264 re-encode.
+        part_files.append(src_mp4)
 
     concat_txt = stage_dir / "concat.txt"
     concat_txt.write_text(
@@ -373,6 +363,8 @@ def main() -> None:
             draft=args.draft,
             aspect="16x9",
             use_kaggle=args.use_kaggle,
+            chapter_idx=idx,
+            chapter_total=len(ep["chapters"]),
         )
         all_qa_ok = all_qa_ok and qa_ok
         chapter_records.append({"chapter": ch, "proj": proj, "script": script_data, "mp4": out_mp4})
@@ -431,25 +423,32 @@ def main() -> None:
             shutil.copy2(ch1_sheet, od / f"{ep_slug}-ch01-sheet.jpg")
         shutil.copy2(out_mp4, od / out_mp4.name)
 
+    gate = validate_render(out_mp4, aspect="16x9")
+    print(f"[qa-gate] render={gate['passed']} issues={gate['issues']} metrics={gate['metrics']}", flush=True)
+
     if args.dry_run:
         print(f"[long 4/5] Dry run complete. Rendered 1920x1080 MP4: {out_mp4}", flush=True)
         return
 
     privacy = args.privacy
-    if not all_qa_ok and privacy == "public":
-        print("[qa-gate] One or more chapters failed Vision QA repair; downgrading upload privacy to 'unlisted'", flush=True)
+    if (not all_qa_ok or not gate["passed"]) and privacy == "public":
+        print("[qa-gate] Vision QA or broadcast gate did not pass; downgrading upload privacy to 'unlisted'", flush=True)
         privacy = "unlisted"
 
     print(f"[long 5/5] Uploading 16:9 episode to YouTube ({privacy})...", flush=True)
-    res = upload_video(
-        out_mp4,
-        title=meta["title"],
-        description=meta["description"],
-        tags=tags,
-        category_id="27",
-        privacy_status=privacy,
-        is_short=False,
-    )
+    try:
+        res = upload_video(
+            out_mp4,
+            title=meta["title"],
+            description=meta["description"],
+            tags=tags,
+            category_id="27",
+            privacy_status=privacy,
+            is_short=False,
+        )
+    except YouTubeQuotaExceededError as exc:
+        print(f"[upload-quota] {exc}; rendered MP4 preserved without crash.", flush=True)
+        return
     vid = res.get("id", "")
     set_thumbnail(vid, thumb_png)
     yt_url = f"https://www.youtube.com/watch?v={vid}" if vid else ""

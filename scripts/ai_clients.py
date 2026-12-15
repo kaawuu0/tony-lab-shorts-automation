@@ -307,9 +307,10 @@ def call_gemini(
                                 _GEMINI_COOLDOWN[(model, key_idx)] = time.monotonic() + 3600.0
                             break
                         if exc.code == 429:
-                            _GEMINI_COOLDOWN[(model, key_idx)] = time.monotonic() + 120.0
-                            if attempt == 0 and len(keys) == 1:
-                                time.sleep(2.0 + random.random())
+                            is_daily = any(k in err_body.lower() for k in ("perday", "daily", "resource_exhausted"))
+                            _GEMINI_COOLDOWN[(model, key_idx)] = time.monotonic() + (86400.0 if is_daily else 120.0)
+                            if not is_daily and attempt == 0 and len(keys) == 1:
+                                time.sleep(2.5 + random.random())
                                 continue
                             break
                         if exc.code in (500, 502, 503, 504):
@@ -326,9 +327,9 @@ def call_gemini(
                             continue
                         break
 
-    if fallback_nvidia and image_path is None and os.environ.get("NVIDIA_API_KEY", "").strip():
+    if fallback_nvidia and os.environ.get("NVIDIA_API_KEY", "").strip():
         print(f"[ai] Gemini unavailable ({last_err}); falling back to NVIDIA NIM...", flush=True)
-        return call_nvidia(prompt, system=system, temperature=min(temperature, 0.7), max_tokens=max_tokens)
+        return call_nvidia(prompt, system=system, image_path=image_path, temperature=min(temperature, 0.7), max_tokens=max_tokens)
     raise RuntimeError(f"All Gemini models failed: {last_err}")
 
 
@@ -337,6 +338,7 @@ def call_nvidia(
     *,
     system: str = "",
     models: list[str] | None = None,
+    image_path: Path | None = None,
     temperature: float = 0.4,
     max_tokens: int = 8192,
     fallback_gemini: bool = True,
@@ -345,14 +347,25 @@ def call_nvidia(
     api_key = os.environ.get("NVIDIA_API_KEY", "").strip()
     if not api_key:
         if fallback_gemini and _get_gemini_keys():
-            return call_gemini(prompt, system=system, temperature=temperature, max_tokens=max_tokens, fallback_nvidia=False)
+            return call_gemini(prompt, system=system, image_path=image_path, temperature=temperature, max_tokens=max_tokens, fallback_nvidia=False)
         raise RuntimeError("NVIDIA_API_KEY is not set")
 
     model_list = models or _discover_nvidia_models(api_key)
-    messages = []
+    messages: list[dict[str, Any]] = []
     if system:
         messages.append({"role": "system", "content": system})
-    messages.append({"role": "user", "content": prompt})
+    if image_path is not None and image_path.exists():
+        mime = "image/png" if image_path.suffix.lower() == ".png" else "image/jpeg"
+        b64 = base64.b64encode(image_path.read_bytes()).decode("ascii")
+        messages.append({
+            "role": "user",
+            "content": [
+                {"type": "text", "text": prompt},
+                {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}},
+            ],
+        })
+    else:
+        messages.append({"role": "user", "content": prompt})
 
     last_err: Exception | None = None
     for model in model_list:

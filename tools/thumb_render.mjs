@@ -142,8 +142,15 @@ const srv = http.createServer((req, res) => {
 await new Promise((r) => srv.listen(0, '127.0.0.1', r));
 const port = srv.address().port;
 const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'fs-thumb-'));
-const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${prof}`, '--no-first-run', '--no-default-browser-check',
-  '--window-size=1280,720', '--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), 'about:blank'], { stdio: 'ignore' });
+const chrome = spawn(CHROME, [
+  '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${prof}`,
+  '--no-first-run', '--no-default-browser-check', '--window-size=1280,720',
+  '--disable-dev-shm-usage', '--disable-extensions', '--disable-sync', '--mute-audio',
+  '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
+  ...(process.env.SOFTWARE_GL || process.env.USE_GPU ? ['--ignore-gpu-blocklist', '--enable-unsafe-swiftshader', '--use-angle=swiftshader'] : ['--disable-gpu']),
+  ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+  'about:blank',
+], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let dbg;
 for (let i = 0; i < 150 && !dbg; i++) { try { dbg = fs.readFileSync(path.join(prof, 'DevToolsActivePort'), 'utf8').split('\n')[0].trim(); } catch { await sleep(100); } }
