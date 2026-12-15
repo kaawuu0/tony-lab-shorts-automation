@@ -11,6 +11,8 @@
     "nuclear_fusion_core": "nuclear_fusion_core.png",
     "submarine_bathysphere": "submarine_bathysphere.png",
     "lightning_supercell": "lightning_supercell.png",
-    "crystal_prism_beam": "crystal_prism_beam.png"
+    "crystal_prism_beam": "crystal_prism_beam.png",
+    "dna_double_helix": "dna_double_helix.png",
+    "magnet_field_lines": "magnet_field_lines.png"
   }
 }
