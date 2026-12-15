@@ -566,9 +566,12 @@ HARD STUDIO QUALITY & TECHNICAL RULES:
 4. **USE `K.sprite(...)` / `K.asset(...)` / `kit.js` PROPS INSTEAD OF CRUDE BOXES/OVALS!**
    - Available `K.sprite` / `K.asset` vector names: {CURATED_SVG_ASSETS}.
    - Every focal prop MUST be large and clear (`280–480px`, e.g. `K.sprite('lanternfish', x, y, 420, {{ t, bob: true, rim: 'cyan' }})` or `s >= 1.25`).
+   - **NEVER place a planet/prop behind Tony's head!** When `K.man` shares a 9:16 frame with a planet or large prop, place Tony to the left (`x = 340`) and the prop to the right (`x = 750, y = 520`), OR hold a small prop with `holding:`.
+   - **Domain match & variety:** Choose ONLY assets that belong in the topic's environment (never put ocean creatures like `lanternfish` or `shark` in space/Jupiter!), and never repeat the same central sprite across 3+ consecutive shots.
+   - **Never leave a bare `K.counter` alone** on an empty background — pair numeric counters with an illustrated scene (`K.planet`, `K.thermometer`, `K.flame`, `K.explosion`, `K.sprite`).
    - NEVER use `K.skyScene(t)` together with another custom sun circle unless you pass `K.skyScene(t, {{ sun: false }})`!
    - NEVER show `K.man({{ xray: true }})` on non-human-body topics! And when using `xray: true`, ALWAYS pass the exact matching `organ` (`'lungs'|'heart'|'brain'|'stomach'|'nerves'|'digestive'`).
-   - NEVER place props, stopwatches, planets, or tags overlapping Tony's face or body (`K.man`). Keep Tony to one side or unobstructed!
+   - NEVER place props, stopwatches, planets, or tags overlapping Tony's face or body (`K.man`).
    - Use `K.pill('TEXT', K.SAFE.cx, K.SAFE.pillY, 48, C.ink, C.white, sc)` (1-3 uppercase words, max 1 pill per shot).
    - Never repeat the same background function on two consecutive shots.
 5. ONLY call `Wd('word', lineIdx)` using words that ACTUALLY APPEAR on that exact `lineIdx` in `data/words.txt`.
@@ -846,7 +849,7 @@ Set status to "FIX" if overall_score < 8 or any defect (plain boxes, floating wo
             bad_ids = sorted(set(re.findall(r"\bS\d{2}\b", " ".join(str(x) for x in (qa.get("issues") or [])))))
             is_empty_frames = any(
                 w in issues_text
-                for w in ("empty", "blank", "missing all", "plain background", "plain canvas")
+                for w in ("completely blank", "all blank", "empty canvas", "missing all frames")
             ) or not _shots_has_visuals(shots_path.read_text(encoding="utf-8"))
 
             if is_empty_frames:

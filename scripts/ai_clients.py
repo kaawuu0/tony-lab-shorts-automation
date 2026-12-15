@@ -53,6 +53,7 @@ NVIDIA_MODELS = list(FALLBACK_NVIDIA_MODELS)
 
 _DISCOVERED_GEMINI: dict[str, list[str]] | None = None
 _DISCOVERED_NVIDIA: list[str] | None = None
+_GEMINI_COOLDOWN: dict[tuple[str, int], float] = {}
 
 
 def extract_json(text: str) -> Any:
@@ -279,6 +280,9 @@ def call_gemini(
         for model in model_list:
             url = f"{GEMINI_BASE}/{model}:generateContent"
             for key_idx, api_key in enumerate(keys, start=1):
+                now = time.monotonic()
+                if _GEMINI_COOLDOWN.get((model, key_idx), 0.0) > now:
+                    continue
                 for attempt in range(3):
                     try:
                         print(f"[ai] gemini/{model} (key #{key_idx}, search={with_search})...", flush=True)
@@ -299,10 +303,13 @@ def call_gemini(
                         last_err = RuntimeError(f"Gemini {model} key#{key_idx} HTTP {exc.code}: {err_body[:300]}")
                         print(f"[ai] gemini/{model} key#{key_idx} error: HTTP {exc.code}", flush=True)
                         if exc.code in (400, 403, 404):
+                            if exc.code == 404:
+                                _GEMINI_COOLDOWN[(model, key_idx)] = time.monotonic() + 3600.0
                             break
                         if exc.code == 429:
+                            _GEMINI_COOLDOWN[(model, key_idx)] = time.monotonic() + 120.0
                             if attempt == 0 and len(keys) == 1:
-                                time.sleep(2.5 + random.random() * 1.5)
+                                time.sleep(2.0 + random.random())
                                 continue
                             break
                         if exc.code in (500, 502, 503, 504) and attempt < 2:

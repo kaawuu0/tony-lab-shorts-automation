@@ -1470,7 +1470,7 @@ export function progressRing(x, y, r = 130, frac = 0.75, label = '', col = C.cya
   ctx.restore();
 }
 
-/** Configurable cel-shaded planet ('earth' | 'mars' | 'sun' | 'moon' | 'blackhole') */
+/** Configurable cel-shaded planet ('earth' | 'mars' | 'jupiter' | 'saturn' | 'sun' | 'moon' | 'blackhole') */
 export function planet(x, y, r = 160, type = 'earth', rot = 0) {
   if (type === 'earth') return earth(x, y, r, rot);
   ctx.save(); ctx.translate(x, y);
@@ -1480,6 +1480,27 @@ export function planet(x, y, r = 160, type = 'earth', rot = 0) {
       ctx.strokeStyle = C.rimWarm; ctx.lineWidth = 20; ctx.stroke();
     });
     circle(0, 0, r * 0.78, '#05070B'); ctx.lineWidth = 6; ctx.strokeStyle = C.rimGold; ctx.stroke();
+    ctx.restore(); return;
+  }
+  if (type === 'jupiter' || type === 'saturn') {
+    const isSat = type === 'saturn';
+    circle(0, 0, r, isSat ? '#E8C57B' : '#D98A4E');
+    ctx.save(); ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.clip();
+    const bands = isSat
+      ? [[-0.55, '#D4AE5E', 0.18], [-0.15, '#F3DBA0', 0.22], [0.25, '#C89E4C', 0.2], [0.6, '#E2BE70', 0.16]]
+      : [[-0.6, '#B85D34', 0.2], [-0.25, '#F0B67D', 0.22], [0.1, '#C96E3D', 0.24], [0.45, '#EAB987', 0.18], [0.72, '#9E4B28', 0.16]];
+    for (const [yf, col, hf] of bands) {
+      ctx.fillStyle = col; ctx.fillRect(-r * 1.1, yf * r, r * 2.2, hf * r);
+    }
+    if (!isSat) ell(r * 0.22 + Math.sin(rot) * r * 0.15, r * 0.24, r * 0.24, r * 0.13, '#C9422B', -0.05);
+    ctx.beginPath(); ctx.arc(r * 0.25, r * 0.2, r * 1.05, 0, TAU); ctx.fillStyle = 'rgba(8,14,24,0.22)'; ctx.fill();
+    ctx.restore();
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.lineWidth = 6; ctx.strokeStyle = C.ink; ctx.stroke();
+    if (isSat) {
+      ctx.beginPath(); ctx.ellipse(0, 0, r * 1.75, r * 0.36, -0.22, -0.2, Math.PI + 0.2);
+      ctx.strokeStyle = '#F3DBA0'; ctx.lineWidth = 18; ctx.stroke();
+      ctx.strokeStyle = C.ink; ctx.lineWidth = 5; ctx.stroke();
+    }
     ctx.restore(); return;
   }
   const cols = {
