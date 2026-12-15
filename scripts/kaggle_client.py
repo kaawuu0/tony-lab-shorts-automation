@@ -23,18 +23,32 @@ REPO_PROPS_DIR = ROOT / "assets" / "props"
 
 
 def kaggle_configured() -> bool:
-    """Return True if Kaggle credentials exist in env or ~/.kaggle/kaggle.json."""
+    """Return True if Kaggle credentials exist in env or ~/.kaggle/."""
     if os.environ.get("KAGGLE_USERNAME", "").strip() and os.environ.get("KAGGLE_KEY", "").strip():
+        return True
+    has_user = bool(os.environ.get("KAGGLE_USERNAME", "").strip())
+    if os.environ.get("KAGGLE_API_TOKEN", "").strip() and (has_user or (Path.home() / ".kaggle" / "kaggle.json").exists()):
         return True
     return (Path.home() / ".kaggle" / "kaggle.json").exists()
 
 
 def _ensure_kaggle_auth() -> str:
+    kdir = Path.home() / ".kaggle"
+    kdir.mkdir(parents=True, exist_ok=True)
+
+    token = os.environ.get("KAGGLE_API_TOKEN", "").strip()
+    if token:
+        tok_path = kdir / "access_token"
+        tok_path.write_text(token, encoding="utf-8")
+        try:
+            os.chmod(tok_path, 0o600)
+        except Exception:
+            pass
+
     user = os.environ.get("KAGGLE_USERNAME", "").strip()
     key = os.environ.get("KAGGLE_KEY", "").strip()
-    kjson = Path.home() / ".kaggle" / "kaggle.json"
+    kjson = kdir / "kaggle.json"
     if user and key:
-        kjson.parent.mkdir(parents=True, exist_ok=True)
         kjson.write_text(json.dumps({"username": user, "key": key}), encoding="utf-8")
         try:
             os.chmod(kjson, 0o600)
@@ -43,7 +57,11 @@ def _ensure_kaggle_auth() -> str:
         return user
     if kjson.exists():
         data = json.loads(kjson.read_text(encoding="utf-8"))
-        return str(data.get("username", "")).strip()
+        file_user = str(data.get("username", "")).strip()
+        if user or file_user:
+            return user or file_user
+    if user:
+        return user
     raise RuntimeError("Kaggle credentials not configured")
 
 
@@ -84,7 +102,7 @@ def run_prop_batch(
     prompts: list[dict[str, Any]] | None = None,
     *,
     target_dir: Path = REPO_PROPS_DIR,
-    timeout_sec: int = 720,
+    timeout_sec: int = 900,
     enable_internet: bool | None = None,
     model_sources: list[str] | None = None,
     dataset_sources: list[str] | None = None,
@@ -105,6 +123,8 @@ def run_prop_batch(
         work = Path(td)
         meta = json.loads((KERNEL_TEMPLATE_DIR / "kernel-metadata.json").read_text(encoding="utf-8"))
         meta["id"] = kernel_id
+        # Kaggle derives initial kernel URL slug from `title`, so match `slug` to avoid 403/404 on poll.
+        meta["title"] = slug
         if enable_internet is not None:
             meta["enable_internet"] = bool(enable_internet)
         elif os.environ.get("KAGGLE_ENABLE_INTERNET", "").strip().lower() in ("1", "true", "yes"):
@@ -122,43 +142,85 @@ def run_prop_batch(
         script_txt = (KERNEL_TEMPLATE_DIR / "generate_props.py").read_text(encoding="utf-8")
         if prompts:
             b64 = base64.b64encode(json.dumps(prompts).encode("utf-8")).decode("ascii")
-            script_txt = script_txt.replace("__PROMPTS_B64__", b64)
+            script_txt = script_txt.replace('"__PROMPTS_B64__"', f'"{b64}"', 1)
         (work / "generate_props.py").write_text(script_txt, encoding="utf-8")
 
-        push = subprocess.run(["kaggle", "kernels", "push", "-p", str(work)], capture_output=True, text=True, check=False)
-        if push.returncode != 0:
-            print(f"[kaggle] push failed (non-fatal fallback active): {push.stderr or push.stdout}", flush=True)
+        push_out = ""
+        push_ok = False
+        for attempt in range(3):
+            push = subprocess.run(["kaggle", "kernels", "push", "-p", str(work)], capture_output=True, text=True, check=False)
+            push_out = ((push.stdout or "") + "\n" + (push.stderr or "")).strip()
+            if push.returncode == 0:
+                push_ok = True
+                break
+            print(f"[kaggle] push attempt {attempt + 1}/3 failed: {push_out}", flush=True)
+            if attempt < 2:
+                time.sleep(5 * (attempt + 1))
+        if not push_ok:
+            print(f"[kaggle] push failed (non-fatal fallback active): {push_out}", flush=True)
             return []
+        m_url = re.search(r"kaggle\.com/code/([A-Za-z0-9_-]+/[A-Za-z0-9_-]+)", push_out)
+        if m_url:
+            kernel_id = m_url.group(1)
         print(f"[kaggle] pushed {kernel_id}; polling status...", flush=True)
 
-        deadline = time.time() + timeout_sec
-        completed = False
-        while time.time() < deadline:
-            time.sleep(20)
-            st = subprocess.run(["kaggle", "kernels", "status", kernel_id], capture_output=True, text=True, check=False)
-            out = (st.stdout or st.stderr or "").strip()
-            print(f"[kaggle] status: {out}", flush=True)
-            low = out.lower()
-            if "complete" in low:
-                completed = True
-                break
-            if any(err in low for err in ("error", "failed", "cancel")):
-                print(f"[kaggle] kernel failed: {out}", flush=True)
-                return []
+    return poll_and_fetch_kernel(kernel_id, target_dir=target_dir, timeout_sec=timeout_sec)
 
-        if not completed:
-            print("[kaggle] timed out waiting for kernel; falling back to vector bank.", flush=True)
+
+def poll_and_fetch_kernel(
+    kernel_id: str,
+    *,
+    target_dir: Path = REPO_PROPS_DIR,
+    timeout_sec: int = 900,
+) -> list[str]:
+    """Poll an active Kaggle kernel (resilient to transient SSL/HTTP blips) and merge PNG outputs."""
+    deadline = time.time() + timeout_sec
+    completed = False
+    while time.time() < deadline:
+        time.sleep(20)
+        st = subprocess.run(["kaggle", "kernels", "status", kernel_id], capture_output=True, text=True, check=False)
+        out = (st.stdout or st.stderr or "").strip()
+        print(f"[kaggle] status: {out}", flush=True)
+        low = out.lower()
+        if "kernelworkerstatus.complete" in low or ('"complete"' in low and "status" in low):
+            completed = True
+            break
+        if any(
+            term in low
+            for term in (
+                "kernelworkerstatus.error",
+                "kernelworkerstatus.cancel",
+                "kernelworkerstatus.failed",
+                "permission 'kernels.get' was denied",
+            )
+        ):
+            print(f"[kaggle] kernel failed: {out}", flush=True)
             return []
 
-        dl_dir = work / "out"
-        dl = subprocess.run(
-            ["kaggle", "kernels", "output", kernel_id, "-p", str(dl_dir)],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if dl.returncode != 0:
-            print(f"[kaggle] output download failed: {dl.stderr or dl.stdout}", flush=True)
+    if not completed:
+        print("[kaggle] timed out waiting for kernel; falling back to vector bank.", flush=True)
+        return []
+
+    with tempfile.TemporaryDirectory(prefix="tony-kaggle-dl-") as td:
+        dl_dir = Path(td) / "out"
+        dl_ok = False
+        dl_err = ""
+        for attempt in range(3):
+            dl = subprocess.run(
+                ["kaggle", "kernels", "output", kernel_id, "-p", str(dl_dir)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if dl.returncode == 0:
+                dl_ok = True
+                break
+            dl_err = (dl.stderr or dl.stdout or "").strip()
+            print(f"[kaggle] output download attempt {attempt + 1}/3 failed: {dl_err}", flush=True)
+            if attempt < 2:
+                time.sleep(5 * (attempt + 1))
+        if not dl_ok:
+            print(f"[kaggle] output download failed: {dl_err}", flush=True)
             return []
 
         added = merge_props_into(dl_dir, target_dir)

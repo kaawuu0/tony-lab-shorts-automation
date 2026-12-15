@@ -1,6 +1,6 @@
 {
   "id": "OWNER_PLACEHOLDER/tony-lab-prop-gen",
-  "title": "The Tony Lab Offline Prop Studio (SDXL-Lightning)",
+  "title": "tony-lab-prop-gen",
   "code_file": "generate_props.py",
   "language": "python",
   "kernel_type": "script",
@@ -11,5 +11,8 @@
   "dataset_sources": [],
   "competition_sources": [],
   "kernel_sources": [],
-  "model_sources": []
+  "model_sources": [
+    "stabilityai/stable-diffusion-xl/PyTorch/base-1-0/1",
+    "arnavkohli2005/sdxl-lightning/PyTorch/sdxl_lightning_4step_unet/1"
+  ]
 }

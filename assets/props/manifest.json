@@ -1,3 +1,16 @@
 {
-  "props": {}
+  "props": {
+    "black_hole_accretion": "black_hole_accretion.png",
+    "deep_sea_angler": "deep_sea_angler.png",
+    "hydraulic_anvil_press": "hydraulic_anvil_press.png",
+    "space_shuttle_orbit": "space_shuttle_orbit.png",
+    "tectonic_crust_slice": "tectonic_crust_slice.png",
+    "human_neuron_synapse": "human_neuron_synapse.png",
+    "marine_krill_cluster": "marine_krill_cluster.png",
+    "solar_flare_corona": "solar_flare_corona.png",
+    "nuclear_fusion_core": "nuclear_fusion_core.png",
+    "submarine_bathysphere": "submarine_bathysphere.png",
+    "lightning_supercell": "lightning_supercell.png",
+    "crystal_prism_beam": "crystal_prism_beam.png"
+  }
 }
