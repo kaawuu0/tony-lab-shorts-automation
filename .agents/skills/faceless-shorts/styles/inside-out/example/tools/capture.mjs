@@ -142,7 +142,7 @@ else {
       const isDraft = flags.has('--draft'), useLossless = flags.has('--lossless-png') && !isDraft;
       const fmt = useLossless ? 'image/png' : 'image/jpeg', q = isDraft ? 0.8 : (useLossless ? 1.0 : 0.96);
       const preset = isDraft ? 'ultrafast' : 'veryfast', crf = isDraft ? '28' : '16';
-      const x264Flags = ['-c:v', 'libx264', '-preset', preset, '-crf', crf, ...(!isDraft ? ['-profile:v', 'high', '-level', '4.2'] : []),
+      const x264Flags = ['-vf', 'format=yuv420p', '-c:v', 'libx264', '-preset', preset, '-crf', crf, ...(!isDraft ? ['-profile:v', 'high', '-level', '4.2'] : []),
         '-pix_fmt', 'yuv420p', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709'];
       const t0 = Date.now();
       const useWorkers = n >= 120 ? Math.min(WORKERS, Math.max(1, Math.floor(n / 30))) : 1;
