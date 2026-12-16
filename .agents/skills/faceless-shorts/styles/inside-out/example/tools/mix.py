@@ -8,7 +8,7 @@ Cue types: whoosh slide pop plop gulp boing bubbles sizzle sparkle thud slam toc
            inhale heartbeat riser subDrop chime splash laser crunch (+ gain, dur, pan)
 Music moods in script.json "music": "bed" | "tension" | "wonder" | "pulse" | "mystery" | "epic" | "none" | "audio/file.mp3"
 """
-import argparse, json, re, subprocess, sys, tempfile
+import argparse, json, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 import numpy as np
 from scipy import signal
@@ -57,7 +57,7 @@ def master_voice(v: np.ndarray) -> np.ndarray:
 
     # Dynamic de-esser on 6-9.5 kHz sibilance band
     sib = bp(x, 6000, 9500, o=2)
-    sib_env = lp(np.abs(sib.mean(axis=1)), 45) + 1e-6
+    sib_env = np.maximum(lp(np.abs(sib.mean(axis=1)), 45), 1e-6)
     pos = sib_env[sib_env > 1e-4]
     sib_thr = float(np.percentile(pos, 82)) if len(pos) else 0.08
     sib_cut = np.clip((sib_thr / sib_env) ** 0.55, 0.38, 1.0)
@@ -65,14 +65,17 @@ def master_voice(v: np.ndarray) -> np.ndarray:
 
     # Asymmetric RMS compressor (12ms attack / 140ms release, ~2.6:1 soft knee) preserving 5-7 LU dynamics
     abs_m = np.abs(x.mean(axis=1))
-    env_sig = _asymmetric_envelope(abs_m, attack_ms=12.0, release_ms=140.0) + 1e-6
+    env_sig = np.maximum(_asymmetric_envelope(abs_m, attack_ms=12.0, release_ms=140.0), 1e-6)
     pos_e = env_sig[env_sig > 1e-4]
     thr = float(np.percentile(pos_e, 68)) if len(pos_e) else 0.12
     ratio_exp = 1.0 - (1.0 / 2.6)
     gain = np.where(env_sig > thr, (thr / env_sig) ** ratio_exp, 1.0)
     x = x * gain[:, None]
-    rms = np.sqrt(np.mean(x ** 2) + 1e-12)
-    return x * (db(-16.2) / rms)
+    rms = max(float(np.sqrt(np.mean(x ** 2) + 1e-12)), 1e-6)
+    out = x * (db(-16.2) / rms)
+    if not np.isfinite(out).all():
+        raise RuntimeError("master_voice produced non-finite samples")
+    return out
 
 
 def sidechain_envelope(voice_mono: np.ndarray, lookahead_ms: float = 40.0, attack_ms: float = 25.0, release_ms: float = 380.0) -> np.ndarray:
@@ -338,8 +341,8 @@ def _normalize_2pass_lufs(raw_wav: Path, out_wav: Path, target_i: float = -14.0,
                 return
         except Exception:
             pass
-    # Safe fallback copy
-    raw_wav.replace(out_wav)
+    # Safe cross-device fallback copy
+    shutil.copy2(raw_wav, out_wav)
 
 
 def render_bumper_sting(out_wav: Path, dur: float = 1.4) -> None:
@@ -421,8 +424,12 @@ def mix_project(P: Path) -> None:
             mix[i:i + n, 0] += x[:n] * (1 - max(0.0, pan))
             mix[i:i + n, 1] += x[:n] * (1 + min(0.0, pan))
 
+    if not np.isfinite(mix).all():
+        raise RuntimeError("mix buffer contains NaN/Inf samples")
     mix = np.tanh(mix * 1.12) / 1.12
-    peak = np.abs(mix).max()
+    peak = float(np.abs(mix).max())
+    if (voice is not None or (mus and mus != 'none')) and peak < 1e-5:
+        raise RuntimeError(f"mix buffer is silent (peak={peak:.2e})")
     if peak > 0.95:
         mix *= 0.95 / peak
 

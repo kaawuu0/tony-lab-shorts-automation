@@ -30,7 +30,7 @@ from pipeline import (
     prune_old_work,
     save_history,
 )
-from qa_gate import validate_render
+from qa_gate import enforce_fatal_qa_gate, validate_render
 from youtube_upload import YouTubeQuotaExceededError, set_thumbnail, upload_video
 
 FONT_BLACK = SKILL_DIR / "styles" / "inside-out" / "example" / "fonts" / "Inter-Black.otf"
@@ -553,6 +553,7 @@ def main() -> None:
 
     gate = validate_render(out_mp4, aspect="16x9")
     print(f"[qa-gate] render={gate['passed']} issues={gate['issues']} metrics={gate['metrics']}", flush=True)
+    enforce_fatal_qa_gate(gate)
 
     if args.dry_run:
         print(f"[long 4/5] Dry run complete. Rendered 1920x1080 MP4: {out_mp4}", flush=True)

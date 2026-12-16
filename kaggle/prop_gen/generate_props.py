@@ -45,7 +45,7 @@ STYLE_SUFFIX = (
 )
 NEGATIVE_PROMPT = (
     "photorealistic, 3d render, photo, gray background, dark background, radial gradient, vignette, "
-    "circular badge, round frame, border, tabletop, drop shadow, text, watermark, collage, cropped"
+    "circular badge, round frame, square border, ornate frame, picture frame, polaroid border, border, tabletop, drop shadow, text, watermark, collage, cropped"
 )
 
 

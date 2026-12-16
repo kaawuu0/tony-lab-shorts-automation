@@ -159,6 +159,22 @@ def validate_render(mp4_path: Path, *, aspect: str = "9x16") -> dict[str, Any]:
     }
 
 
+def enforce_fatal_qa_gate(gate: dict[str, Any]) -> None:
+    """Raise RuntimeError if rendered media has unrecoverable broadcast stream or silence defects."""
+    fatal_tokens = (
+        "audio silent",
+        "missing audio",
+        "missing video",
+        "missing or empty MP4",
+        "unexpected dimensions",
+        "unexpected video codec",
+        "A/V duration mismatch",
+    )
+    fatal_issues = [iss for iss in gate.get("issues", []) if any(tok in iss for tok in fatal_tokens)]
+    if fatal_issues:
+        raise RuntimeError(f"Broadcast QA gate failed fatally: {fatal_issues}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("mp4", type=Path)

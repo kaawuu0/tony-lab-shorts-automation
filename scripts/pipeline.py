@@ -34,7 +34,7 @@ from ai_clients import (
     get_ai_telemetry,
 )
 from kaggle_client import kaggle_configured, run_prop_batch
-from qa_gate import validate_render
+from qa_gate import enforce_fatal_qa_gate, validate_render
 from youtube_upload import YouTubeQuotaExceededError, upload_video
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -578,12 +578,12 @@ HARD STUDIO QUALITY & TECHNICAL RULES:
 4. **USE `K.sprite(...)` / `K.asset(...)` / `kit.js` PROPS INSTEAD OF CRUDE BOXES/OVALS!**
    - Available `K.sprite` / `K.asset` vector names: {CURATED_SVG_ASSETS}.
    - Every focal prop MUST be large and clear (`280–480px`, e.g. `K.sprite('lanternfish', x, y, 420, {{ t, bob: true, rim: 'cyan' }})` or `s >= 1.25`).
-   - **NEVER place a planet/prop behind Tony's head!** When `K.man` shares a 9:16 frame with a planet or large prop, place Tony to the left (`x = 340`) and the prop to the right (`x = 750, y = 520`), OR hold a small prop with `holding:`.
+   - **NEVER place a planet/prop behind Tony's head!** When `K.man` shares a 9:16 frame with a planet or large prop, place Tony to the left (`x = 320, y = 1020, s = 0.88`) and the prop to the right (`x = 750, y = 700`), OR hold a small prop with `holding:`. Keep full-body `K.man` in 9:16 around `y = 1020, s = 0.88` (or chest-up) so hands stay above bottom captions (`y < 1380`).
    - **Domain match & variety:** Choose ONLY assets that belong in the topic's environment (never put ocean creatures like `lanternfish` or `shark` in space/Jupiter!), and never repeat the same central sprite across 3+ consecutive shots.
    - **Never leave a bare `K.counter` alone** on an empty background — pair numeric counters with an illustrated scene (`K.planet`, `K.thermometer`, `K.flame`, `K.explosion`, `K.sprite`).
    - NEVER use `K.skyScene(t)` together with another custom sun circle unless you pass `K.skyScene(t, {{ sun: false }})`!
    - NEVER show `K.man({{ xray: true }})` on non-human-body topics! And when using `xray: true`, ALWAYS pass the exact matching `organ` (`'lungs'|'heart'|'brain'|'stomach'|'nerves'|'digestive'`).
-   - NEVER place props, stopwatches, planets, or tags overlapping Tony's face or body (`K.man`).
+   - NEVER place props, stopwatches, planets, or tags overlapping Tony's face or body (`K.man` center `x=540, y<1000`).
    - Use `K.pill('TEXT', K.SAFE.cx, K.SAFE.pillY, 48, C.ink, C.white, sc)` (1-3 uppercase words, max 1 pill per shot).
    - Never repeat the same background function on two consecutive shots.
 5. ONLY call `Wd('word', lineIdx)` using words that ACTUALLY APPEAR on that exact `lineIdx` in `data/words.txt`.
@@ -600,7 +600,8 @@ def _autofix_shots_js(proj: Path, topic_text: str = "") -> None:
     lib_exports = [
         "ctx", "C", "W", "H", "IS_WIDE", "SAFE", "clamp", "lerp", "seg", "eo", "eio", "eob",
         "rnd", "TAU", "rr", "circle", "ell", "line", "fillAll", "bigText",
-        "linGrad", "radGrad", "vignette", "softShadow", "withClip", "glow", "emitParticles", "spring", "squash",
+        "linGrad", "radGrad", "vignette", "softShadow", "withClip", "glow", "emitParticles",
+        "spring", "springPop", "squash", "additiveGlow", "particleField",
     ]
     lib_imp = re.search(
         r"(import\s*\{)([^}]+)(\}\s*from\s*['\"]\./core/lib\.js['\"]\s*;?)",
@@ -1178,6 +1179,7 @@ def main() -> None:
 
     gate = validate_render(out_mp4, aspect="9x16")
     print(f"[qa-gate] render={gate['passed']} issues={gate['issues']} metrics={gate['metrics']}", flush=True)
+    enforce_fatal_qa_gate(gate)
 
     if args.dry_run:
         print(f"[done] Dry run complete. Rendered: {out_mp4}", flush=True)
