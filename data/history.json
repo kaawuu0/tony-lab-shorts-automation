@@ -54,6 +54,45 @@
         "NASA, 'Planet Nine' research and orbital dynamics",
         "ScienceDaily, studies on distant solar system anomalies and gravitational pull"
       ]
+    },
+    {
+      "schema_version": 2,
+      "format": "short",
+      "topic": "The Vagus Nerve \u2018Emergency Reboot\u2019",
+      "title": "Why Sharp Pain Can Shut Your Body Down",
+      "style": "inside-out",
+      "music_mood": "pulse",
+      "video_id": "iSM0p36ydZk",
+      "url": "https://www.youtube.com/shorts/iSM0p36ydZk",
+      "privacy": "unlisted",
+      "published_at": "2026-12-16T20:48:08.583017+00:00",
+      "metrics": {
+        "duration_sec": 43.83,
+        "lufs": -14.03,
+        "true_peak_dbtp": -1.71,
+        "lra_lu": 1.7,
+        "qa_gate_passed": true,
+        "vision_qa_ok": false,
+        "render_wall_sec": 666.5,
+        "props_used": [
+          "human_neuron_synapse",
+          "mri_brain_cutaway"
+        ],
+        "ai_calls": {
+          "gemini_ok": 13,
+          "gemini_err": 1,
+          "nvidia_ok": 4,
+          "nvidia_err": 0,
+          "models_used": [
+            "gemini/gemini-3-flash-preview",
+            "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+          ]
+        }
+      },
+      "sources": [
+        "LiveScience - Getting an IUD placed can be excruciating \u2014 new scientific reviews analyze pain relief",
+        "Mayo Clinic - Vasovagal syncope: Causes and Symptoms"
+      ]
     }
   ]
 }
