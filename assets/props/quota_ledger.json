@@ -1,6 +1,6 @@
 {
   "iso_week": "2026-W51",
-  "gpu_minutes_used": 12.39,
+  "gpu_minutes_used": 18.6,
   "weekly_budget_minutes": 120.0,
   "runs": [
     {
@@ -19,6 +19,30 @@
       ],
       "added": [],
       "min": 12.39
+    },
+    {
+      "at": "2026-12-16T04:40:13.796421+00:00",
+      "props": [
+        "space_shuttle_orbit",
+        "volcanic_magma_chamber",
+        "glacier_subglacial_stream",
+        "seismic_wave_globe",
+        "coral_reef_ecosystem",
+        "tardigrade_waterbear",
+        "asteroid_impact_crater",
+        "aurora_magnetosphere"
+      ],
+      "added": [
+        "space_shuttle_orbit",
+        "glacier_subglacial_stream",
+        "coral_reef_ecosystem",
+        "asteroid_impact_crater",
+        "volcanic_magma_chamber",
+        "seismic_wave_globe",
+        "tardigrade_waterbear",
+        "aurora_magnetosphere"
+      ],
+      "min": 6.21
     }
   ]
 }

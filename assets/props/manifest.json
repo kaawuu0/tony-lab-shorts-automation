@@ -19,7 +19,14 @@
     "neutron_star_pulsar": "neutron_star_pulsar.png",
     "prehistoric_scorpion": "prehistoric_scorpion.png",
     "hydrothermal_vent": "hydrothermal_vent.png",
-    "mri_brain_cutaway": "mri_brain_cutaway.png"
+    "mri_brain_cutaway": "mri_brain_cutaway.png",
+    "glacier_subglacial_stream": "glacier_subglacial_stream.png",
+    "coral_reef_ecosystem": "coral_reef_ecosystem.png",
+    "asteroid_impact_crater": "asteroid_impact_crater.png",
+    "volcanic_magma_chamber": "volcanic_magma_chamber.png",
+    "seismic_wave_globe": "seismic_wave_globe.png",
+    "tardigrade_waterbear": "tardigrade_waterbear.png",
+    "aurora_magnetosphere": "aurora_magnetosphere.png"
   },
   "aliases": {
     "anglerfish": "deep_sea_angler",
@@ -41,10 +48,28 @@
     "submarine": "submarine_bathysphere"
   },
   "quality": {
+    "asteroid_impact_crater": {
+      "trans_pct": 72.2,
+      "border_opaque_pct": 0.0,
+      "opaque_gray_pct": 0.3,
+      "status": "clean"
+    },
+    "aurora_magnetosphere": {
+      "trans_pct": 62.5,
+      "border_opaque_pct": 6.1,
+      "opaque_gray_pct": 0.3,
+      "status": "dirty"
+    },
     "black_hole_accretion": {
       "trans_pct": 66.9,
       "border_opaque_pct": 0.0,
       "opaque_gray_pct": 1.3,
+      "status": "clean"
+    },
+    "coral_reef_ecosystem": {
+      "trans_pct": 88.4,
+      "border_opaque_pct": 0.0,
+      "opaque_gray_pct": 0.0,
       "status": "clean"
     },
     "crystal_prism_beam": {
@@ -69,6 +94,12 @@
       "trans_pct": 70.3,
       "border_opaque_pct": 0.0,
       "opaque_gray_pct": 8.6,
+      "status": "clean"
+    },
+    "glacier_subglacial_stream": {
+      "trans_pct": 84.7,
+      "border_opaque_pct": 0.1,
+      "opaque_gray_pct": 0.0,
       "status": "clean"
     },
     "human_neuron_synapse": {
@@ -131,6 +162,12 @@
       "opaque_gray_pct": 15.1,
       "status": "clean"
     },
+    "seismic_wave_globe": {
+      "trans_pct": 51.4,
+      "border_opaque_pct": 0.0,
+      "opaque_gray_pct": 12.3,
+      "status": "clean"
+    },
     "solar_flare_corona": {
       "trans_pct": 34.6,
       "border_opaque_pct": 0.0,
@@ -138,10 +175,10 @@
       "status": "clean"
     },
     "space_shuttle_orbit": {
-      "trans_pct": 0.0,
-      "border_opaque_pct": 100.0,
-      "opaque_gray_pct": 48.8,
-      "status": "dirty"
+      "trans_pct": 77.8,
+      "border_opaque_pct": 0.0,
+      "opaque_gray_pct": 2.2,
+      "status": "clean"
     },
     "submarine_bathysphere": {
       "trans_pct": 44.2,
@@ -149,10 +186,22 @@
       "opaque_gray_pct": 17.5,
       "status": "clean"
     },
+    "tardigrade_waterbear": {
+      "trans_pct": 37.3,
+      "border_opaque_pct": 0.0,
+      "opaque_gray_pct": 36.3,
+      "status": "clean"
+    },
     "tectonic_crust_slice": {
       "trans_pct": 39.6,
       "border_opaque_pct": 0.0,
       "opaque_gray_pct": 31.9,
+      "status": "clean"
+    },
+    "volcanic_magma_chamber": {
+      "trans_pct": 69.6,
+      "border_opaque_pct": 0.0,
+      "opaque_gray_pct": 0.0,
       "status": "clean"
     }
   }
