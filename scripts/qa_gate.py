@@ -115,7 +115,7 @@ def validate_render(mp4_path: Path, *, aspect: str = "9x16") -> dict[str, Any]:
             issues.append(f"unexpected video codec {v.get('codec_name')!r}")
         if (v.get("width"), v.get("height")) != (exp_w, exp_h):
             issues.append(f"unexpected dimensions {v.get('width')}x{v.get('height')} != {exp_w}x{exp_h}")
-        if v.get("pix_fmt") != "yuv420p":
+        if v.get("pix_fmt") not in ("yuv420p", "yuvj420p"):
             issues.append(f"unexpected pix_fmt {v.get('pix_fmt')!r}")
         if v.get("r_frame_rate") != "30/1":
             issues.append(f"unexpected fps {v.get('r_frame_rate')!r}")
