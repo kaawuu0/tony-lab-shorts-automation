@@ -8,11 +8,13 @@ import { buildShots } from './shots.js';
 
 async function loadSprites() {
   const loaded = {};
+  const aliases = {};
   for (const manifestUrl of ['assets/props/manifest.json', 'data/props/manifest.json']) {
     try {
       const r = await fetch(manifestUrl, { cache: 'no-store' });
       if (!r.ok) continue;
       const man = await r.json();
+      if (man.aliases && typeof man.aliases === 'object') Object.assign(aliases, man.aliases);
       const baseDir = manifestUrl.slice(0, manifestUrl.lastIndexOf('/') + 1);
       const entries = Object.entries(man.props || man || {});
       await Promise.all(entries.map(([key, file]) => new Promise((res) => {
@@ -25,7 +27,7 @@ async function loadSprites() {
       })));
     } catch {}
   }
-  registerSprites(loaded);
+  registerSprites(loaded, aliases);
   return Object.keys(loaded);
 }
 
@@ -54,18 +56,39 @@ const _urlParams = typeof location !== 'undefined' ? new URLSearchParams(locatio
 const _chIdx = Math.max(0, parseInt(_urlParams.get('ch') || '0', 10) || 0);
 const _chTotal = Math.max(0, parseInt(_urlParams.get('chs') || '0', 10) || 0);
 
-function renderShotLayer(sh, lt, d, t, cx, cy, punch, drift, scaleMul = 1, dx = 0, dy = 0) {
+function evalCamera(sh, lt, d, t) {
+  const u = eio(clamp(lt / Math.max(0.05, d)));
+  const [fx, fy] = sh.camFrom || sh.cam || [SAFE.cx, SAFE.cy];
+  const [tx, ty] = sh.camTo || sh.cam || [SAFE.cx, SAFE.cy];
+  const z0 = sh.zoomFrom ?? 1.0;
+  const z1 = sh.zoomTo ?? (1 + (sh.zoom ?? 0.06));
+  const r0 = sh.rotFrom ?? 0;
+  const r1 = sh.rotTo ?? 0;
+  const hh = sh.handheld ?? 0.16;
+  return {
+    cx: lerp(fx, tx, u),
+    cy: lerp(fy, ty, u),
+    zoom: lerp(z0, z1, u),
+    rot: lerp(r0, r1, u),
+    dx: hh * (Math.sin(t * 1.1) * 4.2 + Math.cos(t * 2.3) * 1.8),
+    dy: hh * (Math.cos(t * 0.9) * 3.2 + Math.sin(t * 1.9) * 1.5),
+  };
+}
+
+function renderShotLayer(sh, lt, d, t, cx, cy, punch, drift, scaleMul = 1, dx = 0, dy = 0, rot = 0) {
   const applyCam = (mult) => {
     const sc = 1 + (punch * drift * scaleMul - 1) * mult;
     ctx.save();
     ctx.translate(cx + dx * mult, cy + dy * mult);
+    if (rot) ctx.rotate(rot * mult);
     ctx.scale(sc, sc);
     ctx.translate(-cx, -cy);
   };
-  if (sh.drawBg || sh.drawMid || sh.drawFg) {
-    if (sh.drawBg) { applyCam(0.35); sh.drawBg(lt, d, t); ctx.restore(); }
-    if (sh.drawMid) { applyCam(0.70); sh.drawMid(lt, d, t); ctx.restore(); }
+  if (sh.drawBg || sh.drawMid || sh.drawFg || sh.drawOver) {
+    if (sh.drawBg) { applyCam(0.32); sh.drawBg(lt, d, t); ctx.restore(); }
+    if (sh.drawMid) { applyCam(0.68); sh.drawMid(lt, d, t); ctx.restore(); }
     if (sh.drawFg) { applyCam(1.00); sh.drawFg(lt, d, t); ctx.restore(); }
+    if (sh.drawOver) { applyCam(1.18); sh.drawOver(lt, d, t); ctx.restore(); }
   } else if (sh.draw) {
     applyCam(1.00);
     sh.draw(lt, d, t);
@@ -100,8 +123,9 @@ function draw(t) {
   const S = OP._shots; let i = S.length - 1; while (i > 0 && S[i].at > t) i--;
   const sh = S[i], end = i < S.length - 1 ? S[i + 1].at : T.dur, d = end - sh.at, lt = t - sh.at;
   const punch = 1 + 0.13 * (1 - eo(clamp(lt / 0.32)));
-  const drift = 1 + (sh.zoom ?? 0.06) * eio(clamp(lt / d));
-  const [cx, cy] = sh.cam || [SAFE.cx, SAFE.cy];
+  const cam = evalCamera(sh, lt, d, t);
+  const drift = cam.zoom;
+  const [cx, cy] = [cam.cx, cam.cy];
   const imp = computeImpulse(sh, lt);
   const trans = sh.trans || 'whip';
   const prev = i > 0 ? S[i - 1] : null;
@@ -109,11 +133,10 @@ function draw(t) {
 
   if (prev && trans === 'xrayScan' && lt < 0.28) {
     const p = eio(clamp(lt / 0.28)), scanY = p * H;
-    const [pcx, pcy] = prev.cam || [SAFE.cx, SAFE.cy];
-    const pDrift = 1 + (prev.zoom ?? 0.06) * eio(clamp((t - prev.at) / prevD));
-    renderShotLayer(prev, t - prev.at, prevD, t, pcx, pcy, 1, pDrift);
+    const pCam = evalCamera(prev, t - prev.at, prevD, t);
+    renderShotLayer(prev, t - prev.at, prevD, t, pCam.cx, pCam.cy, 1, pCam.zoom, 1, pCam.dx, pCam.dy, pCam.rot);
     ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, scanY); ctx.clip();
-    renderShotLayer(sh, lt, d, t, cx, cy, punch, drift, imp.sc, imp.dx, imp.dy);
+    renderShotLayer(sh, lt, d, t, cx, cy, punch, drift, imp.sc, cam.dx + imp.dx, cam.dy + imp.dy, cam.rot);
     ctx.restore();
     ctx.save(); ctx.shadowColor = C.cyan; ctx.shadowBlur = 24;
     ctx.fillStyle = C.cyan; ctx.fillRect(0, scanY - 5, W, 10);
@@ -124,19 +147,19 @@ function draw(t) {
     const [pcx, pcy] = prev.cam || [SAFE.cx, SAFE.cy];
     renderShotLayer(prev, t - prev.at, prevD, t, pcx, pcy, 1, 1 + 0.28 * p);
     ctx.save(); ctx.globalAlpha = p;
-    renderShotLayer(sh, lt, d, t, cx, cy, 1, lerp(0.86, 1, p) * drift, imp.sc, imp.dx, imp.dy);
+    renderShotLayer(sh, lt, d, t, cx, cy, 1, lerp(0.86, 1, p) * drift, imp.sc, cam.dx + imp.dx, cam.dy + imp.dy, cam.rot);
     ctx.restore();
   } else if (prev && trans === 'irisWipe' && lt < 0.26) {
     const p = eio(clamp(lt / 0.26)), rad = p * Math.hypot(W, H) * 0.65;
     const [pcx, pcy] = prev.cam || [SAFE.cx, SAFE.cy];
     renderShotLayer(prev, t - prev.at, prevD, t, pcx, pcy, 1, 1);
     ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.clip();
-    renderShotLayer(sh, lt, d, t, cx, cy, punch, drift, imp.sc, imp.dx, imp.dy);
+    renderShotLayer(sh, lt, d, t, cx, cy, punch, drift, imp.sc, cam.dx + imp.dx, cam.dy + imp.dy, cam.rot);
     ctx.restore();
   } else {
     const cutPunch = trans === 'cut' && lt < 0.08 ? 1 + 0.05 * (1 - lt / 0.08) : punch;
     const whipDx = trans === 'whip' && prev && lt < 0.14 ? (i % 2 ? 1 : -1) * 90 * (1 - eo(lt / 0.14)) : 0;
-    renderShotLayer(sh, lt, d, t, cx, cy, cutPunch, drift, imp.sc, imp.dx + whipDx, imp.dy);
+    renderShotLayer(sh, lt, d, t, cx, cy, cutPunch, drift, imp.sc, cam.dx + imp.dx + whipDx, cam.dy + imp.dy, cam.rot);
     if (prev && trans === 'whip' && lt < 0.12) {
       ctx.fillStyle = '#FFFFFF'; ctx.globalAlpha = 0.45 * (1 - lt / 0.12); ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
     }
@@ -176,6 +199,8 @@ function draw(t) {
     OP.shots = () => shots.map((s, i) => ({ id: s.id, at: +s.at.toFixed(3), end: +(i < shots.length - 1 ? shots[i + 1].at : T.dur).toFixed(3), note: s.note || '' }));
     OP.captions = () => captionList().map((c) => ({ s: +c.s.toFixed(3), e: +c.e.toFixed(3), text: c.words.map((w) => (w.hi ? '*' : '') + w.txt).join(' ') }));
     OP.cues = () => cues.slice().sort((a, b) => a.t - b.t);
+    OP.transitions = () => shots.map((s) => ({ id: s.id, t: +s.at.toFixed(3), trans: s.trans || 'whip' }));
+    OP.missingSprites = () => OP._missingSprites || [];
     OP.ready = true;
     // preview mode (not capture): play in real time, ?t=12.3 to hold a frame
     const q = new URLSearchParams(location.search);

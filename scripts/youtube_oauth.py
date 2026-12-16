@@ -1,8 +1,8 @@
-"""YouTube Data API v3 OAuth2 helper for DeepPulse Lab.
+"""YouTube Data API v3 OAuth2 helper for The Tony Lab.
 
 Runs a local loopback HTTP server on 127.0.0.1:8085, opens the Google OAuth2
-consent URL via xdg-open (Antigravity Android browser/Custom Tab), exchanges
-the authorization code for a refresh token, and verifies the target channel.
+consent URL via browser/xdg-open, exchanges the authorization code for a
+refresh token, and verifies the target channel.
 """
 from __future__ import annotations
 

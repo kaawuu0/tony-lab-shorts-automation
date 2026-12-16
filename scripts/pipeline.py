@@ -18,6 +18,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
@@ -30,6 +31,7 @@ from ai_clients import (
     call_nvidia,
     extract_code,
     extract_json,
+    get_ai_telemetry,
 )
 from kaggle_client import kaggle_configured, run_prop_batch
 from qa_gate import validate_render
@@ -41,7 +43,7 @@ HISTORY_PATH = ROOT / "data" / "history.json"
 PROFILE_PATH = ROOT / "branding" / "channel_profile.json"
 REPO_PROPS_DIR = ROOT / "assets" / "props"
 ALLOWED_STYLES = ("inside-out",)
-ALLOWED_MUSIC = ("bed", "tension", "wonder", "pulse")
+ALLOWED_MUSIC = ("bed", "tension", "wonder", "pulse", "mystery", "epic")
 
 MIX_CUES = (
     "whoosh, slide, pop, plop, gulp, boing, bubbles, sizzle, sparkle, "
@@ -62,7 +64,9 @@ CURATED_SVG_ASSETS = (
     "lightningCloud, citySkyline, tree, mountain, volcano, rocket, spacecraft, astronaut, comet, "
     "diamond, anvil, prism, magnet, microscope, beaker, airplane, car, clock, hourglass, "
     "neuron, tongue, eye, ear, tooth, redBloodCell, whiteBloodCell, bacteria, virus, tick, "
-    "syringe, pill, skull, shield, lock, trophy, bomb, balanceScale, burger, smartphone"
+    "syringe, pill, skull, shield, lock, trophy, bomb, balanceScale, burger, smartphone, "
+    "fungiTower, scorpion, fossil, leaf, dnaHelix, lungsDetail, gravityWave, tectonicPlate, "
+    "compassRose, telescope, gearSystem, radioDish"
 )
 
 
@@ -331,7 +335,7 @@ def write_script(topic_info: dict[str, Any]) -> dict[str, Any]:
     ex_script = (SKILL_DIR / "styles" / style / "example" / "script.json").read_text(encoding="utf-8")
 
     voice_default = "am_michael"
-    speed_default = 1.07
+    speed_default = 1.08
     music_default = topic_info.get("music_mood") if topic_info.get("music_mood") in ALLOWED_MUSIC else "bed"
 
     gem_prompt = f"""Write a complete `script.json` for a {style} YouTube Short on:
@@ -352,7 +356,7 @@ STRICT SCRIPT RULES:
 3. Write ALL numbers in `text` the way they're spoken ("seven", "twenty four", "one hundred"), NEVER digits in `text`! Digits are fine in `caps` ("7", "24").
 4. Every line's `caps` splits into 1-3 word chunks with `|` and marks ONE keyword with `*` (gold) or `!` (danger red) or `~` (science cyan) — e.g. "IF YOU *FALL | INTO A *BLACK | !HOLE". Keep natural grammar in `caps` (never drop articles so it sounds broken like "HERE IS TWIST"; write "HERE'S THE *TWIST").
 5. Last line must deliver a punchy twist/loop back to the opening question.
-6. Set "voice": "{voice_default}", "speed": {speed_default}, "lead": 0.35, "outro": 0.85, "gap": 0.18, "music": "{music_default}".
+6. Set "voice": "{voice_default}", "speed": {speed_default}, "lead": 0.12, "outro": 0.42, "gap": 0.16, "music": "{music_default}".
 
 Return ONLY valid JSON for `script.json`."""
 
@@ -1133,6 +1137,7 @@ def main() -> None:
     args = parser.parse_args()
 
     history = load_history()
+    t_wall0 = time.time()
 
     if args.topic:
         topic_info = {
@@ -1200,15 +1205,34 @@ def main() -> None:
     yt_url = f"https://www.youtube.com/shorts/{vid}" if vid else ""
     print(f"[uploaded] {yt_url}", flush=True)
 
+    props_used: list[str] = []
+    if (proj / "src" / "shots.js").exists():
+        shots_src = (proj / "src" / "shots.js").read_text(encoding="utf-8")
+        props_used = sorted(set(re.findall(r"K\.sprite\(\s*['\"]([^'\"]+)['\"]", shots_src)))
+
     history.setdefault("videos", []).append(
         {
+            "schema_version": 2,
+            "format": "short",
             "topic": topic_info["topic"],
             "title": meta["title"],
             "style": style,
+            "music_mood": script_data.get("music", "bed"),
             "video_id": vid,
             "url": yt_url,
             "privacy": privacy,
             "published_at": datetime.now(timezone.utc).isoformat(),
+            "metrics": {
+                "duration_sec": gate.get("metrics", {}).get("duration_sec"),
+                "lufs": gate.get("metrics", {}).get("lufs"),
+                "true_peak_dbtp": gate.get("metrics", {}).get("true_peak"),
+                "lra_lu": gate.get("metrics", {}).get("lra"),
+                "qa_gate_passed": gate["passed"],
+                "vision_qa_ok": qa_ok,
+                "render_wall_sec": round(time.time() - t_wall0, 1),
+                "props_used": props_used,
+                "ai_calls": get_ai_telemetry(),
+            },
             "sources": script_data.get("sources", []),
         }
     )

@@ -2,7 +2,7 @@
 // Each script line has "caps": "WHAT IF *YOU | SWALLOW *GUM?"  ("|" = next caption, "*" = the yellow word).
 // Without "caps", the line is chunked automatically (2-3 words, the longest word goes yellow).
 // A chunk appears 0.05 s before its first word and stays until the next chunk (or shortly after the line ends).
-import { ctx, C, W, H, clamp, lerp, seg, eo, eob } from './lib.js';
+import { ctx, C, W, H, clamp, lerp, seg, eo, eob, spring } from './lib.js';
 import { T, lineWords } from './timing.js';
 
 export const CAP = W > H
@@ -98,26 +98,32 @@ export function drawCaption(t) {
   const y0 = -(lines.length - 1) * lh / 2;
   lines.forEach((ln, li) => {
     let x = -width(ln) / 2; const y = y0 + li * lh;
-    for (const w of ln) {
+    const boxes = ln.map((w) => { const bx = x; x += w.w + sp; return { w, bx }; });
+    const actIdx = boxes.findIndex((b) => t >= b.w.s && t < b.w.e);
+    if (actIdx >= 0) {
+      const cur = boxes[actIdx], prev = actIdx > 0 ? boxes[actIdx - 1] : cur;
+      const gp = eo(seg(t - cur.w.s, 0, 0.07));
+      const px = lerp(prev.bx, cur.bx, gp), pw = lerp(prev.w.w, cur.w.w, gp);
+      const tok = cur.w.tok, hi = cur.w.hi;
+      ctx.save();
+      ctx.fillStyle = 'rgba(11, 20, 34, 0.84)';
+      ctx.beginPath(); ctx.roundRect(px - 16, y - size * 0.56, pw + 32, size * 1.12, 22); ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = tok === 'red' ? 'rgba(255,77,94,0.68)' : tok === 'cyan' ? 'rgba(79,209,232,0.68)' : (hi || tok === 'gold') ? 'rgba(255,212,59,0.74)' : 'rgba(255,255,255,0.28)';
+      ctx.stroke();
+      ctx.restore();
+    }
+    for (const { w, bx } of boxes) {
       const wlt = t - w.s;
       const isActive = t >= w.s && t < w.e;
-      const pop = wlt >= 0 ? (isActive ? lerp(1.14, 1.04, eo(seg(wlt, 0, 0.16))) : lerp(1.04, 1.0, eo(seg(t - w.e, 0, 0.12)))) : 1;
+      const spPop = wlt >= 0 && isActive ? lerp(1.0, 1.05, clamp(spring(wlt, 260, 18))) : 1;
+      const shakeX = isActive && w.tok === 'red' && wlt >= 0 && wlt < 0.14 ? Math.sin(wlt * 130) * 3.0 * (1 - wlt / 0.14) : 0;
       const lift = wlt >= 0 && isActive ? -4 * (1 - eo(seg(wlt, 0, 0.18))) : 0;
 
       ctx.save();
-      ctx.translate(x + w.w * 0.5, y + lift);
-      ctx.scale(pop, pop);
+      ctx.translate(bx + w.w * 0.5 + shakeX, y + lift);
+      ctx.scale(spPop, spPop);
       ctx.translate(-w.w * 0.5, 0);
-
-      if (isActive) {
-        ctx.save();
-        ctx.fillStyle = 'rgba(11, 20, 34, 0.82)';
-        ctx.beginPath(); ctx.roundRect(-16, -size * 0.56, w.w + 32, size * 1.12, 22); ctx.fill();
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = w.tok === 'red' ? 'rgba(255,77,94,0.65)' : w.tok === 'cyan' ? 'rgba(79,209,232,0.65)' : (w.hi || w.tok === 'gold') ? 'rgba(255,212,59,0.72)' : 'rgba(255,255,255,0.28)';
-        ctx.stroke();
-        ctx.restore();
-      }
 
       // Soft drop shadow + crisp ink outline + semantic fill (* gold, ! red, ~ cyan)
       ctx.lineWidth = 26;
@@ -134,8 +140,6 @@ export function drawCaption(t) {
       ctx.fillText(w.txt, 0, 0);
       ctx.restore();
       ctx.restore();
-
-      x += w.w + sp;
     }
   });
   ctx.letterSpacing = '0px'; ctx.restore();

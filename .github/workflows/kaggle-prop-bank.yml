@@ -57,7 +57,7 @@ jobs:
       - name: Install Kaggle CLI
         if: steps.kcfg.outputs.enabled == 'true'
         run: |
-          pip install --quiet --upgrade kaggle six requests urllib3 python-dateutil
+          pip install --quiet --upgrade kaggle six requests urllib3 python-dateutil pillow numpy
           kaggle --version
 
       - name: Run Kaggle T4x2 Prop Generation Batch
@@ -65,12 +65,13 @@ jobs:
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
           KAGGLE_MODEL_SOURCES: ${{ secrets.KAGGLE_MODEL_SOURCES || '' }}
           KAGGLE_DATASET_SOURCES: ${{ secrets.KAGGLE_DATASET_SOURCES || '' }}
           KAGGLE_PROMPTS_JSON: ${{ inputs.prompts_json || '' }}
           KAGGLE_ENABLE_INTERNET: ${{ inputs.enable_internet || false }}
         run: |
-          python3 -c "import sys; sys.path.insert(0, 'scripts'); import os, json, kaggle_client; p = os.environ.get('KAGGLE_PROMPTS_JSON','').strip(); res = kaggle_client.run_prop_batch(json.loads(p) if p else None); assert res, 'Kaggle prop batch returned 0 props'"
+          python3 scripts/prop_bank_manager.py --run --max-props 12
 
       - name: Commit new transparent studio props (rebase-safe)
         if: steps.kcfg.outputs.enabled == 'true' && success()

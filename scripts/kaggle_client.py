@@ -237,23 +237,23 @@ def poll_and_fetch_kernel(
         dl_dir = Path(td) / "out"
         dl_ok = False
         dl_err = ""
-        for attempt in range(3):
+        for attempt in range(5):
             try:
                 dl = subprocess.run(
                     ["kaggle", "kernels", "output", kernel_id, "-p", str(dl_dir)],
                     capture_output=True,
                     text=True,
                     check=False,
-                    timeout=120,
+                    timeout=180,
                 )
-                if dl.returncode == 0:
+                if dl.returncode == 0 or list(dl_dir.rglob("*.png")):
                     dl_ok = True
                     break
                 dl_err = (dl.stderr or dl.stdout or "").strip()
             except subprocess.TimeoutExpired:
-                dl_err = "kaggle kernels output timed out after 120s"
-            print(f"[kaggle] output download attempt {attempt + 1}/3 failed: {dl_err}", flush=True)
-            if attempt < 2:
+                dl_err = "kaggle kernels output timed out after 180s"
+            print(f"[kaggle] output download attempt {attempt + 1}/5 failed: {dl_err}", flush=True)
+            if attempt < 4:
                 time.sleep(5 * (attempt + 1))
         if not dl_ok:
             print(f"[kaggle] output download failed: {dl_err}", flush=True)

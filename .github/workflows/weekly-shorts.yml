@@ -134,21 +134,13 @@ jobs:
           set -o pipefail
           python3 scripts/pipeline.py "${ARGS[@]}" | tee run_output.log
 
-      - name: Save updated topic history to repository (rebase-safe)
+      - name: Save updated topic history to repository (conflict-safe)
         if: ${{ success() }}
         run: |
           if [ -n "$(git status --porcelain data/history.json)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add data/history.json
-            git commit -m "chore: record published Short in topic history [skip ci]"
-            for attempt in 1 2 3; do
-              git pull --rebase --autostash origin main || true
-              if git push; then
-                break
-              fi
-              sleep 5
-            done
+            python3 scripts/history_merge.py --commit-message "chore: record published Short in topic history [skip ci]"
           fi
 
       - name: Write workflow summary

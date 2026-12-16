@@ -54,6 +54,17 @@ NVIDIA_MODELS = list(FALLBACK_NVIDIA_MODELS)
 _DISCOVERED_GEMINI: dict[str, list[str]] | None = None
 _DISCOVERED_NVIDIA: list[str] | None = None
 _GEMINI_COOLDOWN: dict[tuple[str, int], float] = {}
+AI_TELEMETRY: dict[str, Any] = {"gemini_ok": 0, "gemini_err": 0, "nvidia_ok": 0, "nvidia_err": 0, "models_used": []}
+
+
+def get_ai_telemetry() -> dict[str, Any]:
+    return {
+        "gemini_ok": AI_TELEMETRY["gemini_ok"],
+        "gemini_err": AI_TELEMETRY["gemini_err"],
+        "nvidia_ok": AI_TELEMETRY["nvidia_ok"],
+        "nvidia_err": AI_TELEMETRY["nvidia_err"],
+        "models_used": list(AI_TELEMETRY["models_used"][-12:]),
+    }
 
 
 def extract_json(text: str) -> Any:
@@ -297,8 +308,12 @@ def call_gemini(
                         ]
                         if not text_parts:
                             raise RuntimeError(f"No text in Gemini response from {model}: {data}")
+                        AI_TELEMETRY["gemini_ok"] += 1
+                        if f"gemini/{model}" not in AI_TELEMETRY["models_used"]:
+                            AI_TELEMETRY["models_used"].append(f"gemini/{model}")
                         return "\n".join(text_parts).strip()
                     except urllib.error.HTTPError as exc:
+                        AI_TELEMETRY["gemini_err"] += 1
                         err_body = exc.read().decode("utf-8", errors="replace")
                         last_err = RuntimeError(f"Gemini {model} key#{key_idx} HTTP {exc.code}: {err_body[:300]}")
                         print(f"[ai] gemini/{model} key#{key_idx} error: HTTP {exc.code}", flush=True)
@@ -320,6 +335,7 @@ def call_gemini(
                             _GEMINI_COOLDOWN[(model, key_idx)] = time.monotonic() + 90.0
                             break
                     except Exception as exc:
+                        AI_TELEMETRY["gemini_err"] += 1
                         last_err = exc
                         print(f"[ai] gemini/{model} key#{key_idx} error: {exc}", flush=True)
                         if attempt < 2:
@@ -390,8 +406,12 @@ def call_nvidia(
                 content = (msg.get("content") or "").strip()
                 if not content:
                     raise RuntimeError(f"Empty NVIDIA content from {model}: {data}")
+                AI_TELEMETRY["nvidia_ok"] += 1
+                if f"nvidia/{model}" not in AI_TELEMETRY["models_used"]:
+                    AI_TELEMETRY["models_used"].append(f"nvidia/{model}")
                 return content
             except urllib.error.HTTPError as exc:
+                AI_TELEMETRY["nvidia_err"] += 1
                 err_body = exc.read().decode("utf-8", errors="replace")
                 last_err = RuntimeError(f"NVIDIA {model} HTTP {exc.code}: {err_body[:300]}")
                 print(f"[ai] nvidia/{model} error: HTTP {exc.code}", flush=True)
@@ -400,6 +420,7 @@ def call_nvidia(
                     continue
                 break
             except Exception as exc:
+                AI_TELEMETRY["nvidia_err"] += 1
                 last_err = exc
                 print(f"[ai] nvidia/{model} error: {exc}", flush=True)
                 if attempt < 2:

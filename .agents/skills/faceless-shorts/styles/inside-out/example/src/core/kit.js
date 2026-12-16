@@ -7,10 +7,15 @@ export { drawAsset as asset, ASSET_NAMES, SAFE, IS_WIDE };
 
 // ═════════════════════════ STUDIO RASTER SPRITE ENGINE ═════════════════════════
 const SPRITES = {};
-export function registerSprites(map = {}) {
+export function registerSprites(map = {}, aliases = {}) {
   for (const [k, img] of Object.entries(map || {})) {
     const norm = String(k).toLowerCase().replace(/[^a-z0-9_-]/g, '');
     if (norm && img) SPRITES[norm] = img;
+  }
+  for (const [alias, target] of Object.entries(aliases || {})) {
+    const aNorm = String(alias).toLowerCase().replace(/[^a-z0-9_-]/g, '');
+    const tNorm = String(target).toLowerCase().replace(/[^a-z0-9_-]/g, '');
+    if (aNorm && tNorm && SPRITES[tNorm]) SPRITES[aNorm] = SPRITES[tNorm];
   }
 }
 export function hasSprite(name) {
@@ -29,7 +34,12 @@ export function sprite(name, x, y, maxSize = 380, opts = {}) {
   const bob = opts.bob ? Math.sin(t * 2.4) * (opts.bob === true ? 10 : opts.bob) : 0;
   const rot = opts.rot || 0;
   if (!img) {
-    return drawAsset(name, x, y + bob, maxSize / 300, rot, opts);
+    const fallback = String(opts.fallback || name).trim();
+    if (typeof window !== 'undefined' && window.OP && fallback && !ASSET_NAMES.some((n) => n.toLowerCase() === fallback.toLowerCase())) {
+      window.OP._missingSprites = window.OP._missingSprites || [];
+      if (!window.OP._missingSprites.includes(name)) window.OP._missingSprites.push(name);
+    }
+    return drawAsset(fallback, x, y + bob, maxSize / 300, rot, opts);
   }
   const iw = img.naturalWidth || img.width || maxSize;
   const ih = img.naturalHeight || img.height || maxSize;

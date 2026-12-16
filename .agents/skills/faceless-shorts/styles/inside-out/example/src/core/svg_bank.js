@@ -562,6 +562,94 @@ const ASSETS = {
     ctx.beginPath(); ctx.moveTo(0, 12); ctx.lineTo(-14, 38); ctx.lineTo(14, 38); ctx.closePath(); ctx.fillStyle = C.ink; ctx.fill();
     for (const tx of [-22, 0, 22]) line([[tx, 58], [tx, 90]], C.ink, 5);
   },
+
+  fungiTower() {
+    ctx.beginPath(); ctx.moveTo(-42, 118); ctx.quadraticCurveTo(-26, 0, -20, -96); ctx.lineTo(20, -96);
+    ctx.quadraticCurveTo(28, 0, 44, 118); ctx.closePath(); ctx.fillStyle = '#D9B99B'; ctx.fill();
+    ctx.lineWidth = 6; ctx.strokeStyle = C.ink; ctx.stroke();
+    ell(0, -94, 52, 28, '#9D65C9'); ctx.lineWidth = 5; ctx.strokeStyle = C.ink; ctx.stroke();
+    for (const sy of [-40, 15, 65]) line([[-18, sy], [18, sy - 6]], '#A67B5B', 5);
+  },
+
+  scorpion() {
+    for (let i = 0; i < 4; i++) { ell(-10 + i * 24, 18, 22, 18, '#8C3B22'); ctx.lineWidth = 5; ctx.strokeStyle = C.ink; ctx.stroke(); }
+    for (const dx of [-25, -5, 15]) line([[dx, 28], [dx - 16, 62]], C.ink, 6);
+    line([[52, 10], [82, -26], [68, -66], [34, -82]], '#8C3B22', 16); line([[52, 10], [82, -26], [68, -66], [34, -82]], C.ink, 5);
+    circle(28, -84, 10, '#FFD43B');
+    line([[-24, 12], [-66, -12], [-86, -4]], C.ink, 8); ell(-92, -6, 18, 12, '#B54A28', -0.4);
+  },
+
+  fossil() {
+    circle(0, 0, 96, '#8D8273'); ctx.lineWidth = 6; ctx.strokeStyle = C.ink; ctx.stroke();
+    ctx.strokeStyle = '#EDE6D6'; ctx.lineWidth = 9; ctx.beginPath();
+    for (let a = 0; a < 14; a++) { const r = a * 4.8; ctx.lineTo(Math.cos(a * 0.9) * r, Math.sin(a * 0.9) * r); }
+    ctx.stroke();
+  },
+
+  leaf() {
+    ctx.beginPath(); ctx.moveTo(-78, 48); ctx.quadraticCurveTo(-40, -76, 84, -56); ctx.quadraticCurveTo(46, 66, -78, 48);
+    ctx.fillStyle = '#48B56B'; ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = C.ink; ctx.stroke();
+    line([[-84, 54], [62, -40]], '#2D6B40', 6);
+  },
+
+  dnaHelix() {
+    for (let i = -3; i <= 3; i++) {
+      const y = i * 28, sx = Math.sin(i * 0.9) * 38;
+      line([[-sx, y], [sx, y]], C.yellow, 6);
+      circle(-sx, y, 9, C.cyan); circle(sx, y, 9, C.pink);
+    }
+  },
+
+  lungsDetail() {
+    for (const s of [-1, 1]) {
+      ctx.beginPath(); ctx.moveTo(s * 12, -56); ctx.bezierCurveTo(s * 88, -56, s * 102, 72, s * 18, 72);
+      ctx.closePath(); ctx.fillStyle = '#E57A8A'; ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = C.ink; ctx.stroke();
+      line([[s * 16, -24], [s * 54, 12]], '#F2B5C0', 5);
+    }
+    line([[0, -96], [0, -24]], '#F2CBB0', 12);
+  },
+
+  gravityWave() {
+    for (const r of [28, 52, 78, 104]) {
+      ctx.beginPath(); ctx.ellipse(0, 0, r * 1.15, r * 0.45, -0.2, 0, TAU);
+      ctx.strokeStyle = r < 60 ? C.cyan : 'rgba(79,209,232,0.5)'; ctx.lineWidth = 5; ctx.stroke();
+    }
+    circle(-18, 0, 14, C.ink); circle(18, 0, 14, C.yellow);
+  },
+
+  tectonicPlate() {
+    rr(-104, -18, 96, 56, 8); ctx.fillStyle = '#5B6C7D'; ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = C.ink; ctx.stroke();
+    rr(8, -28, 96, 56, 8); ctx.fillStyle = '#73889E'; ctx.fill(); ctx.lineWidth = 5; ctx.strokeStyle = C.ink; ctx.stroke();
+    rr(-96, 36, 192, 34, 8); ctx.fillStyle = '#FF6B35'; ctx.fill();
+  },
+
+  compassRose() {
+    circle(0, 0, 88, '#162233'); ctx.lineWidth = 6; ctx.strokeStyle = C.yellow; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, -68); ctx.lineTo(18, 0); ctx.lineTo(0, -12); ctx.closePath(); ctx.fillStyle = C.red; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(0, 68); ctx.lineTo(-18, 0); ctx.lineTo(0, 12); ctx.closePath(); ctx.fillStyle = C.white; ctx.fill();
+  },
+
+  telescope() {
+    ctx.save(); ctx.rotate(-0.45);
+    rr(-72, -22, 132, 44, 10); ctx.fillStyle = C.white; ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = C.ink; ctx.stroke();
+    rr(56, -26, 22, 52, 6); ctx.fillStyle = C.cyan; ctx.fill(); ctx.stroke();
+    ctx.restore();
+    line([[0, 14], [-42, 92]], C.ink, 8); line([[0, 14], [42, 92]], C.ink, 8);
+  },
+
+  gearSystem() {
+    for (const [gx, gy, gr, col] of [[-28, -14, 46, C.cyan], [36, 24, 34, C.yellow]]) {
+      circle(gx, gy, gr, col); ctx.lineWidth = 5; ctx.strokeStyle = C.ink; ctx.stroke();
+      circle(gx, gy, gr * 0.36, '#162233');
+    }
+  },
+
+  radioDish() {
+    ctx.beginPath(); ctx.arc(0, -10, 74, Math.PI * 0.15, Math.PI * 0.85); ctx.closePath();
+    ctx.fillStyle = '#DCE4ED'; ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = C.ink; ctx.stroke();
+    line([[0, -10], [0, -78]], C.ink, 6); circle(0, -82, 10, C.cyan);
+    line([[-36, 52], [0, 12], [36, 52]], C.ink, 7);
+  },
 };
 
 export const ASSET_NAMES = Object.keys(ASSETS);

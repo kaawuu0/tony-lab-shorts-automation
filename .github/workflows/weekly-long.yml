@@ -44,10 +44,56 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  produce-and-publish-long:
+  plan-episode:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 15
+    outputs:
+      matrix: ${{ steps.mk.outputs.matrix }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Pillow
+        run: python3 -m pip install --quiet pillow
+
+      - name: Generate multi-chapter episode plan & matrix
+        id: mk
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+          GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          TOPIC_INPUT: ${{ inputs.topic || '' }}
+          CHAPTERS_INPUT: ${{ inputs.chapters || '4' }}
+        run: |
+          ARGS=(--chapters "$CHAPTERS_INPUT" --plan-only --out-dir plan_out)
+          if [ -n "$TOPIC_INPUT" ]; then
+            ARGS+=(--topic "$TOPIC_INPUT")
+          fi
+          python3 scripts/long_pipeline.py "${ARGS[@]}"
+          MATRIX=$(python3 -c "import json; n=len(json.load(open('plan_out/episode_plan.json'))['chapters']); print(json.dumps(list(range(1, n + 1))))")
+          echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
+
+      - name: Upload episode plan artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: episode-plan-${{ github.run_id }}
+          path: plan_out/episode_plan.json
+          retention-days: 1
+
+  render-chapter:
+    needs: plan-episode
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        chapter: ${{ fromJSON(needs.plan-episode.outputs.matrix) }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -69,19 +115,16 @@ jobs:
         run: |
           if [ -n "$KAGGLE_USERNAME" ] && [ -n "$KAGGLE_KEY" ]; then
             pip install --quiet --upgrade kaggle six requests urllib3 python-dateutil
-            kaggle --version || true
           fi
 
-      - name: Install Python Pillow & verify ffmpeg / Google Chrome
+      - name: Verify ffmpeg and Chromium
         run: |
           python3 -m pip install --quiet pillow
           if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y ffmpeg
+            sudo apt-get update && sudo apt-get install -y ffmpeg
           fi
           if ! command -v google-chrome >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1 && ! command -v chromium-browser >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y chromium-browser || sudo apt-get install -y chromium
+            sudo apt-get update && (sudo apt-get install -y chromium-browser || sudo apt-get install -y chromium)
           fi
 
       - name: Cache faceless-shorts runtime & AI models
@@ -91,61 +134,100 @@ jobs:
           key: faceless-shorts-v3-${{ runner.os }}-${{ hashFiles('.agents/skills/faceless-shorts/scripts/setup.sh') }}
           restore-keys: |
             faceless-shorts-v3-${{ runner.os }}-
-            faceless-shorts-v2-${{ runner.os }}-
 
       - name: Bootstrap Kokoro TTS & Whisper environment
         run: |
           chmod +x .agents/skills/faceless-shorts/scripts/*.sh .agents/skills/faceless-shorts/scripts/py
           bash .agents/skills/faceless-shorts/scripts/setup.sh
 
-      - name: Produce full-screen 1920x1080 Deep Dive, thumbnail & upload
+      - name: Download episode plan
+        uses: actions/download-artifact@v4
+        with:
+          name: episode-plan-${{ github.run_id }}
+          path: plan_in
+
+      - name: Render 1920x1080 chapter ${{ matrix.chapter }}
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
           GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
-          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
-          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
           KAGGLE_MODEL_SOURCES: ${{ secrets.KAGGLE_MODEL_SOURCES || '' }}
           KAGGLE_DATASET_SOURCES: ${{ secrets.KAGGLE_DATASET_SOURCES || '' }}
-          TOPIC_INPUT: ${{ inputs.topic || '' }}
-          CHAPTERS_INPUT: ${{ inputs.chapters || '4' }}
-          PRIVACY_INPUT: ${{ inputs.privacy_status || 'public' }}
-          DRY_RUN_INPUT: ${{ inputs.dry_run || false }}
           USE_KAGGLE_INPUT: ${{ inputs.use_kaggle || false }}
         run: |
-          ARGS=(--chapters "$CHAPTERS_INPUT" --privacy "$PRIVACY_INPUT" --out-dir artifacts_out)
-          if [ -n "$TOPIC_INPUT" ]; then
-            ARGS+=(--topic "$TOPIC_INPUT")
-          fi
-          if [ "$DRY_RUN_INPUT" = "true" ]; then
-            ARGS+=(--dry-run)
-          fi
+          ARGS=(--chapter-index "${{ matrix.chapter }}" --plan-file plan_in/episode_plan.json --out-dir chapter_out)
           if [ "$USE_KAGGLE_INPUT" = "true" ]; then
             ARGS+=(--use-kaggle)
+          fi
+          python3 scripts/long_pipeline.py "${ARGS[@]}"
+
+      - name: Upload chapter artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chapter-${{ github.run_id }}-${{ matrix.chapter }}
+          path: chapter_out/
+          retention-days: 1
+
+  assemble-and-publish:
+    needs: [plan-episode, render-chapter]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Python 3.11 & Pillow
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Pillow, numpy, scipy & verify ffmpeg / Chrome
+        run: |
+          python3 -m pip install --quiet pillow numpy scipy
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y ffmpeg
+          fi
+          if ! command -v google-chrome >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1 && ! command -v chromium-browser >/dev/null 2>&1; then
+            sudo apt-get update && (sudo apt-get install -y chromium-browser || sudo apt-get install -y chromium)
+          fi
+
+      - name: Download plan and rendered chapters
+        uses: actions/download-artifact@v4
+        with:
+          path: matrix_in
+
+      - name: Assemble 1920x1080 episode, render bumpers + thumbnail, QA gate & upload
+        env:
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          PRIVACY_INPUT: ${{ inputs.privacy_status || 'public' }}
+          DRY_RUN_INPUT: ${{ inputs.dry_run || false }}
+        run: |
+          PLAN_FILE=$(find matrix_in -name episode_plan.json | head -n 1)
+          ARGS=(--assemble-from matrix_in --plan-file "$PLAN_FILE" --privacy "$PRIVACY_INPUT" --out-dir artifacts_out)
+          if [ "$DRY_RUN_INPUT" = "true" ]; then
+            ARGS+=(--dry-run)
           fi
           set -o pipefail
           python3 scripts/long_pipeline.py "${ARGS[@]}" | tee run_output.log
 
-      - name: Save updated topic history to repository (rebase-safe)
+      - name: Save updated topic history to repository (conflict-safe)
         if: ${{ success() }}
         run: |
           if [ -n "$(git status --porcelain data/history.json)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add data/history.json
-            git commit -m "chore: record weekly long video in topic history [skip ci]"
-            for attempt in 1 2 3; do
-              git pull --rebase --autostash origin main || true
-              if git push; then
-                break
-              fi
-              sleep 5
-            done
+            python3 scripts/history_merge.py --commit-message "chore: record weekly long video in topic history [skip ci]"
           fi
 
       - name: Write workflow summary
@@ -154,7 +236,7 @@ jobs:
           echo "### The Tony Lab Weekly 16:9 Deep Dive" >> "$GITHUB_STEP_SUMMARY"
           grep -E "^\[(long-topic|long uploaded|long 4/5|qa-gate)" run_output.log | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY" || true
 
-      - name: Upload thumbnail, contact sheet & metadata artifacts
+      - name: Upload thumbnail, contact sheet, MP4 & metadata artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -162,4 +244,3 @@ jobs:
           path: |
             artifacts_out/
           retention-days: 3
-          if-no-files-found: ignore

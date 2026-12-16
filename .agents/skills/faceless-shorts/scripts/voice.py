@@ -42,10 +42,17 @@ def ensure_models():
 
 
 def trim(x, thr=0.008):
-    """cut leading/trailing silence so line start/end times are exact"""
+    """cut leading/trailing silence and apply 5ms cosine fades to prevent splice clicks"""
     idx = np.where(np.abs(x) > thr)[0]
     if not len(idx): return x
-    a = max(0, idx[0] - int(0.01 * SR)); b = min(len(x), idx[-1] + int(0.03 * SR)); return x[a:b]
+    a = max(0, idx[0] - int(0.01 * SR)); b = min(len(x), idx[-1] + int(0.03 * SR))
+    seg_x = np.array(x[a:b], dtype=np.float64, copy=True)
+    fn = min(len(seg_x) // 4, int(0.005 * SR))
+    if fn > 1:
+        win = 0.5 * (1.0 - np.cos(np.pi * np.arange(fn) / fn))
+        seg_x[:fn] *= win
+        seg_x[-fn:] *= win[::-1]
+    return seg_x
 
 
 def silences(x, thr=0.012, min_len=0.06):
@@ -77,18 +84,23 @@ def main():
     voice = a.voice or S.get('voice', 'am_michael'); speed = a.speed or S.get('speed', 1.0)
     k = Kokoro(str(KDIR / 'kokoro-v1.0.onnx'), str(KDIR / 'voices-v1.0.bin'))
     lang = 'en-gb' if voice.startswith('b') else 'en-us'
-    say = lambda text: trim(np.asarray(k.create(text, voice=voice, speed=speed, lang=lang)[0], dtype=np.float64))
-    # group the lines into whole sentences (a line ending in . ? ! closes one; "break": true forces a close)
+    say = lambda text, sp=speed: trim(np.asarray(k.create(text, voice=voice, speed=float(sp), lang=lang)[0], dtype=np.float64))
+    # group lines into sentences; split if explicit per-line speed overrides differ
     groups, cur = [], []
     for i, ln in enumerate(S['lines']):
         cur.append(i)
-        if re.search(r'[.?!]["\')]*$', ln['text'].strip()) or ln.get('break') or i == len(S['lines']) - 1: groups.append(cur); cur = []
+        next_sp = S['lines'][i + 1].get('speed') if i + 1 < len(S['lines']) else None
+        cur_sp = ln.get('speed')
+        speed_break = next_sp is not None and next_sp != cur_sp
+        if re.search(r'[.?!]["\')]*$', ln['text'].strip()) or ln.get('break') or speed_break or i == len(S['lines']) - 1:
+            groups.append(cur); cur = []
     out = [np.zeros(int(S.get('lead', 0.4) * SR))]; t = len(out[0]) / SR; lines = [None] * len(S['lines'])
     for g in groups:
-        x = say(' '.join(S['lines'][i]['text'] for i in g))
+        g_speed = float(S['lines'][g[0]].get('speed', speed))
+        x = say(' '.join(S['lines'][i]['text'] for i in g), g_speed)
         cuts = [0.0]
         if len(g) > 1:                                    # find each cut inside the sentence
-            lens = np.array([len(say(S['lines'][i]['text'])) for i in g], dtype=float)
+            lens = np.array([len(say(S['lines'][i]['text'], g_speed)) for i in g], dtype=float)
             pauses = silences(x)
             for c in np.cumsum(lens)[:-1] / lens.sum() * len(x) / SR:
                 near = [p for p in pauses if abs((p[0] + p[1]) / 2 - c) < 0.4]

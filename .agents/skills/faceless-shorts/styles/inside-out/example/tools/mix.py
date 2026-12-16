@@ -1,25 +1,21 @@
-"""Inside Out Studio V4 Soundtrack: mastered voice + 4 stereo music moods + stereo Foley SFX.
+"""Inside Out Studio V5 Soundtrack: broadcast mastered voice, 6 stereo music moods, lookahead spectral ducking & 2-pass -14 LUFS loudness.
 Pure numpy/scipy/ffmpeg (no external paid APIs).
 
-  python3 tools/mix.py [project=.]          -> data/mix.wav (48 kHz stereo)
+  python3 tools/mix.py [project=.]               -> data/mix.wav (48 kHz stereo, -14.0 LUFS / -1.5 dBTP)
+  python3 tools/mix.py --bumper-sting <out.wav>  -> broadcast chapter transition sting (-14.0 LUFS)
 
 Cue types: whoosh slide pop plop gulp boing bubbles sizzle sparkle thud slam tock zip alarm
-           inhale heartbeat riser subDrop chime splash laser crunch  (+ gain, dur, pan)
-Music moods in script.json "music": "bed" | "tension" | "wonder" | "pulse" | "none" | "audio/file.mp3"
+           inhale heartbeat riser subDrop chime splash laser crunch (+ gain, dur, pan)
+Music moods in script.json "music": "bed" | "tension" | "wonder" | "pulse" | "mystery" | "epic" | "none" | "audio/file.mp3"
 """
-import json, subprocess, sys
+import argparse, json, re, subprocess, sys, tempfile
 from pathlib import Path
 import numpy as np
 from scipy import signal
 from scipy.io import wavfile
 
-P = Path(sys.argv[1] if len(sys.argv) > 1 else '.')
 SR = 48000
 rng = np.random.default_rng(11)
-cj = json.loads((P / 'data/cues.json').read_text(encoding='utf-8-sig'))
-script = json.loads((P / 'script.json').read_text(encoding='utf-8-sig'))
-DUR = float(cj['duration'])
-N = int(DUR * SR) + SR // 10
 
 
 def lp(x, f, o=2): b, a = signal.butter(o, min(f, SR / 2 - 100) / (SR / 2), 'low'); return signal.lfilter(b, a, x, axis=0)
@@ -39,22 +35,54 @@ def sweep(f0, f1, d, shape='exp'):
 def noise(d): return rng.standard_normal(max(1, int(d * SR)))
 
 
+def _asymmetric_envelope(abs_sig: np.ndarray, attack_ms: float, release_ms: float) -> np.ndarray:
+    a_att = float(np.exp(-1.0 / max(1.0, attack_ms * SR / 1000.0)))
+    a_rel = float(np.exp(-1.0 / max(1.0, release_ms * SR / 1000.0)))
+    out = np.empty_like(abs_sig)
+    cur = 0.0
+    for i, v in enumerate(abs_sig):
+        coef = a_att if v > cur else a_rel
+        cur = coef * cur + (1.0 - coef) * v
+        out[i] = cur
+    return out
+
+
 def master_voice(v: np.ndarray) -> np.ndarray:
-    """Studio condenser voice chain: subsonic cleanup, warmth + clarity shelf, soft compression."""
-    x = hp(v, 85, o=2)
-    # Warmth around 160 Hz + vocal presence clarity around 3.2 kHz
-    warmth = bp(x, 110, 240, o=1) * 0.14
-    presence = bp(x, 2200, 4800, o=1) * 0.22
-    x = x + warmth + presence
-    # Smooth soft-knee dynamic leveling
-    abs_x = np.abs(x.mean(axis=1))
-    b_env, a_env = signal.butter(1, 25 / (SR / 2), 'low')
-    env_sig = signal.lfilter(b_env, a_env, abs_x) + 1e-6
-    thr = np.percentile(env_sig[env_sig > 1e-4], 65) if np.any(env_sig > 1e-4) else 0.1
-    gain = np.where(env_sig > thr, (thr / env_sig) ** 0.45, 1.0)
+    """Broadcast condenser voice chain: 80Hz HPF, warmth/presence/air EQ, de-esser, asymmetric 2.6:1 compressor."""
+    x = hp(v, 80, o=2)
+    warmth = bp(x, 115, 220, o=1) * 0.23
+    presence = bp(x, 2200, 4400, o=1) * 0.31
+    air = hp(x, 9500, o=1) * 0.18
+    x = x + warmth + presence + air
+
+    # Dynamic de-esser on 6-9.5 kHz sibilance band
+    sib = bp(x, 6000, 9500, o=2)
+    sib_env = lp(np.abs(sib.mean(axis=1)), 45) + 1e-6
+    pos = sib_env[sib_env > 1e-4]
+    sib_thr = float(np.percentile(pos, 82)) if len(pos) else 0.08
+    sib_cut = np.clip((sib_thr / sib_env) ** 0.55, 0.38, 1.0)
+    x = x - sib * (1.0 - sib_cut[:, None])
+
+    # Asymmetric RMS compressor (12ms attack / 140ms release, ~2.6:1 soft knee) preserving 5-7 LU dynamics
+    abs_m = np.abs(x.mean(axis=1))
+    env_sig = _asymmetric_envelope(abs_m, attack_ms=12.0, release_ms=140.0) + 1e-6
+    pos_e = env_sig[env_sig > 1e-4]
+    thr = float(np.percentile(pos_e, 68)) if len(pos_e) else 0.12
+    ratio_exp = 1.0 - (1.0 / 2.6)
+    gain = np.where(env_sig > thr, (thr / env_sig) ** ratio_exp, 1.0)
     x = x * gain[:, None]
     rms = np.sqrt(np.mean(x ** 2) + 1e-12)
-    return x * (db(-17.5) / rms)
+    return x * (db(-16.2) / rms)
+
+
+def sidechain_envelope(voice_mono: np.ndarray, lookahead_ms: float = 40.0, attack_ms: float = 25.0, release_ms: float = 380.0) -> np.ndarray:
+    """40ms lookahead asymmetric ducking envelope driven by mastered narration."""
+    la = max(0, int(lookahead_ms * SR / 1000.0))
+    shifted = np.concatenate([np.abs(voice_mono[la:]), np.zeros(la)]) if la < len(voice_mono) else np.abs(voice_mono)
+    env_out = _asymmetric_envelope(shifted, attack_ms=attack_ms, release_ms=release_ms)
+    pos = env_out[env_out > 1e-5]
+    ref = float(np.percentile(pos, 92)) if len(pos) else 1.0
+    return np.clip(env_out / max(ref, 1e-6), 0.0, 1.0)
 
 
 # ---------- Studio Foley SFX ----------
@@ -162,14 +190,14 @@ LEVEL = dict(
 )
 
 
-# ---------- 4 Stereo Procedural Music Moods ----------
+# ---------- 6 Stereo Procedural Music Moods ----------
 def _stereo_widen(mono: np.ndarray, delay_ms: float = 11.0) -> np.ndarray:
     d = max(1, int(delay_ms * SR / 1000.0))
     right = np.concatenate([np.zeros(d), mono[:-d]])
     return np.stack([mono, right * 0.94 + mono * 0.06], axis=1)
 
 
-def music_bed():
+def music_bed(DUR: float, N: int):
     bpm = 104; beat = 60 / bpm; bar = beat * 4
     chords = [[261.6, 329.6, 392.0], [220.0, 261.6, 329.6], [174.6, 220.0, 261.6], [196.0, 246.9, 293.7]]
     x = np.zeros(N); nb = int(np.ceil(DUR / bar)) + 1
@@ -188,12 +216,12 @@ def music_bed():
             pt = tt(0.48); pl = (np.sin(2 * np.pi * f * pt) + 0.35 * np.sin(4 * np.pi * f * pt)) * env(pn, 0.003, 7) * 0.12
             x[ps:ps + pn] += pl
     x = lp(x, 3400)
-    fade = np.ones(N); fo = int(1.2 * SR); fade[-fo:] = np.linspace(1, 0, fo)
+    fade = np.ones(N); fo = min(N // 2, int(1.2 * SR)); fade[-fo:] = np.linspace(1, 0, fo)
     x = x / (np.abs(x).max() + 1e-9) * fade
     return _stereo_widen(x, 9.0)
 
 
-def music_tension():
+def music_tension(DUR: float, N: int):
     t = np.arange(N) / SR; x = np.zeros(N)
     for f, g in [(55, 0.52), (82.4, 0.3), (110, 0.22), (130.8, 0.12)]:
         x += np.sin(2 * np.pi * f * t + np.sin(t * 0.3) * 0.5) * g
@@ -203,12 +231,12 @@ def music_tension():
     for k in range(int(DUR / (beat * 2))):
         i = int(k * beat * 2 * SR); pg = ping(seq[(k // 2) % 4]) * 0.35
         if i + len(pg) < N: x[i:i + len(pg)] += pg
-    x = lp(x, 2200); fade = np.ones(N); fo = int(1.5 * SR); fade[-fo:] = np.linspace(1, 0, fo); fi = int(0.8 * SR); fade[:fi] *= np.linspace(0, 1, fi)
+    x = lp(x, 2200); fade = np.ones(N); fo = min(N // 2, int(1.5 * SR)); fade[-fo:] = np.linspace(1, 0, fo); fi = min(N // 2, int(0.8 * SR)); fade[:fi] *= np.linspace(0, 1, fi)
     x = x / (np.abs(x).max() + 1e-9) * fade
     return _stereo_widen(x, 14.0)
 
 
-def music_wonder():
+def music_wonder(DUR: float, N: int):
     """Cosmic / deep-ocean suspended lush pad with slow crystalline chimes."""
     t = np.arange(N) / SR; x = np.zeros(N)
     chords = [[130.8, 196.0, 246.9, 293.7], [146.8, 220.0, 261.6, 329.6]]
@@ -220,12 +248,12 @@ def music_wonder():
         pad = sum(np.sin(2 * np.pi * f * bt) * (0.35 if idx == 0 else 0.2) for idx, f in enumerate(ch)) * e
         m = min(n, N - st)
         x[st:st + m] += pad[:m]
-    x = lp(x, 2600); fade = np.ones(N); fo = int(1.4 * SR); fade[-fo:] = np.linspace(1, 0, fo)
+    x = lp(x, 2600); fade = np.ones(N); fo = min(N // 2, int(1.4 * SR)); fade[-fo:] = np.linspace(1, 0, fo)
     x = x / (np.abs(x).max() + 1e-9) * fade
     return _stereo_widen(x, 16.0)
 
 
-def music_pulse():
+def music_pulse(DUR: float, N: int):
     """High-energy scientific rhythmic pulse for extreme physics & speed explainers."""
     bpm = 118; step = 60 / bpm / 2; x = np.zeros(N)
     roots = [110.0, 110.0, 130.8, 146.8]
@@ -235,9 +263,46 @@ def music_pulse():
         if st + n >= N: break
         pt = tt(0.22); hit = (np.sin(2 * np.pi * f * pt) + 0.4 * np.sin(4 * np.pi * f * pt)) * env(n, 0.002, 9) * (0.28 if k % 2 == 0 else 0.16)
         x[st:st + n] += hit
-    x = lp(x, 3100); fade = np.ones(N); fo = int(1.0 * SR); fade[-fo:] = np.linspace(1, 0, fo)
+    x = lp(x, 3100); fade = np.ones(N); fo = min(N // 2, int(1.0 * SR)); fade[-fo:] = np.linspace(1, 0, fo)
     x = x / (np.abs(x).max() + 1e-9) * fade
     return _stereo_widen(x, 8.0)
+
+
+def music_mystery(DUR: float, N: int):
+    """Plucked marimba + dark cello pulse for unsolved science / forensic explainers."""
+    bpm = 92; step = 60 / bpm / 2; x = np.zeros(N)
+    pattern = [196.0, 233.1, 293.7, 261.6, 174.6, 207.7, 261.6, 233.1]
+    t_all = np.arange(N) / SR
+    cello = (np.sin(2 * np.pi * 65.4 * t_all) * 0.45 + np.sin(2 * np.pi * 98.0 * t_all) * 0.22) * (0.5 + 0.5 * np.sin(2 * np.pi * t_all / 4.0))
+    x += cello * 0.28
+    for k in range(int(DUR / step)):
+        f = pattern[k % len(pattern)]
+        st = int(k * step * SR); pn = int(0.32 * SR)
+        if st + pn >= N: break
+        pt = tt(0.32); pluck = (np.sin(2 * np.pi * f * pt) + 0.28 * np.sin(3 * np.pi * f * pt)) * env(pn, 0.002, 10)
+        x[st:st + pn] += pluck * 0.26
+    x = lp(x, 2800); fade = np.ones(N); fo = min(N // 2, int(1.2 * SR)); fade[-fo:] = np.linspace(1, 0, fo)
+    x = x / (np.abs(x).max() + 1e-9) * fade
+    return _stereo_widen(x, 12.0)
+
+
+def music_epic(DUR: float, N: int):
+    """Cinematic low-brass swell + orchestral timpani pulse for cosmic & monumental scale."""
+    bpm = 96; bar = (60 / bpm) * 4; x = np.zeros(N)
+    roots = [73.4, 82.4, 98.0, 87.3]
+    for b in range(int(np.ceil(DUR / bar)) + 1):
+        r = roots[b % len(roots)]; st = int(b * bar * SR); n = int(bar * SR)
+        if st >= N: break
+        bt = tt(bar); swell = np.sin(np.pi * np.linspace(0, 1, len(bt))) ** 0.85
+        brass = (np.sin(2 * np.pi * r * bt) * 0.45 + np.sin(2 * np.pi * r * 1.5 * bt) * 0.30 + np.sin(2 * np.pi * r * 2.0 * bt) * 0.20) * swell
+        m = min(n, N - st)
+        x[st:st + m] += brass[:m] * 0.55
+        td = int(0.45 * SR); tim = np.sin(2 * np.pi * (r * np.exp(-tt(0.45) * 3.0) + 45) * tt(0.45)) * env(td, 0.002, 6.5) * 0.45
+        tn = min(td, N - st)
+        x[st:st + tn] += tim[:tn]
+    x = lp(x, 3000); fade = np.ones(N); fo = min(N // 2, int(1.3 * SR)); fade[-fo:] = np.linspace(1, 0, fo)
+    x = x / (np.abs(x).max() + 1e-9) * fade
+    return _stereo_widen(x, 15.0)
 
 
 def load_audio(f):
@@ -245,43 +310,138 @@ def load_audio(f):
     return np.frombuffer(out, dtype=np.float32).reshape(-1, 2).astype(np.float64)
 
 
-mix = np.zeros((N, 2))
-vf = P / 'data/narration.wav'
-voice = None
-if vf.exists():
-    v = load_audio(vf)[:N]; voice_raw = np.zeros((N, 2)); voice_raw[:len(v)] = v
-    voice = master_voice(voice_raw)
-    mix += voice
+def _normalize_2pass_lufs(raw_wav: Path, out_wav: Path, target_i: float = -14.0, target_tp: float = -1.5, target_lra: float = 7.0) -> None:
+    """Apply true 2-pass EBU R128 loudnorm via ffmpeg without inter-sample AAC clipping."""
+    pass1 = subprocess.run(
+        [
+            'ffmpeg', '-hide_banner', '-i', str(raw_wav),
+            '-af', f'loudnorm=I={target_i}:TP={target_tp}:LRA={target_lra}:print_format=json',
+            '-f', 'null', '-',
+        ],
+        capture_output=True, text=True, check=False,
+    )
+    matches = re.findall(r'\{[\s\S]*?\}', pass1.stderr or '')
+    if matches:
+        try:
+            m = json.loads(matches[-1])
+            af = (
+                f"loudnorm=I={target_i}:TP={target_tp}:LRA={target_lra}:"
+                f"measured_I={m['input_i']}:measured_TP={m['input_tp']}:"
+                f"measured_LRA={m['input_lra']}:measured_thresh={m['input_thresh']}:"
+                f"offset={m['target_offset']}:linear=true"
+            )
+            res = subprocess.run(
+                ['ffmpeg', '-v', 'error', '-y', '-i', str(raw_wav), '-af', af, '-ar', str(SR), '-ac', '2', '-c:a', 'pcm_s16le', str(out_wav)],
+                capture_output=True, text=True, check=False,
+            )
+            if res.returncode == 0 and out_wav.exists() and out_wav.stat().st_size > 1000:
+                return
+        except Exception:
+            pass
+    # Safe fallback copy
+    raw_wav.replace(out_wav)
 
-mus = script.get('music', 'bed')
-if mus and mus != 'none':
-    m_fn = {'bed': music_bed, 'tension': music_tension, 'wonder': music_wonder, 'pulse': music_pulse}.get(mus)
-    if m_fn is not None:
-        m = m_fn()
+
+def render_bumper_sting(out_wav: Path, dur: float = 1.4) -> None:
+    """Synthesize a mastered studio chapter-transition sting (-14 LUFS) replacing raw sine beeps."""
+    n = int(dur * SR)
+    t = tt(dur)
+    sub = np.sin(2 * np.pi * (92 * np.exp(-t * 2.5) + 54) * t) * env(n, 0.004, 4.5) * 0.55
+    bell = (np.sin(2 * np.pi * 587.33 * t) + 0.45 * np.sin(2 * np.pi * 880.0 * t)) * env(n, 0.004, 5.2) * 0.35
+    swish = bp(noise(dur), 320, 3200)
+    swish = swish / (np.abs(swish).max() + 1e-9) * (np.sin(np.pi * np.linspace(0, 1, n)) ** 2) * 0.25
+    mono = lp(sub + bell + swish, 4200)
+    stereo = _stereo_widen(mono, 11.0)
+    stereo *= db(-1.5) / (np.abs(stereo).max() + 1e-9)
+    out_wav.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(suffix='.wav', delete=False) as tf:
+        tmp = Path(tf.name)
+    try:
+        wavfile.write(tmp, SR, (stereo * 32767).astype(np.int16))
+        _normalize_2pass_lufs(tmp, out_wav, target_i=-14.0, target_tp=-1.5, target_lra=6.0)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def mix_project(P: Path) -> None:
+    cj = json.loads((P / 'data/cues.json').read_text(encoding='utf-8-sig'))
+    script = json.loads((P / 'script.json').read_text(encoding='utf-8-sig'))
+    DUR = float(cj['duration'])
+    N = int(DUR * SR) + SR // 10
+
+    mix = np.zeros((N, 2))
+    vf = P / 'data/narration.wav'
+    voice = None
+    if vf.exists():
+        v = load_audio(vf)[:N]; voice_raw = np.zeros((N, 2)); voice_raw[:len(v)] = v
+        voice = master_voice(voice_raw)
+        mix += voice
+
+    mus = script.get('music', 'bed')
+    if mus and mus != 'none':
+        m_fn = {
+            'bed': music_bed, 'tension': music_tension, 'wonder': music_wonder,
+            'pulse': music_pulse, 'mystery': music_mystery, 'epic': music_epic,
+        }.get(mus)
+        if m_fn is not None:
+            m = m_fn(DUR, N)
+        else:
+            a = load_audio(P / mus)[:N]; m_mono = np.zeros(N); m_mono[:len(a)] = a.mean(1); m_mono /= np.abs(m_mono).max() + 1e-9
+            m = np.stack([m_mono, m_mono], 1)
+        m = m * db(-21 if voice is not None else -17)
+        if voice is not None:
+            sc_env = sidechain_envelope(voice.mean(1), lookahead_ms=40.0, attack_ms=25.0, release_ms=380.0)
+            # Mid-band vocal pocket (-7.5 dB -> ~0.42x) vs full-band music (-3.0 dB -> ~0.71x)
+            mid_pocket = bp(m, 300, 3500, o=1)
+            non_mid = m - mid_pocket
+            mid_ducker = 1.0 - (1.0 - db(-7.5)) * sc_env
+            full_ducker = 1.0 - (1.0 - db(-3.0)) * sc_env
+            m = non_mid * full_ducker[:, None] + mid_pocket * mid_ducker[:, None]
+        mix += m
+
+    cues_list = list(cj.get('cues') or [])
+    # Auto-inject subtle pre-lapped transition whoosh on scene transitions lacking nearby manual cues
+    for st in cj.get('transitions') or []:
+        t_cut = float(st.get('t', -1.0))
+        if t_cut > 0.25 and not any(abs(float(c.get('t', -9)) - t_cut) <= 0.25 for c in cues_list):
+            tr = st.get('trans', 'whip')
+            if tr in ('whip', 'zoomThrough', 'xrayScan', 'irisWipe'):
+                cues_list.append({'type': 'zip' if tr == 'xrayScan' else 'whoosh', 't': max(0.0, t_cut - 0.08), 'gain': 0.42})
+
+    for c in cues_list:
+        fn = FX.get(c['type'])
+        if not fn:
+            print('unknown cue type, skipped:', c['type'])
+            continue
+        x = fn(**({'d': c['dur']} if c.get('dur') else {}))
+        x = lp(x, 5200) * db(LEVEL.get(c['type'], -14)) * float(c.get('gain', 1.0)) / (np.abs(x).max() + 1e-9) * 0.9
+        i = int(float(c['t']) * SR); n = min(len(x), N - i)
+        if n > 0 and i >= 0:
+            pan = float(c.get('pan', 0.0))
+            mix[i:i + n, 0] += x[:n] * (1 - max(0.0, pan))
+            mix[i:i + n, 1] += x[:n] * (1 + min(0.0, pan))
+
+    mix = np.tanh(mix * 1.12) / 1.12
+    peak = np.abs(mix).max()
+    if peak > 0.95:
+        mix *= 0.95 / peak
+
+    with tempfile.NamedTemporaryFile(suffix='.wav', delete=False) as tf:
+        raw_wav = Path(tf.name)
+    try:
+        wavfile.write(raw_wav, SR, (mix * 32767).astype(np.int16))
+        _normalize_2pass_lufs(raw_wav, P / 'data/mix.wav', target_i=-14.0, target_tp=-1.5, target_lra=7.0)
+    finally:
+        raw_wav.unlink(missing_ok=True)
+    print(f"data/mix.wav: {DUR:.2f} s · voice: {'mastered' if voice is not None else 'NO (captions-only)'} · music: {mus} · {len(cues_list)} cues")
+
+
+if __name__ == '__main__':
+    ap = argparse.ArgumentParser()
+    ap.add_argument('project', nargs='?', default='.')
+    ap.add_argument('--bumper-sting', dest='bumper_sting', default='')
+    args = ap.parse_args()
+    if args.bumper_sting:
+        render_bumper_sting(Path(args.bumper_sting))
     else:
-        a = load_audio(P / mus)[:N]; m_mono = np.zeros(N); m_mono[:len(a)] = a.mean(1); m_mono /= np.abs(m_mono).max() + 1e-9
-        m = np.stack([m_mono, m_mono], 1)
-    m = m * db(-23 if voice is not None else -19)
-    if voice is not None:
-        lev = np.abs(voice.mean(1)); lev = signal.lfilter([1 - 0.9994], [1, -0.9994], lev); lev /= lev.max() + 1e-9
-        m *= (1 - 0.58 * np.clip(lev * 3.2, 0, 1))[:, None]
-    mix += m
-
-for c in cj['cues']:
-    fn = FX.get(c['type'])
-    if not fn:
-        print('unknown cue type, skipped:', c['type'])
-        continue
-    x = fn(**({'d': c['dur']} if c.get('dur') else {}))
-    x = lp(x, 5000) * db(LEVEL.get(c['type'], -14)) * float(c.get('gain', 1.0)) / (np.abs(x).max() + 1e-9) * 0.9
-    i = int(float(c['t']) * SR); n = min(len(x), N - i)
-    if n > 0 and i >= 0:
-        pan = float(c.get('pan', 0.0))
-        mix[i:i + n, 0] += x[:n] * (1 - max(0.0, pan))
-        mix[i:i + n, 1] += x[:n] * (1 + min(0.0, pan))
-
-# Master soft-clip + true peak -1 dBFS
-mix = np.tanh(mix * 1.18) / 1.18
-mix *= db(-1.0) / (np.abs(mix).max() + 1e-9)
-wavfile.write(P / 'data/mix.wav', SR, (mix * 32767).astype(np.int16))
-print(f"data/mix.wav: {DUR:.2f} s · voice: {'mastered' if voice is not None else 'NO (captions-only)'} · music: {mus} · {len(cj['cues'])} cues")
+        mix_project(Path(args.project))

@@ -3,16 +3,19 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
+import sys
 import textwrap
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from PIL import Image, ImageDraw, ImageFont
 
-from ai_clients import GEMINI_PRO_MODELS, call_gemini, call_nvidia, extract_json
+from ai_clients import GEMINI_PRO_MODELS, call_gemini, call_nvidia, extract_json, get_ai_telemetry
 from pipeline import (
     ALLOWED_MUSIC,
     CURATED_SVG_ASSETS,
@@ -101,7 +104,8 @@ Rules:
 - `thumbnail_hook`: 2 to 4 ALL-CAPS punchy words for the 1280x720 thumbnail (e.g., "YOUR BODY REACTS").
 - `thumbnail_prop`: ONE exact prop name from the list above matching the central mystery.
 - `thumbnail_mood`: `"shocked"` | `"excited"` | `"skeptical"`.
-- `music_mood`: `"bed"` | `"tension"` | `"wonder"` | `"pulse"`.
+- `music_mood`: `"bed"` | `"tension"` | `"wonder"` | `"pulse"` | `"mystery"` | `"epic"`.
+- Chapter 1 MUST open on a compelling visual stakes question inside the first 5 seconds (cold open).
 - `sources`: 2 real authoritative source strings (NASA, Mayo Clinic, NOAA, CDC, Smithsonian, Britannica).
 
 Return ONLY valid JSON:
@@ -263,6 +267,85 @@ def render_thumbnail(out_png: Path, *, hook_text: str, badge_text: str = "FULL B
     raise RuntimeError(f"Thumbnail renderer failed: {res.stderr if thumb_js.exists() else 'missing thumb_render.mjs'}")
 
 
+def _render_canvas_or_pillow_bumper(
+    bumper_mp4: Path,
+    stage_dir: Path,
+    *,
+    episode_title: str,
+    chapters: list[dict[str, Any]],
+    active_idx: int,
+) -> None:
+    bumper_wav = stage_dir / f"bumper_{active_idx + 1:02d}.wav"
+    bumper_spec = stage_dir / f"bumper_{active_idx + 1:02d}.json"
+    bumper_png = stage_dir / f"bumper_{active_idx + 1:02d}.png"
+    mix_py = SKILL_DIR / "styles" / "inside-out" / "example" / "tools" / "mix.py"
+    subprocess.run([sys.executable, str(mix_py), "--bumper-sting", str(bumper_wav)], check=True)
+    bumper_spec.write_text(
+        json.dumps({"episode_title": episode_title, "chapters": chapters, "active_idx": active_idx}),
+        encoding="utf-8",
+    )
+    bumper_js = ROOT / "tools" / "bumper_render.mjs"
+    if bumper_js.exists():
+        res = subprocess.run(["node", str(bumper_js), str(bumper_mp4), str(bumper_spec), str(bumper_wav)], capture_output=True, text=True, check=False)
+        if res.returncode == 0 and bumper_mp4.exists() and bumper_mp4.stat().st_size > 10_000:
+            return
+        print(f"[bumper] Canvas renderer fell back to Pillow ({res.stderr[:160]})", flush=True)
+
+    _render_chapter_bumper(bumper_png, episode_title=episode_title, chapters=chapters, active_idx=active_idx)
+    subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-y",
+            "-loop", "1", "-t", "1.4", "-i", str(bumper_png),
+            "-i", str(bumper_wav),
+            "-vf", "scale=2040:1148,crop=1920:1080:'(iw-1920)/2':'(ih-1080)/2',fade=t=in:st=0:d=0.18,fade=t=out:st=1.15:d=0.25,format=yuv420p",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-r", "30",
+            "-profile:v", "high", "-level", "4.2",
+            "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+            "-shortest", str(bumper_mp4),
+        ],
+        check=True,
+    )
+
+
+def _concat_with_xfade(part_files: list[Path], durations: list[float], out_mp4: Path, fade_v: float = 0.35, fade_a: float = 0.30) -> bool:
+    """Join multi-part MP4s smoothly using ffmpeg xfade + acrossfade."""
+    if len(part_files) <= 1 or any(d <= fade_v + 0.3 for d in durations):
+        return False
+    cmd = ["ffmpeg", "-v", "error", "-y"]
+    for p in part_files:
+        cmd.extend(["-i", str(p)])
+    v_filters: list[str] = []
+    a_filters: list[str] = []
+    cur_v = "[0:v]"
+    cur_a = "[0:a]"
+    acc_dur = durations[0]
+    for idx in range(1, len(part_files)):
+        offset = max(0.0, acc_dur - fade_v)
+        v_out = f"[v{idx}]"
+        a_out = f"[a{idx}]"
+        v_filters.append(f"{cur_v}[{idx}:v]xfade=transition=smoothleft:duration={fade_v:.2f}:offset={offset:.3f}{v_out}")
+        a_filters.append(f"{cur_a}[{idx}:a]acrossfade=d={fade_a:.2f}:c1=tri:c2=tri{a_out}")
+        cur_v = v_out
+        cur_a = a_out
+        acc_dur = offset + durations[idx]
+    fc = ";".join(v_filters + a_filters)
+    cmd.extend([
+        "-filter_complex", fc,
+        "-map", cur_v, "-map", cur_a,
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p",
+        "-profile:v", "high", "-level", "4.2",
+        "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+        "-movflags", "+faststart", str(out_mp4),
+    ])
+    res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if res.returncode == 0 and out_mp4.exists() and out_mp4.stat().st_size > 10_000:
+        return True
+    print(f"[long] xfade fell back to concat copy ({res.stderr[:180]})", flush=True)
+    return False
+
+
 def compose_widescreen(
     chapter_records: list[dict[str, Any]],
     *,
@@ -270,70 +353,50 @@ def compose_widescreen(
     stage_dir: Path,
     out_mp4: Path,
 ) -> list[tuple[str, float]]:
-    """Assemble full-screen 1920x1080 chapters with animated chapter bumpers & progress bar."""
+    """Assemble full-screen 1920x1080 chapters with animated chapter bumpers & xfade transitions."""
     stage_dir.mkdir(parents=True, exist_ok=True)
     chapters_meta = [r["chapter"] for r in chapter_records]
     part_files: list[Path] = []
+    part_durs: list[float] = []
     chapter_timestamps: list[tuple[str, float]] = []
     elapsed = 0.0
+    xfade_sec = 0.35
 
     for idx, rec in enumerate(chapter_records):
-        bumper_png = stage_dir / f"bumper_{idx + 1:02d}.png"
-        bumper_mp4 = stage_dir / f"bumper_{idx + 1:02d}.mp4"
-        part_mp4 = stage_dir / f"part_{idx + 1:02d}.mp4"
-
-        _render_chapter_bumper(
-            bumper_png,
-            episode_title=episode_title,
-            chapters=chapters_meta,
-            active_idx=idx,
-        )
-        # Animated 1.4s bumper with subtle zoom-in + warm transition chime
-        subprocess.run(
-            [
-                "ffmpeg", "-v", "error", "-y",
-                "-loop", "1", "-t", "1.4", "-i", str(bumper_png),
-                "-f", "lavfi", "-t", "1.4", "-i", "sine=frequency=523.25:duration=0.35,apad=whole_dur=1.4,volume=0.06,afade=t=out:st=0.08:d=0.25",
-                "-vf", "scale=2040:1148,crop=1920:1080:'(iw-1920)/2':'(ih-1080)/2',fade=t=in:st=0:d=0.18,fade=t=out:st=1.15:d=0.25,format=yuv420p",
-                "-c:v", "libx264", "-preset", "medium", "-crf", "17", "-r", "30",
-                "-profile:v", "high", "-level", "4.2",
-                "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
-                "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
-                str(bumper_mp4),
-            ],
-            check=True,
-        )
-        part_files.append(bumper_mp4)
-        elapsed += 1.4
-
         src_mp4 = rec["mp4"]
         ch_dur = max(0.5, _probe_duration(src_mp4))
+        # Skip static bumper before Chapter 1 so viewers hook cleanly at 00:00 (cold open)
+        if idx > 0:
+            bumper_mp4 = stage_dir / f"bumper_{idx + 1:02d}.mp4"
+            _render_canvas_or_pillow_bumper(
+                bumper_mp4, stage_dir, episode_title=episode_title, chapters=chapters_meta, active_idx=idx,
+            )
+            b_dur = _probe_duration(bumper_mp4) or 1.4
+            elapsed = max(0.0, elapsed - xfade_sec)
+            part_files.append(bumper_mp4)
+            part_durs.append(b_dur)
+            elapsed += b_dur - xfade_sec
+
         chapter_timestamps.append((rec["chapter"]["chapter_title"], elapsed))
         elapsed += ch_dur
-        # Progress bar is already rendered directly in main.js during 16:9 capture; avoid redundant x264 re-encode.
         part_files.append(src_mp4)
+        part_durs.append(ch_dur)
 
-    concat_txt = stage_dir / "concat.txt"
-    concat_txt.write_text(
-        "\n".join(f"file '{p.resolve()}'" for p in part_files) + "\n",
-        encoding="utf-8",
-    )
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        [
-            "ffmpeg", "-v", "error", "-y",
-            "-f", "concat", "-safe", "0", "-i", str(concat_txt),
-            "-c", "copy", "-movflags", "+faststart",
-            str(out_mp4),
-        ],
-        check=True,
-    )
+    if not _concat_with_xfade(part_files, part_durs, out_mp4, fade_v=xfade_sec):
+        concat_txt = stage_dir / "concat.txt"
+        concat_txt.write_text("\n".join(f"file '{p.resolve()}'" for p in part_files) + "\n", encoding="utf-8")
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_txt), "-c", "copy", "-movflags", "+faststart", str(out_mp4)],
+            check=True,
+        )
     return chapter_timestamps
 
 
 def main() -> None:
     _load_env_file(ROOT / ".env")
     prune_old_work(keep=2)
+    t_wall0 = time.time()
 
     parser = argparse.ArgumentParser(description="The Tony Lab automated 16:9 Long-Form Studio pipeline")
     parser.add_argument("--topic", default="", help="Optional fixed episode theme")
@@ -344,18 +407,21 @@ def main() -> None:
     parser.add_argument("--draft", action="store_true", help="Use --draft quality for fast local tests")
     parser.add_argument("--use-kaggle", action="store_true", help="Use Kaggle T4x2 for novel props if configured")
     parser.add_argument("--out-dir", default="", help="Optional output artifact folder")
+    parser.add_argument("--plan-only", action="store_true", help="Generate episode_plan.json only (for CI matrix)")
+    parser.add_argument("--plan-file", default="", help="Existing episode_plan.json path")
+    parser.add_argument("--chapter-index", type=int, default=0, help="1-based chapter index to render standalone")
+    parser.add_argument("--assemble-from", default="", help="Directory containing episode_plan.json and rendered chapters")
     args = parser.parse_args()
 
     history = load_history()
-    print("[long 1/5] Designing cohesive multi-chapter 16:9 US episode...", flush=True)
-    ep = discover_long_episode(history, num_chapters=args.chapters, forced_topic=args.topic)
-    ep_title = ep.get("youtube_title") or ep.get("episode_topic") or "The Tony Lab Deep Dive"
-    print(f"[long-topic] {ep_title} ({len(ep['chapters'])} chapters)", flush=True)
 
-    chapter_records: list[dict[str, Any]] = []
-    all_qa_ok = True
-    for idx, ch in enumerate(ep["chapters"], start=1):
-        print(f"\n[long 2/5] Producing Full-Screen 16:9 Chapter {idx}/{len(ep['chapters'])}: {ch['chapter_title']}", flush=True)
+    if args.chapter_index > 0:
+        if not args.plan_file:
+            raise SystemExit("--chapter-index requires --plan-file")
+        ep = json.loads(Path(args.plan_file).read_text(encoding="utf-8"))
+        idx = args.chapter_index
+        ch = ep["chapters"][idx - 1]
+        print(f"[long-matrix] Rendering Chapter {idx}/{len(ep['chapters'])}: {ch['chapter_title']}", flush=True)
         proj, script_data, out_mp4, qa_ok = produce_segment(
             ch,
             no_voice=args.no_voice,
@@ -366,8 +432,70 @@ def main() -> None:
             chapter_idx=idx,
             chapter_total=len(ep["chapters"]),
         )
-        all_qa_ok = all_qa_ok and qa_ok
-        chapter_records.append({"chapter": ch, "proj": proj, "script": script_data, "mp4": out_mp4})
+        od = Path(args.out_dir or (ROOT / "work" / "matrix_out"))
+        od.mkdir(parents=True, exist_ok=True)
+        dst_mp4 = od / f"chapter_{idx:02d}.mp4"
+        shutil.copy2(out_mp4, dst_mp4)
+        ch_sheet = proj / "review" / "all.jpg"
+        if ch_sheet.exists():
+            shutil.copy2(ch_sheet, od / f"chapter_{idx:02d}-sheet.jpg")
+        (od / f"chapter_{idx:02d}.json").write_text(
+            json.dumps({"index": idx, "qa_ok": qa_ok, "chapter": ch, "script": script_data}, indent=2),
+            encoding="utf-8",
+        )
+        print(f"[long-matrix] Saved {dst_mp4} (qa_ok={qa_ok})", flush=True)
+        return
+
+    if args.assemble_from:
+        asm_dir = Path(args.assemble_from)
+        plan_p = Path(args.plan_file) if args.plan_file else (asm_dir / "episode_plan.json")
+        ep = json.loads(plan_p.read_text(encoding="utf-8"))
+        ep_title = ep.get("youtube_title") or ep.get("episode_topic") or "The Tony Lab Deep Dive"
+        chapter_records: list[dict[str, Any]] = []
+        all_qa_ok = True
+        for idx, ch in enumerate(ep["chapters"], start=1):
+            meta_p = next(asm_dir.rglob(f"chapter_{idx:02d}.json"), None)
+            mp4_p = next(asm_dir.rglob(f"chapter_{idx:02d}.mp4"), None)
+            sheet_p = next(asm_dir.rglob(f"chapter_{idx:02d}-sheet.jpg"), None)
+            if not mp4_p:
+                raise FileNotFoundError(f"Missing rendered chapter_{idx:02d}.mp4 inside {asm_dir}")
+            rec_qa = True
+            sc_data: dict[str, Any] = {}
+            if meta_p:
+                m = json.loads(meta_p.read_text(encoding="utf-8"))
+                rec_qa = bool(m.get("qa_ok", True))
+                sc_data = m.get("script") or {}
+            all_qa_ok = all_qa_ok and rec_qa
+            chapter_records.append({"chapter": ch, "proj": sheet_p.parent.parent if sheet_p else asm_dir, "script": sc_data, "mp4": mp4_p, "sheet": sheet_p})
+    else:
+        print("[long 1/5] Designing cohesive multi-chapter 16:9 US episode...", flush=True)
+        ep = discover_long_episode(history, num_chapters=args.chapters, forced_topic=args.topic)
+        ep_title = ep.get("youtube_title") or ep.get("episode_topic") or "The Tony Lab Deep Dive"
+        print(f"[long-topic] {ep_title} ({len(ep['chapters'])} chapters)", flush=True)
+        if args.plan_only:
+            od = Path(args.out_dir or (ROOT / "work" / "plan"))
+            od.mkdir(parents=True, exist_ok=True)
+            plan_out = od / "episode_plan.json"
+            plan_out.write_text(json.dumps(ep, indent=2) + "\n", encoding="utf-8")
+            print(f"[long-plan] wrote {plan_out}", flush=True)
+            return
+
+        chapter_records = []
+        all_qa_ok = True
+        for idx, ch in enumerate(ep["chapters"], start=1):
+            print(f"\n[long 2/5] Producing Full-Screen 16:9 Chapter {idx}/{len(ep['chapters'])}: {ch['chapter_title']}", flush=True)
+            proj, script_data, out_mp4, qa_ok = produce_segment(
+                ch,
+                no_voice=args.no_voice,
+                slug_prefix=f"ch{idx:02d}-",
+                draft=args.draft,
+                aspect="16x9",
+                use_kaggle=args.use_kaggle,
+                chapter_idx=idx,
+                chapter_total=len(ep["chapters"]),
+            )
+            all_qa_ok = all_qa_ok and qa_ok
+            chapter_records.append({"chapter": ch, "proj": proj, "script": script_data, "mp4": out_mp4})
 
     ts = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M")
     ep_slug = f"{ts}-long-{_slugify(ep.get('episode_topic', ep_title))}"
@@ -418,8 +546,8 @@ def main() -> None:
         od.mkdir(parents=True, exist_ok=True)
         shutil.copy2(thumb_png, od / thumb_png.name)
         (od / f"{ep_slug}-meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
-        ch1_sheet = chapter_records[0]["proj"] / "review" / "all.jpg"
-        if ch1_sheet.exists():
+        ch1_sheet = chapter_records[0].get("sheet") or (chapter_records[0]["proj"] / "review" / "all.jpg")
+        if ch1_sheet and Path(ch1_sheet).exists():
             shutil.copy2(ch1_sheet, od / f"{ep_slug}-ch01-sheet.jpg")
         shutil.copy2(out_mp4, od / out_mp4.name)
 
@@ -456,14 +584,27 @@ def main() -> None:
 
     history.setdefault("videos", []).append(
         {
+            "schema_version": 2,
             "format": "long",
             "topic": ep.get("episode_topic", ep_title),
             "title": meta["title"],
             "style": "inside-out-16x9",
+            "music_mood": ep.get("music_mood", "bed"),
             "video_id": vid,
             "url": yt_url,
             "privacy": privacy,
             "published_at": datetime.now(timezone.utc).isoformat(),
+            "metrics": {
+                "duration_sec": gate.get("metrics", {}).get("duration_sec"),
+                "lufs": gate.get("metrics", {}).get("lufs"),
+                "true_peak_dbtp": gate.get("metrics", {}).get("true_peak"),
+                "lra_lu": gate.get("metrics", {}).get("lra"),
+                "qa_gate_passed": gate["passed"],
+                "vision_qa_ok": all_qa_ok,
+                "render_wall_sec": round(time.time() - t_wall0, 1),
+                "chapters": len(chapter_records),
+                "ai_calls": get_ai_telemetry(),
+            },
             "sources": ep.get("sources", []),
         }
     )

@@ -132,3 +132,45 @@ export function withClip(pathFn, drawFn) {
   drawFn();
   ctx.restore();
 }
+/** Overshoot entrance scale starting at `delay` seconds (0 before delay, eases smoothly to 1). */
+export function springPop(lt, delay = 0, stiffness = 220, damping = 15) {
+  const dt = lt - delay;
+  return dt <= 0 ? 0 : spring(dt, stiffness, damping);
+}
+/** Fast volumetric bloom via additive gradient blend (much lighter than software shadowBlur). */
+export function additiveGlow(color, radius, x, y, alpha = 0.55) {
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha *= clamp(alpha);
+  const g = ctx.createRadialGradient(x, y, 0, x, y, Math.max(4, radius));
+  g.addColorStop(0, color);
+  g.addColorStop(0.55, color);
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(x, y, Math.max(4, radius), 0, TAU); ctx.fill();
+  ctx.restore();
+}
+/** Foreground/background ambient particle synthesizer ('dust'|'spores'|'sparks'|'bubbles'|'data'). */
+export function particleField(t, { type = 'dust', count = 24, color = C.cyan, seed = 7 } = {}) {
+  ctx.save();
+  for (let i = 0; i < count; i++) {
+    const s = seed * 131 + i * 29.7;
+    const spd = 0.08 + rnd(s + 1) * 0.22;
+    const p = ((t * spd + rnd(s + 2)) % 1 + 1) % 1;
+    const rx = rnd(s + 3) * W;
+    const ry = type === 'bubbles' ? H * (1 - p) : type === 'sparks' ? H * (0.2 + 0.65 * (1 - p)) : (rnd(s + 4) * H + Math.sin(t * 1.3 + i) * 28);
+    const sz = type === 'data' ? 4 + rnd(s + 5) * 6 : 2.5 + rnd(s + 5) * 5.5;
+    ctx.globalAlpha = 0.14 + 0.36 * Math.sin(p * Math.PI);
+    if (type === 'spores' || type === 'bubbles') {
+      ctx.beginPath(); ctx.arc(rx + Math.sin(t * 2 + i) * 16, ry, sz, 0, TAU);
+      ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke();
+    } else if (type === 'sparks') {
+      ctx.fillStyle = color; ctx.fillRect(rx, ry, sz * 1.8, 2.5);
+    } else if (type === 'data') {
+      ctx.fillStyle = color; ctx.fillRect(rx, ry, sz * 2.2, sz * 0.55);
+    } else {
+      ctx.beginPath(); ctx.arc(rx, ry, sz * 0.65, 0, TAU); ctx.fillStyle = color; ctx.fill();
+    }
+  }
+  ctx.restore();
+}

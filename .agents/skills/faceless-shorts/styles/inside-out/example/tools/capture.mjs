@@ -103,13 +103,16 @@ else {
       for (const s of await P.ev('OP.shots()')) console.log(`${s.id.padEnd(5)} ${s.at.toFixed(2).padStart(6)} → ${s.end.toFixed(2).padStart(6)}  (${(s.end - s.at).toFixed(2)} s)  ${s.note}`);
       console.log('captions:'); for (const c of await P.ev('OP.captions()')) console.log(`  ${c.s.toFixed(2).padStart(6)}–${c.e.toFixed(2).padEnd(6)} ${c.text}`);
       let bad = 0; for (let t = 0; t < dur; t += 0.25) { try { await P.ev(`OP.draw(${t})`); } catch (e) { bad++; console.log(`ERROR at ${t.toFixed(2)}: ${e.message.split('\n')[0]}`); } }
+      const missing = await P.ev('OP.missingSprites ? OP.missingSprites() : []').catch(() => []);
+      if (missing.length) console.log('MISSING SPRITES:', missing.join(', '));
       if (P.logs.length) console.log(P.logs.join('\n'));
       console.log(bad || P.logs.length ? 'CHECK FAILED' : 'CHECK OK');
     } else if (mode === 'cues') {
       const cues = await P.ev('OP.cues()');
+      const transitions = await P.ev('OP.transitions ? OP.transitions() : []').catch(() => []);
       fs.mkdirSync(path.join(ROOT, 'data'), { recursive: true });
-      fs.writeFileSync(path.join(ROOT, 'data/cues.json'), JSON.stringify({ duration: dur, cues }, null, 1));
-      console.log(`data/cues.json: ${cues.length} cues, ${dur.toFixed(2)} s`);
+      fs.writeFileSync(path.join(ROOT, 'data/cues.json'), JSON.stringify({ duration: dur, cues, transitions }, null, 1));
+      console.log(`data/cues.json: ${cues.length} cues, ${transitions.length} transitions, ${dur.toFixed(2)} s`);
     } else if (mode === 'frames') {
       const dir = path.resolve(ROOT, rest[0] || 'review/frames'); fs.mkdirSync(dir, { recursive: true });
       for (const t of (rest[1] || '0').split(',').map(Number)) { fs.writeFileSync(path.join(dir, `t${t.toFixed(2)}.jpg`), imgBuf(await P.ev(FRAME(t, 0.92)))); }

@@ -1,4 +1,5 @@
 {
+  "schema_version": 2,
   "props": {
     "black_hole_accretion": "black_hole_accretion.png",
     "deep_sea_angler": "deep_sea_angler.png",
@@ -13,6 +14,146 @@
     "lightning_supercell": "lightning_supercell.png",
     "crystal_prism_beam": "crystal_prism_beam.png",
     "dna_double_helix": "dna_double_helix.png",
-    "magnet_field_lines": "magnet_field_lines.png"
+    "magnet_field_lines": "magnet_field_lines.png",
+    "giant_prototaxites_fungi": "giant_prototaxites_fungi.png",
+    "neutron_star_pulsar": "neutron_star_pulsar.png",
+    "prehistoric_scorpion": "prehistoric_scorpion.png",
+    "hydrothermal_vent": "hydrothermal_vent.png",
+    "mri_brain_cutaway": "mri_brain_cutaway.png"
+  },
+  "aliases": {
+    "anglerfish": "deep_sea_angler",
+    "black_hole": "black_hole_accretion",
+    "dna": "dna_double_helix",
+    "earth_crust": "tectonic_crust_slice",
+    "fungi_spire": "giant_prototaxites_fungi",
+    "fusion_core": "nuclear_fusion_core",
+    "hydraulic_press": "hydraulic_anvil_press",
+    "krill": "marine_krill_cluster",
+    "lightning": "lightning_supercell",
+    "magnet": "magnet_field_lines",
+    "neuron": "human_neuron_synapse",
+    "plate_tectonics": "tectonic_crust_slice",
+    "prism": "crystal_prism_beam",
+    "scorpion": "prehistoric_scorpion",
+    "solar_flare": "solar_flare_corona",
+    "space_shuttle": "space_shuttle_orbit",
+    "submarine": "submarine_bathysphere"
+  },
+  "quality": {
+    "black_hole_accretion": {
+      "trans_pct": 66.9,
+      "border_opaque_pct": 0.0,
+      "opaque_gray_pct": 1.3,
+      "status": "clean"
+    },
+    "crystal_prism_beam": {
+      "trans_pct": 51.7,
+      "border_opaque_pct": 0.0,
+      "opaque_gray_pct": 13.2,
+      "status": "clean"
+    },
+    "deep_sea_angler": {
+      "trans_pct": 53.1,
+      "border_opaque_pct": 0.0,
+      "opaque_gray_pct": 5.5,
+      "status": "clean"
+    },
+    "dna_double_helix": {
+      "trans_pct": 62.0,
+      "border_opaque_pct": 0.0,
+      "opaque_gray_pct": 1.0,
+      "status": "clean"
+    },
+    "giant_prototaxites_fungi": {
+      "trans_pct": 70.3,
+      "border_opaque_pct": 0.0,
+      "opaque_gray_pct": 8.6,
+      "status": "clean"
+    },
+    "human_neuron_synapse": {
+      "trans_pct": 50.7,
+      "border_opaque_pct": 2.7,
+      "opaque_gray_pct": 0.8,
+      "status": "clean"
+    },
+    "hydraulic_anvil_press": {
+      "trans_pct": 55.5,
+      "border_opaque_pct": 0.0,
+      "opaque_gray_pct": 21.0,
+      "status": "clean"
+    },
+    "hydrothermal_vent": {
+      "trans_pct": 63.0,
+      "border_opaque_pct": 4.1,
+      "opaque_gray_pct": 1.8,
+      "status": "clean"
+    },
+    "lightning_supercell": {
+      "trans_pct": 49.4,
+      "border_opaque_pct": 0.0,
+      "opaque_gray_pct": 33.0,
+      "status": "clean"
+    },
+    "magnet_field_lines": {
+      "trans_pct": 56.3,
+      "border_opaque_pct": 0.0,
+      "opaque_gray_pct": 3.4,
+      "status": "clean"
+    },
+    "marine_krill_cluster": {
+      "trans_pct": 77.0,
+      "border_opaque_pct": 0.0,
+      "opaque_gray_pct": 1.3,
+      "status": "clean"
+    },
+    "mri_brain_cutaway": {
+      "trans_pct": 80.3,
+      "border_opaque_pct": 0.0,
+      "opaque_gray_pct": 2.7,
+      "status": "clean"
+    },
+    "neutron_star_pulsar": {
+      "trans_pct": 61.2,
+      "border_opaque_pct": 0.0,
+      "opaque_gray_pct": 3.3,
+      "status": "clean"
+    },
+    "nuclear_fusion_core": {
+      "trans_pct": 26.4,
+      "border_opaque_pct": 0.0,
+      "opaque_gray_pct": 12.4,
+      "status": "clean"
+    },
+    "prehistoric_scorpion": {
+      "trans_pct": 69.7,
+      "border_opaque_pct": 0.0,
+      "opaque_gray_pct": 15.1,
+      "status": "clean"
+    },
+    "solar_flare_corona": {
+      "trans_pct": 34.6,
+      "border_opaque_pct": 0.0,
+      "opaque_gray_pct": 22.9,
+      "status": "clean"
+    },
+    "space_shuttle_orbit": {
+      "trans_pct": 0.0,
+      "border_opaque_pct": 100.0,
+      "opaque_gray_pct": 48.8,
+      "status": "dirty"
+    },
+    "submarine_bathysphere": {
+      "trans_pct": 44.2,
+      "border_opaque_pct": 0.0,
+      "opaque_gray_pct": 17.5,
+      "status": "clean"
+    },
+    "tectonic_crust_slice": {
+      "trans_pct": 39.6,
+      "border_opaque_pct": 0.0,
+      "opaque_gray_pct": 31.9,
+      "status": "clean"
+    }
   }
 }

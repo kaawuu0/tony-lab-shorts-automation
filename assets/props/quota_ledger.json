@@ -1,0 +1,24 @@
+{
+  "iso_week": "2026-W51",
+  "gpu_minutes_used": 12.39,
+  "weekly_budget_minutes": 120.0,
+  "runs": [
+    {
+      "at": "2026-12-16T03:53:45.710877+00:00",
+      "props": [
+        "black_hole_accretion",
+        "dna_double_helix",
+        "human_neuron_synapse",
+        "magnet_field_lines",
+        "space_shuttle_orbit",
+        "prehistoric_scorpion",
+        "giant_prototaxites_fungi",
+        "hydrothermal_vent",
+        "neutron_star_pulsar",
+        "mri_brain_cutaway"
+      ],
+      "added": [],
+      "min": 12.39
+    }
+  ]
+}
