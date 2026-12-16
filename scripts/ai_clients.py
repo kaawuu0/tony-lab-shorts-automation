@@ -297,7 +297,7 @@ def call_gemini(
                 for attempt in range(3):
                     try:
                         print(f"[ai] gemini/{model} (key #{key_idx}, search={with_search})...", flush=True)
-                        data = _http_post_json(url, {"x-goog-api-key": api_key}, body, timeout=100)
+                        data = _http_post_json(url, {"x-goog-api-key": api_key}, body, timeout=65)
                         cands = data.get("candidates") or []
                         if not cands:
                             raise RuntimeError(f"Empty Gemini candidates from {model}: {data}")
@@ -338,6 +338,9 @@ def call_gemini(
                         AI_TELEMETRY["gemini_err"] += 1
                         last_err = exc
                         print(f"[ai] gemini/{model} key#{key_idx} error: {exc}", flush=True)
+                        if "timed out" in str(exc).lower():
+                            _GEMINI_COOLDOWN[(model, key_idx)] = time.monotonic() + 120.0
+                            break
                         if attempt < 2:
                             time.sleep((1.5 * (attempt + 1)) + random.random())
                             continue

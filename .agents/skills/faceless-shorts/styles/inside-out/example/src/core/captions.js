@@ -28,7 +28,8 @@ export function buildCaptions(script) {
       // find the chunk's first word in the spoken line (from where the last chunk started); else place it by word count
       const first = nm(c.split(/\s+/)[0]);
       let idx = j === 0 ? 0 : ws.findIndex((w, k) => k > from && first && (nm(w.w) === first || (first.length > 2 && nm(w.w).startsWith(first))));
-      if (idx < 0) idx = Math.max(from + (j ? 1 : 0), Math.min(ws.length - 1, Math.round(acc * ws.length / N)));
+      if (idx < 0) idx = Math.min(ws.length - 1, Math.max(from + (j ? 1 : 0), Math.round(acc * ws.length / N)));
+      idx = Math.max(0, Math.min(ws.length - 1, idx));
       acc += counts[j]; from = idx;
       const rawWords = c.split(/\s+/);
       let wi = idx;
@@ -48,7 +49,7 @@ export function buildCaptions(script) {
     });
   });
   caps.forEach((c, k) => {
-    const next = caps[k + 1], lineEnd = T.lines[c.line].end;
+    const next = caps[k + 1], lineEnd = (T.lines[c.line] && T.lines[c.line].end != null) ? T.lines[c.line].end : (c.s + 1.0);
     c.e = next ? (next.s - lineEnd > 0.7 && next.line !== c.line ? lineEnd + 0.35 : next.s) : T.dur;
     const span = Math.max(0.15, c.e - c.s);
     c.words.forEach((w, wi) => {
