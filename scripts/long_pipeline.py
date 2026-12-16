@@ -329,10 +329,11 @@ def _concat_with_xfade(part_files: list[Path], durations: list[float], out_mp4: 
         cur_v = v_out
         cur_a = a_out
         acc_dur = offset + durations[idx]
+    a_filters.append(f"{cur_a}alimiter=limit=0.84:attack=5:release=50:level=disabled[aout]")
     fc = ";".join(v_filters + a_filters)
     cmd.extend([
         "-filter_complex", fc,
-        "-map", cur_v, "-map", cur_a,
+        "-map", cur_v, "-map", "[aout]",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p",
         "-profile:v", "high", "-level", "4.2",
         "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
