@@ -335,7 +335,7 @@ def write_script(topic_info: dict[str, Any]) -> dict[str, Any]:
     ex_script = (SKILL_DIR / "styles" / style / "example" / "script.json").read_text(encoding="utf-8")
 
     voice_default = "am_michael"
-    speed_default = 1.08
+    speed_default = 1.09
     music_default = topic_info.get("music_mood") if topic_info.get("music_mood") in ALLOWED_MUSIC else "bed"
 
     gem_prompt = f"""Write a complete `script.json` for a {style} YouTube Short on:
@@ -350,13 +350,15 @@ Style rules excerpt:
 Reference `script.json` format (study pacing, conversational flow, and caption chunking):
 {ex_script}
 
-STRICT SCRIPT RULES:
-1. 90 to 112 spoken words total (~32 to 42 seconds). Conversational US English, like telling a friend a wild true fact ("Well,", "which means", "but if", "except").
-2. 9 to 12 lines. A line = ONE VISUAL CUT (1.5-3.5 s), NOT always a full sentence—split longer sentences across 2 lines at natural pauses (commas, "and", "where").
-3. Write ALL numbers in `text` the way they're spoken ("seven", "twenty four", "one hundred"), NEVER digits in `text`! Digits are fine in `caps` ("7", "24").
-4. Every line's `caps` splits into 1-3 word chunks with `|` and marks ONE keyword with `*` (gold) or `!` (danger red) or `~` (science cyan) — e.g. "IF YOU *FALL | INTO A *BLACK | !HOLE". Keep natural grammar in `caps` (never drop articles so it sounds broken like "HERE IS TWIST"; write "HERE'S THE *TWIST").
-5. Last line must deliver a punchy twist/loop back to the opening question.
-6. Set "voice": "{voice_default}", "speed": {speed_default}, "lead": 0.12, "outro": 0.42, "gap": 0.16, "music": "{music_default}".
+STRICT SCRIPT RULES (ZERO-SWIPE-AWAY HOOK & LOOP):
+1. **0-1.5s SCROLL-STOP LINE 0:** Line 0 MUST be **5 to 9 words MAX** delivering an immediate shocking premise, paradox, or physical visual ("This tiny bone is built to snap." / "One tick bite bans red meat forever."). NEVER open with slow throat-clearing ("We've all heard...", "Did you know...", "Imagine if...", "Have you ever wondered...", "Scientists recently discovered...").
+2. **Instant Escalation:** Line 1 (~1.6s-3.2s) immediately deepens the mechanism or visual stake.
+3. 85 to 108 spoken words total (~30 to 40 seconds). Conversational US English, like telling a friend a wild true fact ("Well,", "which means", "but if", "except").
+4. 9 to 12 lines. A line = ONE VISUAL CUT (1.4-3.3 s), NOT always a full sentence—split longer sentences across 2 lines at natural pauses (commas, "and", "where").
+5. Write ALL numbers in `text` the way they're spoken ("seven", "twenty four", "one hundred"), NEVER digits in `text`! Digits are fine in `caps` ("7", "24").
+6. Every line's `caps` splits into 1-3 word chunks with `|` and marks ONE keyword with `*` (gold) or `!` (danger red) or `~` (science cyan) — e.g. "IF YOU *FALL | INTO A *BLACK | !HOLE". Keep natural grammar in `caps` (never drop articles so it sounds broken like "HERE IS TWIST"; write "HERE'S THE *TWIST").
+7. **Seamless Loop Ending:** Last line ends on a punchy cliffhanger or circular bridge that loops cleanly right back into Line 0 on replay!
+8. Set "voice": "{voice_default}", "speed": {speed_default}, "lead": 0.08, "outro": 0.22, "gap": 0.14, "music": "{music_default}".
 
 Return ONLY valid JSON for `script.json`."""
 
@@ -376,11 +378,13 @@ Return ONLY valid JSON for `script.json`."""
 {json.dumps(draft, indent=2)}
 
 Check every rule:
+- Line 0 MUST be <= 9 words with zero throat-clearing (cut "We've all heard...", "Did you know...", "Imagine if...") so narration hooks within 1.5 seconds!
+- Last line must connect cleanly back into Line 0 for a seamless replay loop.
 - No digits in any line's `text` (convert any digits like 3, 100, 1998 to spoken words like "three", "one hundred", "nineteen ninety eight").
-- 90-115 total words across `lines[].text`.
+- 85-108 total words across `lines[].text`.
 - Every `caps` chunk has 1-3 words, natural English (fix broken phrases like "HERE IS TWIST" -> "HERE'S THE *TWIST"), and EXACTLY ONE `*`/`!`/`~` marker per chunk.
 - Conversational flow (no robotic fragment sentences).
-- Keep `voice`: "{voice_default}", `speed`: {speed_default}, `lead`: 0.35, `outro`: 0.85, `gap`: 0.18, `music`: "{music_default}".
+- Keep `voice`: "{voice_default}", `speed`: {speed_default}, `lead`: 0.08, `outro`: 0.22, `gap`: 0.14, `music`: "{music_default}".
 
 Return ONLY the final corrected valid JSON object."""
 
@@ -405,12 +409,12 @@ Return ONLY the final corrected valid JSON object."""
         except Exception:
             print("[write_script] Polish JSON parse failed on both models; using validated draft.")
             final_script = draft
-    final_script.setdefault("voice", voice_default)
-    final_script.setdefault("speed", speed_default)
-    final_script.setdefault("lead", 0.35)
-    final_script.setdefault("outro", 0.85)
-    final_script.setdefault("gap", 0.18)
-    final_script.setdefault("music", music_default)
+    final_script["voice"] = final_script.get("voice") or voice_default
+    final_script["speed"] = float(final_script.get("speed") or speed_default)
+    final_script["lead"] = 0.08
+    final_script["outro"] = 0.22
+    final_script["gap"] = 0.14
+    final_script["music"] = music_default
     return _sanitize_script_caps(final_script)
 
 
@@ -460,6 +464,7 @@ CORE STUDIO V4 PRINCIPLES — WATCH-WITH-SOUND-OFF ILLUSTRATED STORYTELLING:
   - NEVER draw a second sun when using `K.skyScene(t)` (pass `sun: false` to `K.skyScene` if the shot animates its own sun!).
   - NEVER cover Tony's face or chest with a stopwatch, pill, Earth, or floating label!
 - NEVER repeat the same environment (`K.labScene`, `K.room`, `K.xray`, `K.spaceScene`, `K.oceanScene`, `K.abyssScene`, `K.bloodstreamScene`, `K.blueprintScene`, `K.skyScene`, `K.macroBg`, `K.insideStomach`, `K.splitScreen`) on two consecutive shots.
+- **S01 SCROLL-STOP HOOK MANDATE (0.00s–1.8s):** NEVER start `S01` with Tony standing passively alone! Shot 0 (`t = 0.00s`) MUST show Tony (`K.man`, `eyes: 'wide'` or `'squint'`, dynamic pose `ARM.shrug`/`ARM.point`) beside a **LARGE pulsing/moving hero prop or danger effect** (`K.sprite`, `K.xrayHotspot`, `K.explosion`, or active `xrayMix` scan) ALREADY animating on Frame 0 so viewers don't swipe away!
 - Every `header_pill` must be `1-3` uppercase words at `(K.SAFE.cx, K.SAFE.pillY)`.
 
 Return ONLY a valid JSON object:
@@ -574,7 +579,7 @@ EXACT AVAILABLE WORDS FOR `Wd(word, line)` (`data/words.txt`):
 HARD STUDIO QUALITY & TECHNICAL RULES:
 1. Must export `export function buildShots()` returning `{{ shots: S, cues: CUES }}`.
 2. Create ONE shot per line (`S01` at `0`, `S02` at `cut(1)`, ..., up to `S{n_lines:02d}` at `cut({n_lines - 1})`).
-3. **USE 3-LAYER PARALLAX** (`drawBg(lt, d, t)`, `drawMid(lt, d, t)`, `drawFg(lt, d, t)`) on major scenes! Put environment backgrounds (`K.labScene`, `K.spaceScene`, `K.oceanScene`, `K.abyssScene`, `K.bloodstreamScene`, `K.blueprintScene`, `K.skyScene`, `K.room`, `K.xray`, `K.macroBg`, `K.insideStomach`) in `drawBg`, secondary depth elements/glows in `drawMid`, and focal props + Tony + `K.pill` in `drawFg`.
+3. **USE 3-LAYER PARALLAX & FRAME-0 HOOK MOTION** (`drawBg(lt, d, t)`, `drawMid(lt, d, t)`, `drawFg(lt, d, t)`): Put environment backgrounds in `drawBg`, secondary depth elements/glows in `drawMid`, and focal props + Tony + `K.pill` in `drawFg`. Ensure `S01` is ALREADY in motion at `lt = 0` with an expressive `K.man` (`eyes: 'wide'`, `t`, `rim: 'cyan'`), a big `320–440px` scrolling/pulsing hero prop, and a `pop`/`whoosh` cue right at `0.02s` to kill swipe-away!
 4. **USE `K.sprite(...)` / `K.asset(...)` / `kit.js` PROPS INSTEAD OF CRUDE BOXES/OVALS!**
    - Available `K.sprite` / `K.asset` vector names: {CURATED_SVG_ASSETS}.
    - Every focal prop MUST be large and clear (`280–480px`, e.g. `K.sprite('lanternfish', x, y, 420, {{ t, bob: true, rim: 'cyan' }})` or `s >= 1.25`).
@@ -1042,6 +1047,9 @@ def sanitize_cues(proj: Path) -> None:
             except (TypeError, ValueError):
                 del c["dur"]
         clean_cues.append(c)
+    # Ensure an immediate scroll-stop SFX cue lands right at 0.02s so audio grabs attention before 0.2s
+    if not any(float(c.get("t", 99.0)) <= 0.15 for c in clean_cues):
+        clean_cues.insert(0, {"t": 0.02, "type": "whoosh", "gain": 0.72})
     cues_doc["cues"] = clean_cues
     cues_path.write_text(json.dumps(cues_doc, indent=1), encoding="utf-8")
 
@@ -1205,8 +1213,8 @@ def main() -> None:
             for v in history.get("videos", [])
             if v.get("format", "short") == "short" and v.get("privacy") in ("public", "scheduled")
         }
-        publish_at = next_peak_publish_at(hour_utc=21, minute_utc=0, min_lead_minutes=30, occupied_dates=occupied_dates)
-        print(f"[schedule] Scheduling Short to go PUBLIC at {publish_at} (4:00 PM EST / 1:00 PM PST)", flush=True)
+        publish_at = next_peak_publish_at(hour_utc=20, minute_utc=0, min_lead_minutes=30, occupied_dates=occupied_dates)
+        print(f"[schedule] Scheduling Short to go PUBLIC at {publish_at} (3:00 PM EST / 12:00 PM PST)", flush=True)
 
     print(f"[6/6] Uploading Short to YouTube ({'scheduled:' + publish_at if publish_at else privacy})...", flush=True)
     try:

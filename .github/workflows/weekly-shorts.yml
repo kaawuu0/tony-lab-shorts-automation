@@ -2,7 +2,7 @@ name: Daily US Shorts Automation
 
 on:
   schedule:
-    # Run daily at 17:00 UTC (12:00 PM EST) so YouTube finishes HD/Shorts processing before scheduled 21:00 UTC (4:00 PM EST) public release
+    # Run daily at 17:00 UTC (12:00 PM EST) so YouTube finishes HD/Shorts processing ~3h before scheduled 20:00 UTC (3:00 PM EST) public release
     - cron: "0 17 * * *"
   workflow_dispatch:
     inputs:
@@ -28,7 +28,7 @@ on:
           - unlisted
           - private
       publish_mode:
-        description: "Schedule public release at 21:00 UTC (4 PM EST) once/day or publish immediately"
+        description: "Schedule public release at 20:00 UTC (3 PM EST / 12 PM PST) once/day or publish immediately"
         required: false
         default: "schedule"
         type: choice

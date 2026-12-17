@@ -25,7 +25,7 @@ def main() -> None:
     updated = 0
     for v in unlisted:
         vid = v["video_id"]
-        publish_at = next_peak_publish_at(hour_utc=21, minute_utc=0, min_lead_minutes=30, occupied_dates=occupied_dates)
+        publish_at = next_peak_publish_at(hour_utc=20, minute_utc=0, min_lead_minutes=30, occupied_dates=occupied_dates)
         occupied_dates.add(publish_at[:10])
         try:
             update_video_schedule(vid, privacy_status="public", publish_at=publish_at)

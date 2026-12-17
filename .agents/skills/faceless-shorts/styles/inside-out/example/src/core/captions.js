@@ -45,7 +45,7 @@ export function buildCaptions(script) {
         wi = Math.min(ws.length - 1, wi + 1);
         return { txt: clean, hi: tok === 'gold', tok, s: match.s, e: match.e };
       });
-      caps.push({ line: i, s: ws[idx].s - 0.05, words });
+      caps.push({ line: i, s: (i === 0 && j === 0) ? 0 : ws[idx].s - 0.05, words });
     });
   });
   caps.forEach((c, k) => {

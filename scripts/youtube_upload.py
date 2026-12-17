@@ -68,7 +68,7 @@ def _get_access_token() -> str:
 
 def next_peak_publish_at(
     *,
-    hour_utc: int = 21,
+    hour_utc: int = 20,
     minute_utc: int = 0,
     min_lead_minutes: int = 30,
     occupied_dates: set[str] | None = None,
@@ -76,7 +76,7 @@ def next_peak_publish_at(
 ) -> str:
     """Return the next open daily peak UTC timestamp (ISO-8601 Z) for YouTube scheduled publishing.
 
-    Default 21:00 UTC = 4:00 PM EST / 1:00 PM PST (US Shorts afternoon/evening peak).
+    Default 20:00 UTC = 3:00 PM EST / 12:00 PM PST (optimal US Shorts feed ramp-up window).
     Ensures at least `min_lead_minutes` lead time and skips dates already in `occupied_dates`.
     """
     now = datetime.now(timezone.utc)

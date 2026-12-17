@@ -178,9 +178,11 @@ function draw(t) {
   }
 
   ctx.globalAlpha = 1; ctx.letterSpacing = '0px';
-  // fade from / to black on the first and last 0.25 s
-  const fade = Math.min(clamp(t / 0.25), clamp((T.dur - t) / 0.35));
-  if (fade < 1) { ctx.fillStyle = '#000'; ctx.globalAlpha = 1 - fade; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
+  // Keep 9:16 Shorts at 100% brightness on Frame 0 (no black fade-in/out so Shorts don't get swiped and loop cleanly)
+  if (IS_WIDE) {
+    const fade = Math.min(clamp(t / 0.25), clamp((T.dur - t) / 0.35));
+    if (fade < 1) { ctx.fillStyle = '#000'; ctx.globalAlpha = 1 - fade; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
+  }
   drawCaption(t);
 }
 
