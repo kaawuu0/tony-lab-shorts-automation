@@ -83,7 +83,7 @@ async function openPage(port) {
     if (st === true) break;
     if (typeof st === 'string') throw new Error('boot failed: ' + st + '\n' + logs.join('\n'));
     if (i > 30 && logs.length) throw new Error('boot failed (module/runtime error):\n' + logs.join('\n'));
-    if (i > 1200) throw new Error('boot timeout\n' + logs.join('\n'));
+    if (i > 300) throw new Error('boot timeout\n' + logs.join('\n'));
     await sleep(100);
   }
   const close = () => { try { ws.close(); } catch {} chrome.kill('SIGKILL'); setTimeout(() => { try { fs.rmSync(prof, { recursive: true, force: true }); } catch {} }, 300); };

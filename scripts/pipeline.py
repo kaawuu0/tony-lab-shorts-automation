@@ -1097,10 +1097,21 @@ def produce_segment(
     print(f"[4/6] Generating Studio V4 3-layer animation (src/shots.js, aspect={aspect})...", flush=True)
     qa_ok, qa_score = generate_and_verify_shots(proj, style, topic_info, aspect=aspect, storyboard=pre_board)
     if not qa_ok and qa_score < 7:
+        shots_file = proj / "src" / "shots.js"
+        verified_backup = shots_file.read_text(encoding="utf-8")
         print(f"[qa-retry] Vision QA score {qa_score}/10 too low; running 1 fresh storyboard+shots pass...", flush=True)
-        qa_ok2, qa_score2 = generate_and_verify_shots(proj, style, topic_info, aspect=aspect)
-        if qa_score2 >= qa_score:
-            qa_ok, qa_score = qa_ok2, qa_score2
+        try:
+            qa_ok2, qa_score2 = generate_and_verify_shots(proj, style, topic_info, aspect=aspect)
+            if qa_score2 >= qa_score:
+                qa_ok, qa_score = qa_ok2, qa_score2
+            else:
+                shots_file.write_text(verified_backup, encoding="utf-8")
+                _run(["node", "tools/capture.mjs", "cues"], cwd=proj)
+        except Exception as exc:
+            print(f"[qa-retry] fresh pass failed ({exc}); restoring verified {qa_score}/10 shots.js", flush=True)
+            shots_file.write_text(verified_backup, encoding="utf-8")
+            _run(["node", "tools/capture.mjs", "check"], cwd=proj)
+            _run(["node", "tools/capture.mjs", "cues"], cwd=proj)
     sanitize_cues(proj)
 
     if not no_voice:
