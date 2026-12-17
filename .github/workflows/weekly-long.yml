@@ -2,8 +2,8 @@ name: Weekly US Long-Form Automation
 
 on:
   schedule:
-    # Weekly US Long-Form peak binge window (Saturday 15:00 UTC = 10 AM EST / 7 AM PST)
-    - cron: "0 15 * * 6"
+    # Weekly US Long-Form: render at 12:00 UTC Saturday and schedule YouTube public release at 15:00 UTC (10 AM EST)
+    - cron: "0 12 * * 6"
   workflow_dispatch:
     inputs:
       topic:
@@ -25,6 +25,14 @@ on:
           - public
           - unlisted
           - private
+      publish_mode:
+        description: "Schedule public release at Saturday 15:00 UTC (10 AM EST) or publish immediately"
+        required: false
+        default: "schedule"
+        type: choice
+        options:
+          - schedule
+          - immediate
       dry_run:
         description: "Render 1920x1080 video & thumbnail without uploading"
         required: false
@@ -211,10 +219,11 @@ jobs:
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
           PRIVACY_INPUT: ${{ inputs.privacy_status || 'public' }}
+          PUBLISH_MODE_INPUT: ${{ inputs.publish_mode || 'schedule' }}
           DRY_RUN_INPUT: ${{ inputs.dry_run || false }}
         run: |
           PLAN_FILE=$(find matrix_in -name episode_plan.json | head -n 1)
-          ARGS=(--assemble-from matrix_in --plan-file "$PLAN_FILE" --privacy "$PRIVACY_INPUT" --out-dir artifacts_out)
+          ARGS=(--assemble-from matrix_in --plan-file "$PLAN_FILE" --privacy "$PRIVACY_INPUT" --publish-mode "$PUBLISH_MODE_INPUT" --out-dir artifacts_out)
           if [ "$DRY_RUN_INPUT" = "true" ]; then
             ARGS+=(--dry-run)
           fi

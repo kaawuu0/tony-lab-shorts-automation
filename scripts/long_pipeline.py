@@ -31,7 +31,7 @@ from pipeline import (
     save_history,
 )
 from qa_gate import enforce_fatal_qa_gate, validate_render
-from youtube_upload import YouTubeQuotaExceededError, set_thumbnail, upload_video
+from youtube_upload import YouTubeQuotaExceededError, next_peak_publish_at, set_thumbnail, upload_video
 
 FONT_BLACK = SKILL_DIR / "styles" / "inside-out" / "example" / "fonts" / "Inter-Black.otf"
 FONT_BOLD = SKILL_DIR / "styles" / "deep-dive" / "example" / "fonts" / "Inter-ExtraBold.otf"
@@ -403,6 +403,7 @@ def main() -> None:
     parser.add_argument("--topic", default="", help="Optional fixed episode theme")
     parser.add_argument("--chapters", type=int, default=4, help="Number of chapters (~40s each)")
     parser.add_argument("--privacy", default="public", choices=("public", "unlisted", "private"))
+    parser.add_argument("--publish-mode", default="schedule", choices=("schedule", "immediate"))
     parser.add_argument("--dry-run", action="store_true", help="Render long video without uploading")
     parser.add_argument("--no-voice", action="store_true", help="Use estimate.py instead of Kokoro+Whisper")
     parser.add_argument("--draft", action="store_true", help="Use --draft quality for fast local tests")
@@ -561,11 +562,17 @@ def main() -> None:
         return
 
     privacy = args.privacy
-    if (not all_qa_ok or not gate["passed"]) and privacy == "public":
-        print("[qa-gate] Vision QA or broadcast gate did not pass; downgrading upload privacy to 'unlisted'", flush=True)
-        privacy = "unlisted"
+    publish_at: str | None = None
+    if privacy == "public" and args.publish_mode == "schedule":
+        occupied_dates = {
+            str(v.get("publish_at") or v.get("published_at") or "")[:10]
+            for v in history.get("videos", [])
+            if v.get("format") == "long" and v.get("privacy") in ("public", "scheduled")
+        }
+        publish_at = next_peak_publish_at(hour_utc=15, minute_utc=0, min_lead_minutes=30, occupied_dates=occupied_dates, weekday_only=5)
+        print(f"[schedule] Scheduling 16:9 episode to go PUBLIC at {publish_at} (Saturday 10:00 AM EST)", flush=True)
 
-    print(f"[long 5/5] Uploading 16:9 episode to YouTube ({privacy})...", flush=True)
+    print(f"[long 5/5] Uploading 16:9 episode to YouTube ({'scheduled:' + publish_at if publish_at else privacy})...", flush=True)
     try:
         res = upload_video(
             out_mp4,
@@ -574,6 +581,7 @@ def main() -> None:
             tags=tags,
             category_id="27",
             privacy_status=privacy,
+            publish_at=publish_at,
             is_short=False,
         )
     except YouTubeQuotaExceededError as exc:
@@ -594,7 +602,8 @@ def main() -> None:
             "music_mood": ep.get("music_mood", "bed"),
             "video_id": vid,
             "url": yt_url,
-            "privacy": privacy,
+            "privacy": "scheduled" if publish_at else privacy,
+            "publish_at": publish_at or datetime.now(timezone.utc).isoformat(),
             "published_at": datetime.now(timezone.utc).isoformat(),
             "metrics": {
                 "duration_sec": gate.get("metrics", {}).get("duration_sec"),

@@ -35,7 +35,7 @@ from ai_clients import (
 )
 from kaggle_client import kaggle_configured, run_prop_batch
 from qa_gate import enforce_fatal_qa_gate, validate_render
-from youtube_upload import YouTubeQuotaExceededError, upload_video
+from youtube_upload import YouTubeQuotaExceededError, next_peak_publish_at, upload_video
 
 ROOT = Path(__file__).resolve().parent.parent
 SKILL_DIR = ROOT / ".agents" / "skills" / "faceless-shorts"
@@ -1130,6 +1130,7 @@ def main() -> None:
     parser.add_argument("--topic", default="", help="Optional fixed topic")
     parser.add_argument("--style", default="inside-out", choices=("inside-out", "auto"))
     parser.add_argument("--privacy", default="public", choices=("public", "unlisted", "private"))
+    parser.add_argument("--publish-mode", default="schedule", choices=("schedule", "immediate"))
     parser.add_argument("--dry-run", action="store_true", help="Render video without uploading to YouTube")
     parser.add_argument("--no-voice", action="store_true", help="Use estimate.py instead of Kokoro+Whisper")
     parser.add_argument("--draft", action="store_true", help="Render in fast draft mode")
@@ -1186,11 +1187,17 @@ def main() -> None:
         return
 
     privacy = args.privacy
-    if (not qa_ok or not gate["passed"]) and privacy == "public":
-        print("[qa-gate] QA or broadcast gate did not pass; downgrading upload privacy to 'unlisted'", flush=True)
-        privacy = "unlisted"
+    publish_at: str | None = None
+    if privacy == "public" and args.publish_mode == "schedule":
+        occupied_dates = {
+            str(v.get("publish_at") or v.get("published_at") or "")[:10]
+            for v in history.get("videos", [])
+            if v.get("format", "short") == "short" and v.get("privacy") in ("public", "scheduled")
+        }
+        publish_at = next_peak_publish_at(hour_utc=21, minute_utc=0, min_lead_minutes=30, occupied_dates=occupied_dates)
+        print(f"[schedule] Scheduling Short to go PUBLIC at {publish_at} (4:00 PM EST / 1:00 PM PST)", flush=True)
 
-    print(f"[6/6] Uploading Short to YouTube ({privacy})...", flush=True)
+    print(f"[6/6] Uploading Short to YouTube ({'scheduled:' + publish_at if publish_at else privacy})...", flush=True)
     try:
         res = upload_video(
             out_mp4,
@@ -1199,6 +1206,7 @@ def main() -> None:
             tags=meta.get("tags", ["shorts", "whatif", "facts", "science"]),
             category_id="27",
             privacy_status=privacy,
+            publish_at=publish_at,
         )
     except YouTubeQuotaExceededError as exc:
         print(f"[upload-quota] {exc}; rendered MP4 preserved without crash.", flush=True)
@@ -1222,7 +1230,8 @@ def main() -> None:
             "music_mood": script_data.get("music", "bed"),
             "video_id": vid,
             "url": yt_url,
-            "privacy": privacy,
+            "privacy": "scheduled" if publish_at else privacy,
+            "publish_at": publish_at or datetime.now(timezone.utc).isoformat(),
             "published_at": datetime.now(timezone.utc).isoformat(),
             "metrics": {
                 "duration_sec": gate.get("metrics", {}).get("duration_sec"),

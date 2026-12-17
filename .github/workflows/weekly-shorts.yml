@@ -2,8 +2,8 @@ name: Daily US Shorts Automation
 
 on:
   schedule:
-    # Daily US Shorts peak ramp-up (20:00 UTC = 3 PM EST / 12 PM PST)
-    - cron: "0 20 * * *"
+    # Run daily at 17:00 UTC (12:00 PM EST) so YouTube finishes HD/Shorts processing before scheduled 21:00 UTC (4:00 PM EST) public release
+    - cron: "0 17 * * *"
   workflow_dispatch:
     inputs:
       topic:
@@ -27,6 +27,14 @@ on:
           - public
           - unlisted
           - private
+      publish_mode:
+        description: "Schedule public release at 21:00 UTC (4 PM EST) once/day or publish immediately"
+        required: false
+        default: "schedule"
+        type: choice
+        options:
+          - schedule
+          - immediate
       dry_run:
         description: "Render video & inspect without uploading to YouTube"
         required: false
@@ -118,10 +126,11 @@ jobs:
           TOPIC_INPUT: ${{ inputs.topic || '' }}
           STYLE_INPUT: ${{ inputs.style || 'inside-out' }}
           PRIVACY_INPUT: ${{ inputs.privacy_status || 'public' }}
+          PUBLISH_MODE_INPUT: ${{ inputs.publish_mode || 'schedule' }}
           DRY_RUN_INPUT: ${{ inputs.dry_run || false }}
           USE_KAGGLE_INPUT: ${{ inputs.use_kaggle || false }}
         run: |
-          ARGS=(--style "$STYLE_INPUT" --privacy "$PRIVACY_INPUT" --out-dir artifacts_out)
+          ARGS=(--style "$STYLE_INPUT" --privacy "$PRIVACY_INPUT" --publish-mode "$PUBLISH_MODE_INPUT" --out-dir artifacts_out)
           if [ -n "$TOPIC_INPUT" ]; then
             ARGS+=(--topic "$TOPIC_INPUT")
           fi
@@ -133,6 +142,9 @@ jobs:
           fi
           set -o pipefail
           python3 scripts/pipeline.py "${ARGS[@]}" | tee run_output.log
+          if [ "$DRY_RUN_INPUT" != "true" ] && [ "$PRIVACY_INPUT" = "public" ]; then
+            python3 scripts/publish_unlisted.py | tee -a run_output.log
+          fi
 
       - name: Save updated topic history to repository (conflict-safe)
         if: ${{ success() }}
@@ -147,7 +159,7 @@ jobs:
         if: always()
         run: |
           echo "### The Tony Lab Daily Short Run" >> "$GITHUB_STEP_SUMMARY"
-          grep -E "^\[(topic|meta|uploaded|done|qa-gate)" run_output.log | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY" || true
+          grep -E "^\[(topic|meta|schedule|uploaded|done|qa-gate|publish-unlisted)" run_output.log | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY" || true
 
       - name: Upload rendered Short, contact sheet & metadata artifacts
         if: always()

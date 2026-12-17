@@ -8,12 +8,14 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 from youtube_oauth import refresh_access_token
 
 UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos"
+VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos"
 THUMB_URL = "https://www.googleapis.com/upload/youtube/v3/thumbnails/set"
 CHUNK_SIZE = 4 * 1024 * 1024  # 4 MiB (multiple of 256 KiB required by YouTube resumable API)
 
@@ -64,6 +66,32 @@ def _get_access_token() -> str:
     raise RuntimeError(f"YouTube OAuth refresh failed after retries: {last_err}")
 
 
+def next_peak_publish_at(
+    *,
+    hour_utc: int = 21,
+    minute_utc: int = 0,
+    min_lead_minutes: int = 30,
+    occupied_dates: set[str] | None = None,
+    weekday_only: int | None = None,
+) -> str:
+    """Return the next open daily peak UTC timestamp (ISO-8601 Z) for YouTube scheduled publishing.
+
+    Default 21:00 UTC = 4:00 PM EST / 1:00 PM PST (US Shorts afternoon/evening peak).
+    Ensures at least `min_lead_minutes` lead time and skips dates already in `occupied_dates`.
+    """
+    now = datetime.now(timezone.utc)
+    taken = occupied_dates or set()
+    candidate = now.replace(hour=hour_utc, minute=minute_utc, second=0, microsecond=0)
+    if candidate < now + timedelta(minutes=min_lead_minutes):
+        candidate += timedelta(days=1)
+    for _ in range(30):
+        day_str = candidate.strftime("%Y-%m-%d")
+        if day_str not in taken and (weekday_only is None or candidate.weekday() == weekday_only):
+            return candidate.strftime("%Y-%m-%dT%H:%M:%SZ")
+        candidate += timedelta(days=1)
+    return candidate.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def upload_video(
     video_path: Path,
     *,
@@ -72,6 +100,7 @@ def upload_video(
     tags: list[str],
     category_id: str = "27",
     privacy_status: str = "public",
+    publish_at: str | None = None,
     notify_subscribers: bool = True,
     is_short: bool = True,
 ) -> dict[str, Any]:
@@ -86,6 +115,17 @@ def upload_video(
     if is_short and "#shorts" not in clean_desc.lower():
         clean_desc = f"{clean_desc}\n\n#shorts"
 
+    # YouTube Data API requires privacyStatus='private' when publishAt is set; YouTube flips it to 'public' at publishAt.
+    status_obj: dict[str, Any] = {
+        "privacyStatus": "private" if publish_at else privacy_status,
+        "selfDeclaredMadeForKids": False,
+        "embeddable": True,
+        "publicStatsViewable": True,
+        "notifySubscribers": notify_subscribers,
+    }
+    if publish_at:
+        status_obj["publishAt"] = publish_at
+
     metadata = {
         "snippet": {
             "title": title[:100],
@@ -95,13 +135,7 @@ def upload_video(
             "defaultLanguage": "en",
             "defaultAudioLanguage": "en-US",
         },
-        "status": {
-            "privacyStatus": privacy_status,
-            "selfDeclaredMadeForKids": False,
-            "embeddable": True,
-            "publicStatsViewable": True,
-            "notifySubscribers": notify_subscribers,
-        },
+        "status": status_obj,
     }
 
     init_params = urllib.parse.urlencode({"uploadType": "resumable", "part": "snippet,status"})
@@ -233,3 +267,35 @@ def set_thumbnail(video_id: str, image_path: Path, access_token: str | None = No
             print(f"[thumbnail] skipped non-fatal error: {exc}", flush=True)
             return False
     return False
+
+
+def update_video_schedule(
+    video_id: str,
+    *,
+    privacy_status: str = "public",
+    publish_at: str | None = None,
+) -> dict[str, Any]:
+    """Update a YouTube video's privacy or schedule it to go public at `publish_at` (ISO-8601 UTC)."""
+    tok = _get_access_token()
+    status_obj: dict[str, Any] = {
+        "privacyStatus": "private" if publish_at else privacy_status,
+        "selfDeclaredMadeForKids": False,
+        "embeddable": True,
+        "publicStatsViewable": True,
+    }
+    if publish_at:
+        status_obj["publishAt"] = publish_at
+
+    payload = json.dumps({"id": video_id, "status": status_obj}).encode("utf-8")
+    params = urllib.parse.urlencode({"part": "status"})
+    req = urllib.request.Request(
+        f"{VIDEOS_URL}?{params}",
+        data=payload,
+        headers={
+            "Authorization": f"Bearer {tok}",
+            "Content-Type": "application/json; charset=UTF-8",
+        },
+        method="PUT",
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return json.loads(resp.read().decode("utf-8"))
