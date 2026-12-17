@@ -144,6 +144,57 @@
         "Mayo Clinic, 'Clavicle fracture (broken collarbone)' (common injury mechanism and anatomy)",
         "Britannica, 'Clavicle' (structural role and horizontal orientation in the human skeleton)"
       ]
+    },
+    {
+      "schema_version": 2,
+      "format": "short",
+      "topic": "The Meat-Switch Tick",
+      "title": "One tick bite that turns you vegan forever",
+      "style": "inside-out",
+      "music_mood": "pulse",
+      "video_id": "igwXZzZyzSk",
+      "url": "https://www.youtube.com/shorts/igwXZzZyzSk",
+      "privacy": "scheduled",
+      "publish_at": "2026-12-18T20:00:00Z",
+      "published_at": "2026-12-17T18:02:23.198674+00:00",
+      "metrics": {
+        "duration_sec": 38.7,
+        "lufs": -14.04,
+        "true_peak_dbtp": -1.99,
+        "lra_lu": 1.4,
+        "qa_gate_passed": true,
+        "vision_qa_ok": false,
+        "render_wall_sec": 1880.8,
+        "props_used": [
+          "dna_double_helix",
+          "human_neuron_synapse",
+          "hydraulic_anvil_press",
+          "marine_krill_cluster",
+          "mri_brain_cutaway",
+          "nuclear_fusion_core",
+          "solar_flare_corona",
+          "tardigrade_waterbear",
+          "tectonic_crust_slice",
+          "tick"
+        ],
+        "ai_calls": {
+          "gemini_ok": 22,
+          "gemini_err": 30,
+          "nvidia_ok": 6,
+          "nvidia_err": 2,
+          "models_used": [
+            "gemini/gemini-3-flash-preview",
+            "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
+            "gemini/gemini-flash-latest",
+            "gemini/gemini-3.5-flash",
+            "gemini/gemini-3.5-flash-lite"
+          ]
+        }
+      },
+      "sources": [
+        "CDC, 'Alpha-gal Syndrome' (lone star tick bites can cause red meat allergies)",
+        "Mayo Clinic, 'Alpha-gal syndrome' (immune system produces antibodies to alpha-gal sugar found in mammals)"
+      ]
     }
   ]
 }
