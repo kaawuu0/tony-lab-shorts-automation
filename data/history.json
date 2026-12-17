@@ -93,6 +93,57 @@
         "LiveScience - Getting an IUD placed can be excruciating \u2014 new scientific reviews analyze pain relief",
         "Mayo Clinic - Vasovagal syncope: Causes and Symptoms"
       ]
+    },
+    {
+      "schema_version": 2,
+      "format": "short",
+      "topic": "Why Your Collarbone is a Safety Fuse",
+      "title": "Why Your Collarbone Is Designed to Snap",
+      "style": "inside-out",
+      "music_mood": "pulse",
+      "video_id": "hrsmT8gLiw8",
+      "url": "https://www.youtube.com/shorts/hrsmT8gLiw8",
+      "privacy": "scheduled",
+      "publish_at": "2026-12-17T21:00:00Z",
+      "published_at": "2026-12-17T09:47:53.740949+00:00",
+      "metrics": {
+        "duration_sec": 42.9,
+        "lufs": -14.02,
+        "true_peak_dbtp": -1.92,
+        "lra_lu": 1.8,
+        "qa_gate_passed": true,
+        "vision_qa_ok": false,
+        "render_wall_sec": 1393.6,
+        "props_used": [
+          "bone",
+          "car",
+          "dataField",
+          "gearSystem",
+          "lightningCloud",
+          "lock",
+          "loupe",
+          "shield",
+          "skull",
+          "trophy"
+        ],
+        "ai_calls": {
+          "gemini_ok": 22,
+          "gemini_err": 45,
+          "nvidia_ok": 7,
+          "nvidia_err": 0,
+          "models_used": [
+            "gemini/gemini-3-flash-preview",
+            "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
+            "gemini/gemini-3.5-flash",
+            "gemini/gemini-3.5-flash-lite",
+            "gemini/gemini-flash-latest"
+          ]
+        }
+      },
+      "sources": [
+        "Mayo Clinic, 'Clavicle fracture (broken collarbone)' (common injury mechanism and anatomy)",
+        "Britannica, 'Clavicle' (structural role and horizontal orientation in the human skeleton)"
+      ]
     }
   ]
 }
