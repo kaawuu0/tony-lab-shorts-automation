@@ -705,6 +705,10 @@ def _autofix_shots_js(proj: Path, topic_text: str = "") -> None:
         code,
     )
 
+    # 6. Map common hallucinated K.* helpers to real kit.js exports
+    code = re.sub(r"\bK\.gridScene\s*\(", "K.blueprintScene(", code)
+    code = re.sub(r"\bK\.(?:spark|sparks)\s*\(", "K.burst(", code)
+
     shots_path.write_text(code, encoding="utf-8")
 
 
@@ -718,6 +722,24 @@ def _shots_has_visuals(code: str) -> bool:
     )
 
 
+MIN_PUBLISH_QA_SCORE = 6
+
+VALID_KIT_EXPORTS = frozenset({
+    "asset", "ASSET_NAMES", "SAFE", "IS_WIDE", "spring", "springPop", "squash",
+    "shadowPill", "glow", "emitParticles", "particleField", "additiveGlow",
+    "registerSprites", "hasSprite", "sprite", "backdropImg", "gum", "stomach",
+    "stomachTop", "heart", "stopwatch", "calendar", "pill", "tag", "redX",
+    "arrow", "warning", "chomper", "burst", "speedLines", "shockLines", "room",
+    "xray", "insideStomach", "labScene", "skyScene", "spaceScene", "oceanScene",
+    "abyssScene", "bloodstreamScene", "blueprintScene", "macroBg", "splitScreen",
+    "brain", "cell", "earth", "gauge", "barCompare", "bolt", "flame", "drop",
+    "dotGrid", "timelinePill", "barChart", "explodedLayers", "xrayHotspot",
+    "makeGut", "gutTube", "ARM", "armPose", "MOUTH", "FOOD_PATH", "man",
+    "foodAt", "loupe", "counter", "compareCard", "progressRing", "planet",
+    "dna", "atom", "thermometer", "satellite", "circuitBoard", "explosion",
+    "lungs", "bowlingBall",
+})
+
 FOCAL_RE = re.compile(
     r"K\.(?:sprite|asset|man|planet|satellite|circuitBoard|explosion|bowlingBall|"
     r"dna|atom|thermometer|brain|heart|stomach|lungs|earth|loupe|compareCard|"
@@ -728,6 +750,13 @@ FOCAL_RE = re.compile(
 def _lint_shots_visuals(code: str, aspect: str = "9x16") -> list[str]:
     """Catch obvious layout/visual quality issues before rendering."""
     warnings: list[str] = []
+    unknown_kit = sorted({
+        m.group(1)
+        for m in re.finditer(r"\bK\.([A-Za-z_][A-Za-z0-9_]*)\b", code)
+        if m.group(1) not in VALID_KIT_EXPORTS
+    })
+    if unknown_kit:
+        warnings.append(f"Unknown kit.js helpers (not exported): {', '.join('K.' + k for k in unknown_kit)}.")
     shot_matches = list(re.finditer(r"id:\s*['\"](S\d+)['\"]", code))
     if not FOCAL_RE.search(code) or len(FOCAL_RE.findall(code)) < 4:
         warnings.append("Too few rich kit/sprite visual primitives across shots.")
@@ -817,7 +846,7 @@ def generate_and_verify_shots(
                 last_err = f"STDOUT:\n{chk.stdout}\nSTDERR:\n{chk.stderr}"
         if ok:
             lint_issues = _lint_shots_visuals(shots_path.read_text(encoding="utf-8"), aspect)
-            if lint_issues and attempt == 1:
+            if lint_issues and attempt <= 4:
                 print(f"[lint] static visual warnings (auto-improving): {lint_issues}", flush=True)
                 last_err = "STATIC VISUAL LINT WARNINGS:\n" + "\n".join(lint_issues)
                 ok = False
@@ -1141,6 +1170,11 @@ def produce_segment(
             shots_file.write_text(verified_backup, encoding="utf-8")
             _run(["node", "tools/capture.mjs", "check"], cwd=proj)
             _run(["node", "tools/capture.mjs", "cues"], cwd=proj)
+    (proj / "review").mkdir(parents=True, exist_ok=True)
+    (proj / "review" / "vision_qa.json").write_text(
+        json.dumps({"qa_ok": qa_ok, "qa_score": qa_score}, indent=2),
+        encoding="utf-8",
+    )
     sanitize_cues(proj)
 
     if not no_voice:
@@ -1226,6 +1260,18 @@ def main() -> None:
         print(f"[done] Dry run complete. Rendered: {out_mp4}", flush=True)
         return
 
+    qa_score = 0
+    vqa_path = proj / "review" / "vision_qa.json"
+    if vqa_path.exists():
+        qa_score = int(json.loads(vqa_path.read_text(encoding="utf-8")).get("qa_score", 0))
+    if args.privacy == "public" and qa_score < MIN_PUBLISH_QA_SCORE:
+        print(
+            f"[qa-floor] Vision QA score {qa_score}/10 < {MIN_PUBLISH_QA_SCORE}/10; "
+            f"refusing to publish low-quality Short to YouTube (artifact preserved at {out_mp4}).",
+            flush=True,
+        )
+        raise SystemExit(1)
+
     privacy = args.privacy
     publish_at: str | None = None
     if privacy == "public" and args.publish_mode == "schedule":
@@ -1280,6 +1326,7 @@ def main() -> None:
                 "lra_lu": gate.get("metrics", {}).get("lra"),
                 "qa_gate_passed": gate["passed"],
                 "vision_qa_ok": qa_ok,
+                "vision_qa_score": qa_score,
                 "render_wall_sec": round(time.time() - t_wall0, 1),
                 "props_used": props_used,
                 "ai_calls": get_ai_telemetry(),
