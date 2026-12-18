@@ -143,7 +143,7 @@ Rules:
 - Match the viewer's energy: answer science questions accurately, thank compliments warmly, or riff playfully on jokes.
 - Do NOT use hashtags, links, emojis spam (at most 1 emoji), or mention being an AI.
 - Output ONLY the reply text, nothing else."""
-    reply = call_gemini(prompt, temperature=0.5, max_tokens=160, fallback_nvidia=True).strip()
+    reply = call_gemini(prompt, temperature=0.5, max_tokens=1024, fallback_nvidia=True).strip()
     reply = reply.strip('"').strip("'").strip()
     if len(reply) > 300:
         reply = reply[:297].rstrip() + "..."
