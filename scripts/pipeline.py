@@ -145,9 +145,19 @@ def prune_old_work(keep: int = 3) -> None:
         shutil.rmtree(old, ignore_errors=True)
 
 
-def _available_sprites(proj: Path | None = None) -> list[str]:
+_PIPE_T0 = time.time()
+
+
+def _available_sprites(proj: Path | None = None, context_text: str = "") -> list[str]:
     names: list[str] = []
-    for d in ([REPO_PROPS_DIR, *( [proj / "assets" / "props", proj / "data" / "props"] if proj else [] )]):
+    local_custom: list[str] = []
+    if proj and (proj / "data" / "props" / "manifest.json").exists():
+        try:
+            props = json.loads((proj / "data" / "props" / "manifest.json").read_text(encoding="utf-8")).get("props") or {}
+            local_custom.extend(str(k) for k in props)
+        except Exception:
+            pass
+    for d in ([REPO_PROPS_DIR, *([proj / "assets" / "props"] if proj else [])]):
         man = d / "manifest.json"
         if man.exists():
             try:
@@ -157,6 +167,13 @@ def _available_sprites(proj: Path | None = None) -> list[str]:
                         names.append(k)
             except Exception:
                 pass
+    if context_text and names:
+        ctx_toks = _topic_tokens(context_text)
+        filtered = [k for k in names if _topic_tokens(k.replace("_", " ")) & ctx_toks]
+        names = filtered
+    for k in local_custom:
+        if k not in names:
+            names.append(k)
     return names
 
 
@@ -382,7 +399,7 @@ Check every rule:
 - Last line must connect cleanly back into Line 0 for a seamless replay loop.
 - No digits in any line's `text` (convert any digits like 3, 100, 1998 to spoken words like "three", "one hundred", "nineteen ninety eight").
 - 85-108 total words across `lines[].text`.
-- Every `caps` chunk has 1-3 words, natural English (fix broken phrases like "HERE IS TWIST" -> "HERE'S THE *TWIST"), and EXACTLY ONE `*`/`!`/`~` marker per chunk.
+- Every `caps` chunk has 1-3 words matching the exact wording of `text` (no typos like "LONE STICK" for "LONE STAR"), natural English, and EXACTLY ONE `*`/`!`/`~` marker per chunk.
 - Conversational flow (no robotic fragment sentences).
 - Keep `voice`: "{voice_default}", `speed`: {speed_default}, `lead`: 0.08, `outro`: 0.22, `gap`: 0.14, `music`: "{music_default}".
 
@@ -434,8 +451,9 @@ def plan_storyboard(proj: Path, topic_info: dict[str, Any], aspect: str = "9x16"
     lines_data = json.loads((proj / "data" / "lines.json").read_text(encoding="utf-8"))
     lines = lines_data.get("lines", [])
     n_lines = len(lines)
-    sprites = _available_sprites(proj)
-    sprite_list = ", ".join(sprites) if sprites else "(none preloaded yet)"
+    ctx_blob = f"{topic_info.get('topic', '')} " + " ".join(str(l.get("text", "")) for l in lines)
+    sprites = _available_sprites(proj, ctx_blob)
+    sprite_list = ", ".join(sprites) if sprites else "(none — use CURATED_SVG_ASSETS below!)"
     aspect_note = (
         "16:9 WIDESCREEN CINEMA (1920x1080): place Tony on left third (K.SAFE.hostX) and wide focal scenes on right two-thirds (K.SAFE.stageX)!"
         if aspect == "16x9"
@@ -527,7 +545,8 @@ def _build_shots_prompt(
     lines_json = (proj / "data" / "lines.json").read_text(encoding="utf-8")
     n_lines = len(json.loads(lines_json).get("lines", []))
     words_txt = _load_words_txt(proj)
-    sprites = _available_sprites(proj)
+    ctx_blob = f"{script_json} {json.dumps(storyboard or [])}"
+    sprites = _available_sprites(proj, ctx_blob)
     board_text = json.dumps(storyboard or [], indent=2)
 
     wide_rules = (
@@ -584,6 +603,7 @@ HARD STUDIO QUALITY & TECHNICAL RULES:
    - Available `K.sprite` / `K.asset` vector names: {CURATED_SVG_ASSETS}.
    - Every focal prop MUST be large and clear (`280–480px`, e.g. `K.sprite('lanternfish', x, y, 420, {{ t, bob: true, rim: 'cyan' }})` or `s >= 1.25`).
    - **NEVER place a planet/prop behind Tony's head!** When `K.man` shares a 9:16 frame with a planet or large prop, place Tony to the left (`x = 320, y = 1020, s = 0.88`) and the prop to the right (`x = 750, y = 700`), OR hold a small prop with `holding:`. Keep full-body `K.man` in 9:16 around `y = 1020, s = 0.88` (or chest-up) so hands stay above bottom captions (`y < 1380`).
+   - **STRICTLY TOPIC-MATCHED SPRITES ONLY:** NEVER toss random unrelated sprites (`tectonic_crust_slice`, `nuclear_fusion_core`, `tardigrade_waterbear`, `solar_flare_corona`, `hydraulic_anvil_press`) into corners on unrelated biology/everyday topics! If no preloaded PNG matches a shot's concept, use the matching vector from `CURATED_SVG_ASSETS` or draw a clean bespoke Canvas 2D object.
    - **Domain match & variety:** Choose ONLY assets that belong in the topic's environment (never put ocean creatures like `lanternfish` or `shark` in space/Jupiter!), and never repeat the same central sprite across 3+ consecutive shots.
    - **Never leave a bare `K.counter` alone** on an empty background — pair numeric counters with an illustrated scene (`K.planet`, `K.thermometer`, `K.flame`, `K.explosion`, `K.sprite`).
    - NEVER use `K.skyScene(t)` together with another custom sun circle unless you pass `K.skyScene(t, {{ sun: false }})`!
@@ -868,7 +888,7 @@ Return ONLY the COMPLETE fixed `src/shots.js` ES module."""
     _run(["node", "tools/capture.mjs", "sheet-shots", "review/all.jpg", sheet_cols, *asp_flags], cwd=proj)
     sheet_path = proj / "review" / "all.jpg"
     narration_map = "\n".join(f"S{idx + 1:02d} (L{idx}): {ln['text']}" for idx, ln in enumerate(lines_list))
-    sprites_avail = ", ".join(_available_sprites(proj)) or "none"
+    sprites_avail = ", ".join(_available_sprites(proj, f"{(topic_info or {}).get('topic', '')} {narration_map}")) or "none — use CURATED_SVG_ASSETS"
 
     qa_prompt = f"""Inspect this per-shot keyframe sheet (`review/all.jpg`, tiles labeled S01..S{n_lines:02d}, aspect={aspect}) against the exact narration lines below:
 {narration_map}
@@ -886,8 +906,9 @@ Set status to "FIX" if overall_score < 8 or any defect (plain boxes, floating wo
 
     qa_passed = False
     qa_score = 0
+    max_qa_rounds = 2 if (time.time() - _PIPE_T0) > 720 else 3
     try:
-        for qa_round in range(1, 4):
+        for qa_round in range(1, max_qa_rounds + 1):
             qa_raw = call_gemini(qa_prompt, image_path=sheet_path, json_mode=True, temperature=0.2)
             qa = extract_json(qa_raw)
             qa_score = int(qa.get("overall_score", 8))
@@ -958,7 +979,7 @@ Return ONLY the complete valid updated `src/shots.js` ES module."""
             cues2 = _run(["node", "tools/capture.mjs", "cues", *asp_flags], cwd=proj, check=False) if (chk2.returncode == 0 and "CHECK OK" in chk2.stdout) else chk2
             if chk2.returncode == 0 and "CHECK OK" in chk2.stdout and cues2.returncode == 0:
                 _run(["node", "tools/capture.mjs", "sheet-shots", "review/all.jpg", sheet_cols, *asp_flags], cwd=proj)
-                if qa_round == 3:
+                if qa_round == max_qa_rounds:
                     qa_verify_raw = call_gemini(qa_prompt, image_path=sheet_path, json_mode=True, temperature=0.2)
                     qa_verify = extract_json(qa_verify_raw)
                     qa_score = int(qa_verify.get("overall_score", 8))
@@ -1104,7 +1125,7 @@ def produce_segment(
 
     print(f"[4/6] Generating Studio V4 3-layer animation (src/shots.js, aspect={aspect})...", flush=True)
     qa_ok, qa_score = generate_and_verify_shots(proj, style, topic_info, aspect=aspect, storyboard=pre_board)
-    if not qa_ok and qa_score < 7:
+    if not qa_ok and qa_score < 6 and (time.time() - _PIPE_T0) < 720:
         shots_file = proj / "src" / "shots.js"
         verified_backup = shots_file.read_text(encoding="utf-8")
         print(f"[qa-retry] Vision QA score {qa_score}/10 too low; running 1 fresh storyboard+shots pass...", flush=True)

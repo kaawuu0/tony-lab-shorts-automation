@@ -1,9 +1,9 @@
 // Inside Out engine: the COMPONENT ZOO. Every reusable thing on screen lives here.
 // All functions draw immediately with the shared ctx, in 1080x1920 canvas pixels unless a scale is given.
-import { ctx, C, W, H, IS_WIDE, SAFE, TAU, lerp, clamp, seg, eob, rnd, rr, circle, ell, line, fillAll, spring, squash, shadowPill, glow, linGrad, radGrad, softShadow, cleanText } from './lib.js';
+import { ctx, C, W, H, IS_WIDE, SAFE, TAU, lerp, clamp, seg, eob, rnd, rr, circle, ell, line, fillAll, spring, springPop, squash, shadowPill, glow, emitParticles, particleField, additiveGlow, linGrad, radGrad, softShadow, cleanText } from './lib.js';
 import { isSpeakingAt, mouthShapeAt } from './timing.js';
 import { drawAsset, ASSET_NAMES } from './svg_bank.js';
-export { drawAsset as asset, ASSET_NAMES, SAFE, IS_WIDE };
+export { drawAsset as asset, ASSET_NAMES, SAFE, IS_WIDE, spring, springPop, squash, shadowPill, glow, emitParticles, particleField, additiveGlow };
 
 // ═════════════════════════ STUDIO RASTER SPRITE ENGINE ═════════════════════════
 const SPRITES = {};
