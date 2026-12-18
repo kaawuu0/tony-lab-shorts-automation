@@ -23,6 +23,7 @@ CHANNELS_URL = "https://www.googleapis.com/youtube/v3/channels"
 SCOPES = [
     "https://www.googleapis.com/auth/youtube.upload",
     "https://www.googleapis.com/auth/youtube.readonly",
+    "https://www.googleapis.com/auth/youtube.force-ssl",
 ]
 REDIRECT_PORT = 8085
 REDIRECT_URI = f"http://127.0.0.1:{REDIRECT_PORT}/callback"
