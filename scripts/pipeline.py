@@ -36,6 +36,7 @@ from ai_clients import (
 from kaggle_client import kaggle_configured, run_prop_batch
 from qa_gate import enforce_fatal_qa_gate, validate_render
 from youtube_upload import YouTubeQuotaExceededError, next_peak_publish_at, upload_video
+from yt_quality import lint_title_pairing, pick_best_hook, pick_best_title, score_hook
 
 ROOT = Path(__file__).resolve().parent.parent
 SKILL_DIR = ROOT / ".agents" / "skills" / "faceless-shorts"
@@ -250,12 +251,30 @@ def discover_topic(history: dict[str, Any], forced_style: str) -> dict[str, str]
     trends_text = "\n".join(f"- {t}" for t in live_trends) or "(offline/evergreen mode: pick from evergreen high-curiosity pillar)"
     print(f"[trends] fetched {len(live_trends)} live headlines | pillar={pillar.split('(')[0].strip()}", flush=True)
 
+    viewer_questions: list[str] = []
+    replied_path = ROOT / "data" / "replied_comments.json"
+    if replied_path.exists():
+        try:
+            rdoc = json.loads(replied_path.read_text(encoding="utf-8"))
+            for q in reversed(rdoc.get("question_ideas") or []):
+                idea = str(q.get("topic_idea") or q.get("question") or "").strip()
+                if idea and not _is_duplicate_topic(idea, all_past):
+                    viewer_questions.append(idea)
+                if len(viewer_questions) >= 5:
+                    break
+        except Exception:
+            pass
+    viewer_q_block = ""
+    if viewer_questions:
+        viewer_q_block = "\nVIEWER COMMENT QUESTIONS TO CONSIDER:\n" + "\n".join(f"- {q}" for q in viewer_questions) + "\n"
+
     gem_prompt = f"""You are the Head of Content Strategy for a viral US YouTube Shorts channel ("The Tony Lab", Zack D. Films / Kurzgesagt-style fact-based explainers).
 Target content pillar for this slot: {pillar}
 Find 5 fresh, scroll-stopping, 100% factual US Short topic candidates matching or inspired by this pillar and live signals.
 
 LIVE US TRENDS & SCIENCE SIGNALS:
 {trends_text}
+{viewer_q_block}
 
 STRICTLY AVOID ALL ALREADY-COVERED TOPICS (zero repeats or near-duplicates):
 {past_text}
@@ -344,6 +363,38 @@ def _sanitize_script_caps(script_data: dict[str, Any]) -> dict[str, Any]:
     return script_data
 
 
+def _draft_best_line0_hook(topic_info: dict[str, Any]) -> dict[str, Any] | None:
+    """Draft 5 Line-0 hook candidates across proven formulas and pick the highest-scoring opener."""
+    hook_prompt = f"""Write 5 distinct 0-1.5s scroll-stop opening sentences (Line 0 ONLY) for a YouTube Short on:
+Topic: {topic_info['topic']}
+Core curiosity question: {topic_info.get('hook_question', topic_info['topic'])}
+Twist: {topic_info.get('key_twist', '')}
+
+Rules for EVERY candidate:
+- EXACTLY 5 to 9 spoken words (spell all numbers out as words, zero digits!).
+- Directly address "you"/"your" OR state a shocking physical consequence/statistic immediately.
+- ZERO throat-clearing ("Did you know", "Imagine if", "We've all heard", "Scientists discovered").
+- Use distinct angles: (1) Warning, (2) Specific Number/Statistic, (3) Contrarian Flip, (4) Direct Physical Consequence, (5) Question/Impossible Claim.
+
+Return ONLY valid JSON array of 5 strings."""
+    try:
+        raw = call_gemini(hook_prompt, models=GEMINI_PRO_MODELS, json_mode=True, temperature=0.75, max_tokens=1024)
+        cands = extract_json(raw)
+        if not isinstance(cands, list):
+            return None
+        best, all_scored = pick_best_hook([str(c) for c in cands], mode="short")
+        if best:
+            print(
+                f"[hook-score] picked={best['hook']!r} ({best['verdict']}/100, {best['band']}, formula={best['formula']}) "
+                f"from {len(all_scored)} candidates",
+                flush=True,
+            )
+        return best
+    except Exception as exc:
+        print(f"[hook-score] candidate generation skipped ({exc})", flush=True)
+        return None
+
+
 def write_script(topic_info: dict[str, Any]) -> dict[str, Any]:
     """Draft script.json with Gemini and audit/tighten grammar & pacing with NVIDIA NIM."""
     style = "inside-out"
@@ -354,12 +405,18 @@ def write_script(topic_info: dict[str, Any]) -> dict[str, Any]:
     voice_default = "am_michael"
     speed_default = 1.09
     music_default = topic_info.get("music_mood") if topic_info.get("music_mood") in ALLOWED_MUSIC else "bed"
+    best_hook = _draft_best_line0_hook(topic_info)
+    locked_hook_note = (
+        f"\n- PRE-SCORED WINNING LINE 0 OPENER (use this verbatim or tighten slightly without losing specificity/stakes): {best_hook['hook']!r} [formula={best_hook['formula']}, score={best_hook['verdict']}/100]"
+        if best_hook else ""
+    )
 
     gem_prompt = f"""Write a complete `script.json` for a {style} YouTube Short on:
 Topic: {topic_info['topic']}
 Hook idea: {topic_info.get('hook_question', topic_info['topic'])}
 Twist: {topic_info.get('key_twist', '')}
 Verified sources: {json.dumps(topic_info.get('sources', []))}
+{locked_hook_note}
 
 Style rules excerpt:
 {style_doc[:2200]}
@@ -432,7 +489,12 @@ Return ONLY the final corrected valid JSON object."""
     final_script["outro"] = 0.22
     final_script["gap"] = 0.14
     final_script["music"] = music_default
-    return _sanitize_script_caps(final_script)
+    cleaned = _sanitize_script_caps(final_script)
+    line0_text = str(((cleaned.get("lines") or [{}])[0]).get("text") or "")
+    if line0_text:
+        l0 = score_hook(line0_text, mode="short")
+        print(f"[hook-score final] line0={l0['hook']!r} ({l0['verdict']}/100, {l0['band']}, formula={l0['formula']})", flush=True)
+    return cleaned
 
 
 def _load_words_txt(proj: Path) -> str:
@@ -1049,27 +1111,60 @@ Return ONLY the complete fixed `src/shots.js`."""
 
 
 def generate_metadata(topic_info: dict[str, Any], script_data: dict[str, Any]) -> dict[str, Any]:
-    """Generate high-CTR US Shorts title, SEO description, and tags."""
+    """Generate high-CTR US Shorts title, SEO description, and tags with deterministic pairing lint."""
+    frame0_caps = str(((script_data.get("lines") or [{}])[0]).get("caps") or "").replace("|", " ")
     prompt = f"""Create viral US YouTube Shorts metadata for "The Tony Lab" (@thetonylab).
 Topic: {topic_info['topic']}
+Frame-0 on-screen caption (do NOT repeat verbatim in the title!): {frame0_caps}
 Script:
 {json.dumps(script_data.get('lines', []), indent=2)}
 Sources:
 {json.dumps(script_data.get('sources', []), indent=2)}
 
 Rules:
-- Title: <= 58 chars, punchy curiosity gap, sentence case or title case, NO clickbait lies, NO emoji spam (0-1 max).
-- Description: 2 short engaging lines summarizing the wild fact + credit/sources summary + end with `#shorts #whatif #facts #science`.
-- Tags: 7 relevant US search tags (strings without `#`).
+- Generate 4 distinct `title_candidates`: each <= 56 chars (front-load the concrete subject in the first 40 chars for mobile feeds), NO vague hype words ("amazing", "incredible", "insane", "crazy", "secret", "mindblowing"), <= 2 all-caps words, zero clickbait lies, 0-1 emoji max, and do NOT echo multiple words from the Frame-0 caption.
+- `description`: 2 short engaging lines summarizing the wild fact + credit/sources summary + end with `#shorts #whatif #facts #science`.
+- `tags`: 7 relevant US search tags (strings without `#`).
 
-Return ONLY valid JSON: {{"title": "...", "description": "...", "tags": [...]}}."""
+Return ONLY valid JSON: {{"title_candidates": ["...", "...", "...", "..."], "title": "...", "description": "...", "tags": [...]}}."""
 
-    raw = call_gemini(prompt, json_mode=True, temperature=0.5)
+    raw = call_gemini(prompt, json_mode=True, temperature=0.55)
     try:
         meta = extract_json(raw)
     except Exception:
         raw = call_nvidia(prompt + "\n\nReturn ONLY strict valid JSON.", temperature=0.3)
         meta = extract_json(raw)
+
+    raw_cands = [str(c) for c in (meta.get("title_candidates") or []) if str(c).strip()]
+    if meta.get("title"):
+        raw_cands.append(str(meta["title"]))
+    best_title, _ = pick_best_title(raw_cands, visual_text=frame0_caps, max_len=58)
+    if best_title:
+        if best_title["issues"]:
+            issue_str = "; ".join(f"{k}: {msg}" for k, msg in best_title["issues"])
+            fix_prompt = (
+                f"Rewrite this YouTube Shorts title to fix every lint issue below.\n"
+                f"Current title: {best_title['title']!r}\n"
+                f"Frame-0 on-screen text (avoid repeating these words): {frame0_caps!r}\n"
+                f"Issues: {issue_str}\n"
+                f"Reply ONLY with strict valid JSON: {{\"title\": \"...\"}} (<= 56 chars)."
+            )
+            try:
+                fixed = extract_json(call_nvidia(fix_prompt, temperature=0.2, max_tokens=256))
+                cand = str(fixed.get("title") or "").strip()
+                if cand:
+                    re_lint = lint_title_pairing(cand, visual_text=frame0_caps, max_len=58)
+                    if re_lint["score"] >= best_title["score"]:
+                        best_title = re_lint
+            except Exception:
+                pass
+        meta["title"] = best_title["title"]
+        print(
+            f"[title-lint] title={best_title['title']!r} ({best_title['chars']} chars, "
+            f"score={best_title['score']}/100, issues={[k for k, _ in best_title['issues']]})",
+            flush=True,
+        )
+    meta.pop("title_candidates", None)
     return meta
 
 
@@ -1306,6 +1401,11 @@ def main() -> None:
         shots_src = (proj / "src" / "shots.js").read_text(encoding="utf-8")
         props_used = sorted(set(re.findall(r"K\.sprite\(\s*['\"]([^'\"]+)['\"]", shots_src)))
 
+    line0_text = str(((script_data.get("lines") or [{}])[0]).get("text") or "")
+    frame0_caps = str(((script_data.get("lines") or [{}])[0]).get("caps") or "").replace("|", " ")
+    hook_eval = score_hook(line0_text, mode="short") if line0_text else {}
+    title_eval = lint_title_pairing(str(meta.get("title") or ""), visual_text=frame0_caps, max_len=58)
+
     history.setdefault("videos", []).append(
         {
             "schema_version": 2,
@@ -1327,6 +1427,9 @@ def main() -> None:
                 "qa_gate_passed": gate["passed"],
                 "vision_qa_ok": qa_ok,
                 "vision_qa_score": qa_score,
+                "hook_score": hook_eval.get("verdict"),
+                "hook_formula": hook_eval.get("formula"),
+                "title_score": title_eval.get("score"),
                 "render_wall_sec": round(time.time() - t_wall0, 1),
                 "props_used": props_used,
                 "ai_calls": get_ai_telemetry(),

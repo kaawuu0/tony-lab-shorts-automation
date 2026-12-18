@@ -80,4 +80,4 @@ jobs:
         if: always()
         run: |
           echo "### The Tony Lab Comment Replier" >> "$GITHUB_STEP_SUMMARY"
-          grep -E "^\[(channel|comments|reply|done)" reply_output.log | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY" || true
+          grep -E "^\[(channel|comments|reply|skip|done)" reply_output.log | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY" || true

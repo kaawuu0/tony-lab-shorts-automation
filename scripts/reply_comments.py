@@ -15,7 +15,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ai_clients import call_gemini  # noqa: E402
+from ai_clients import call_gemini, call_nvidia, extract_json  # noqa: E402
 from youtube_oauth import fetch_channel_info  # noqa: E402
 from youtube_upload import _get_access_token  # noqa: E402
 
@@ -126,28 +126,74 @@ def _channel_already_replied(thread: dict[str, Any], channel_id: str, access_tok
     return False
 
 
-def draft_reply(comment_text: str, author_name: str, video_meta: dict[str, str]) -> str:
-    """Draft a short, friendly, science-curious reply in The Tony Lab voice."""
+def _trim_reply_words(text: str, max_words: int = 30, max_chars: int = 210) -> str:
+    clean = " ".join(text.strip().strip('"').strip("'").split())
+    words = clean.split()
+    if len(words) > max_words:
+        clean = " ".join(words[:max_words]).rstrip(",;:") + "."
+    if len(clean) > max_chars:
+        clean = clean[: max_chars - 3].rsplit(" ", 1)[0].rstrip(",;:") + "..."
+    return clean
+
+
+def triage_and_draft_reply(
+    comment_text: str,
+    author_name: str,
+    video_meta: dict[str, str],
+    recent_replies: list[str] | None = None,
+) -> dict[str, Any]:
+    """Classify a viewer comment into 4 piles (question/correction/praise/bait) and draft an on-voice reply."""
     title = video_meta.get("title") or "a Tony Lab Short"
     topic = video_meta.get("topic") or title
-    prompt = f"""You run the YouTube channel "The Tony Lab" (curious, friendly science explainer Shorts).
-Write ONE short reply to a viewer comment.
+    recent_block = "\n".join(f"- {r}" for r in (recent_replies or [])[-8:]) or "(none yet)"
+
+    prompt = f"""You run "The Tony Lab" (curious, accurate science explainer Shorts). Triage this YouTube comment into 4 piles BEFORE drafting any reply.
 
 Video title: {title}
 Video topic: {topic}
-Commenter name: {author_name}
-Viewer comment: {comment_text}
+Commenter: {author_name}
+Comment: {comment_text}
 
-Rules:
-- Keep it 1-2 short sentences (max 220 characters).
-- Match the viewer's energy: answer science questions accurately, thank compliments warmly, or riff playfully on jokes.
-- Do NOT use hashtags, links, emojis spam (at most 1 emoji), or mention being an AI.
-- Output ONLY the reply text, nothing else."""
-    reply = call_gemini(prompt, temperature=0.5, max_tokens=1024, fallback_nvidia=True).strip()
-    reply = reply.strip('"').strip("'").strip()
-    if len(reply) > 300:
-        reply = reply[:297].rstrip() + "..."
-    return reply
+Recent replies already posted (DO NOT repeat these openings or phrasing):
+{recent_block}
+
+4-PILE TRIAGE RULES:
+1. "question": Viewer asks a genuine science/topic question. Set should_reply=true. Answer their actual question directly in sentence 1, under 30 words total, and set `topic_idea` to a concise <=60-char future Short idea if worth making (otherwise "").
+2. "correction": Viewer catches an error, nuance, or caveat. Set should_reply=true. If plausible/valid, thank them plainly and clarify honestly in <30 words; never argue facts you cannot verify.
+3. "praise": Supportive reaction/compliment/laugh. Set should_reply=true EXCEPT for empty bot-like noise ("first", random @handle with no context). Keep <20 words and reference something specific to their comment or the topic — NEVER output generic "Thanks for the love!" / "Glad you liked it!" repetition.
+4. "bait": Trolls, hostility, insults, spam links, self-promo, or meaningless noise. Set should_reply=false and reply="" (never fight bait).
+
+Global style rules:
+- Strictly < 30 words, plain authentic tone matching Tony Lab, 0-1 emoji max, zero hashtags, zero links, never say you're an AI, never promise to make a video.
+
+Reply ONLY with valid JSON:
+{{"pile": "question"|"correction"|"praise"|"bait", "should_reply": true|false, "reply": "...", "topic_idea": "..."}}"""
+
+    raw = call_gemini(prompt, json_mode=True, temperature=0.45, max_tokens=1024, fallback_nvidia=True)
+    try:
+        parsed = extract_json(raw)
+    except Exception:
+        raw2 = call_nvidia(prompt + "\n\nReturn strict valid JSON only.", temperature=0.25, max_tokens=512)
+        parsed = extract_json(raw2)
+
+    pile = str(parsed.get("pile") or "praise").lower().strip()
+    if pile not in ("question", "correction", "praise", "bait"):
+        pile = "praise"
+    reply_raw = str(parsed.get("reply") or "").strip()
+    should_reply = bool(parsed.get("should_reply", True)) and pile != "bait" and bool(reply_raw)
+    reply_clean = _trim_reply_words(reply_raw) if should_reply else ""
+    topic_idea = " ".join(str(parsed.get("topic_idea") or "").split())[:65]
+    return {
+        "pile": pile,
+        "should_reply": should_reply,
+        "reply": reply_clean,
+        "topic_idea": topic_idea if pile == "question" else "",
+    }
+
+
+def draft_reply(comment_text: str, author_name: str, video_meta: dict[str, str]) -> str:
+    """Compatibility wrapper returning drafted reply text (or empty string if bait/skipped)."""
+    return triage_and_draft_reply(comment_text, author_name, video_meta).get("reply", "")
 
 
 def post_comment_reply(parent_id: str, text: str, access_token: str) -> dict[str, Any]:
@@ -194,8 +240,16 @@ def main() -> None:
     video_ctx = _load_video_context()
     replied_doc = _load_replied()
     replied_map: dict[str, Any] = replied_doc.setdefault("replied_ids", {})
+    question_ideas: list[dict[str, Any]] = replied_doc.setdefault("question_ideas", [])
+    existing_q_ids = {str(q.get("thread_id") or "") for q in question_ideas if isinstance(q, dict)}
+    recent_replies = [
+        str(v.get("reply_text") or "")
+        for v in replied_map.values()
+        if isinstance(v, dict) and v.get("reply_text")
+    ][-10:]
 
     posted = 0
+    skipped_bait = 0
     for th in threads:
         if posted >= args.max_replies:
             break
@@ -217,16 +271,45 @@ def main() -> None:
         if not comment_text:
             continue
 
-        reply_text = draft_reply(comment_text, author_name, video_ctx.get(vid, {}))
-        print(f"[reply] video={vid} author={author_name!r} comment={comment_text[:80]!r} -> {reply_text!r}", flush=True)
+        triaged = triage_and_draft_reply(comment_text, author_name, video_ctx.get(vid, {}), recent_replies)
+        pile = triaged["pile"]
+        if pile == "question" and tid not in existing_q_ids:
+            question_ideas.append({
+                "thread_id": tid,
+                "video_id": vid,
+                "question": comment_text[:180],
+                "topic_idea": triaged["topic_idea"] or comment_text[:65],
+                "asked_at": datetime.now(timezone.utc).isoformat(),
+            })
+            existing_q_ids.add(tid)
+            if len(question_ideas) > 40:
+                del question_ideas[:-40]
+
+        if not triaged["should_reply"]:
+            skipped_bait += 1
+            print(f"[skip-{pile}] video={vid} author={author_name!r} comment={comment_text[:80]!r}", flush=True)
+            if not args.dry_run:
+                replied_map[tid] = {
+                    "video_id": vid,
+                    "pile": pile,
+                    "status": f"skipped_{pile}",
+                    "checked_at": datetime.now(timezone.utc).isoformat(),
+                }
+            continue
+
+        reply_text = triaged["reply"]
+        print(f"[reply:{pile}] video={vid} author={author_name!r} comment={comment_text[:80]!r} -> {reply_text!r}", flush=True)
 
         if args.dry_run:
+            recent_replies.append(reply_text)
             posted += 1
             continue
 
         res = post_comment_reply(tid, reply_text, access_token)
+        recent_replies.append(reply_text)
         replied_map[tid] = {
             "video_id": vid,
+            "pile": pile,
             "reply_id": res.get("id", ""),
             "reply_text": reply_text,
             "replied_at": datetime.now(timezone.utc).isoformat(),
@@ -235,7 +318,7 @@ def main() -> None:
 
     if not args.dry_run:
         _save_replied(replied_doc)
-    print(f"[done] {'would post' if args.dry_run else 'posted'} {posted} reply(s).", flush=True)
+    print(f"[done] {'would post' if args.dry_run else 'posted'} {posted} reply(s), skipped={skipped_bait} bait/noise.", flush=True)
 
 
 if __name__ == "__main__":

@@ -32,6 +32,7 @@ from pipeline import (
 )
 from qa_gate import enforce_fatal_qa_gate, validate_render
 from youtube_upload import YouTubeQuotaExceededError, next_peak_publish_at, set_thumbnail, upload_video
+from yt_quality import lint_title_pairing
 
 FONT_BLACK = SKILL_DIR / "styles" / "inside-out" / "example" / "fonts" / "Inter-Black.otf"
 FONT_BOLD = SKILL_DIR / "styles" / "deep-dive" / "example" / "fonts" / "Inter-ExtraBold.otf"
@@ -180,7 +181,37 @@ Return ONLY valid JSON matching the exact schema."""
         if ch.get("music_mood") not in ALLOWED_MUSIC:
             ch["music_mood"] = mood
     polished["chapters"] = chapters[:num_chapters]
+    yt_title = str(polished.get("youtube_title") or ep_title_fb(polished, episode))
+    thumb_hook = str(polished.get("thumbnail_hook") or "")
+    t_lint = lint_title_pairing(yt_title, visual_text=thumb_hook, max_len=62)
+    if t_lint["issues"]:
+        issue_str = "; ".join(f"{k}: {msg}" for k, msg in t_lint["issues"])
+        try:
+            fixed = extract_json(
+                call_nvidia(
+                    f"Tighten this YouTube title without repeating thumbnail words ({thumb_hook!r}).\n"
+                    f"Title: {yt_title!r}\nIssues: {issue_str}\n"
+                    f"Reply ONLY JSON: {{\"youtube_title\": \"...\"}} (<= 60 chars).",
+                    temperature=0.2,
+                    max_tokens=256,
+                )
+            )
+            cand = str(fixed.get("youtube_title") or "").strip()
+            if cand and lint_title_pairing(cand, visual_text=thumb_hook, max_len=62)["score"] >= t_lint["score"]:
+                polished["youtube_title"] = cand
+                t_lint = lint_title_pairing(cand, visual_text=thumb_hook, max_len=62)
+        except Exception:
+            pass
+    print(
+        f"[long-title-lint] title={t_lint['title']!r} thumb={thumb_hook!r} "
+        f"score={t_lint['score']}/100 issues={[k for k, _ in t_lint['issues']]}",
+        flush=True,
+    )
     return polished
+
+
+def ep_title_fb(polished: dict[str, Any], episode: dict[str, Any]) -> str:
+    return str(polished.get("episode_topic") or episode.get("youtube_title") or episode.get("episode_topic") or "")
 
 
 def _render_chapter_bumper(
