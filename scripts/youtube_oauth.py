@@ -15,6 +15,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+import webbrowser
 from pathlib import Path
 
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -122,7 +123,10 @@ def run_oauth_flow(client_id: str, client_secret: str, env_file: Path) -> None:
 
     server = ReusableHTTPServer(("127.0.0.1", REDIRECT_PORT), Handler)
     print(f"Opening Google OAuth URL in browser:\n{url}\n", flush=True)
-    subprocess.run(["xdg-open", url], check=False)
+    try:
+        webbrowser.open(url)
+    except Exception:
+        pass
 
     while "code" not in auth_code_box and "error" not in auth_code_box:
         server.handle_request()
