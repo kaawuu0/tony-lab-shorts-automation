@@ -63,6 +63,28 @@ def _probe_duration(video_path: Path) -> float:
     return float(out or 0.0)
 
 
+def _probe_stream_durations(video_path: Path) -> tuple[float, float]:
+    """Return (video_duration, audio_duration) in seconds, falling back to format duration."""
+    fmt_dur = _probe_duration(video_path)
+    out = subprocess.check_output(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_type,duration",
+            "-of",
+            "json",
+            str(video_path),
+        ],
+        text=True,
+    )
+    streams = (json.loads(out) or {}).get("streams") or []
+    v_dur = next((float(s["duration"]) for s in streams if s.get("codec_type") == "video" and s.get("duration") not in (None, "N/A")), fmt_dur)
+    a_dur = next((float(s["duration"]) for s in streams if s.get("codec_type") == "audio" and s.get("duration") not in (None, "N/A")), fmt_dur)
+    return (v_dur or fmt_dur, a_dur or fmt_dur)
+
+
 def _fmt_ts(seconds: float) -> str:
     sec = max(0, int(round(seconds)))
     return f"{sec // 60:02d}:{sec % 60:02d}"
@@ -339,37 +361,52 @@ def _render_canvas_or_pillow_bumper(
     )
 
 
-def _concat_with_xfade(part_files: list[Path], durations: list[float], out_mp4: Path, fade_v: float = 0.35, fade_a: float = 0.30) -> bool:
-    """Join multi-part MP4s smoothly using ffmpeg xfade + acrossfade."""
-    if len(part_files) <= 1 or any(d <= fade_v + 0.3 for d in durations):
+def _concat_with_xfade(
+    part_files: list[Path],
+    durations: list[float],
+    out_mp4: Path,
+    fade_v: float = 0.35,
+    fade_a: float | None = None,
+) -> bool:
+    """Join multi-part MP4s smoothly using ffmpeg xfade + acrossfade with locked A/V sync."""
+    if fade_a is None:
+        fade_a = fade_v
+    if len(part_files) <= 1 or any(d <= max(fade_v, fade_a) + 0.3 for d in durations):
         return False
     cmd = ["ffmpeg", "-v", "error", "-y"]
     for p in part_files:
         cmd.extend(["-i", str(p)])
+    prep_filters: list[str] = []
+    for idx, dur in enumerate(durations):
+        # Trim each input's video & audio to the exact same duration before crossfading
+        # so AAC padding or per-chapter skew never accumulates into A/V drift.
+        prep_filters.append(f"[{idx}:v]trim=duration={dur:.4f},setpts=PTS-STARTPTS[pv{idx}]")
+        prep_filters.append(f"[{idx}:a]atrim=duration={dur:.4f},asetpts=PTS-STARTPTS[pa{idx}]")
     v_filters: list[str] = []
     a_filters: list[str] = []
-    cur_v = "[0:v]"
-    cur_a = "[0:a]"
+    cur_v = "[pv0]"
+    cur_a = "[pa0]"
     acc_dur = durations[0]
     for idx in range(1, len(part_files)):
         offset = max(0.0, acc_dur - fade_v)
         v_out = f"[v{idx}]"
         a_out = f"[a{idx}]"
-        v_filters.append(f"{cur_v}[{idx}:v]xfade=transition=smoothleft:duration={fade_v:.2f}:offset={offset:.3f}{v_out}")
-        a_filters.append(f"{cur_a}[{idx}:a]acrossfade=d={fade_a:.2f}:c1=tri:c2=tri{a_out}")
+        v_filters.append(f"{cur_v}[pv{idx}]xfade=transition=smoothleft:duration={fade_v:.3f}:offset={offset:.4f}{v_out}")
+        a_filters.append(f"{cur_a}[pa{idx}]acrossfade=d={fade_a:.3f}:c1=tri:c2=tri{a_out}")
         cur_v = v_out
         cur_a = a_out
         acc_dur = offset + durations[idx]
     a_filters.append(f"{cur_a}alimiter=limit=0.84:attack=5:release=50:level=disabled[aout]")
-    fc = ";".join(v_filters + a_filters)
+    fc = ";".join(prep_filters + v_filters + a_filters)
     cmd.extend([
         "-filter_complex", fc,
         "-map", cur_v, "-map", "[aout]",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p",
+        "-fps_mode", "cfr", "-r", "30",
         "-profile:v", "high", "-level", "4.2",
         "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
-        "-movflags", "+faststart", str(out_mp4),
+        "-shortest", "-movflags", "+faststart", str(out_mp4),
     ])
     res = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if res.returncode == 0 and out_mp4.exists() and out_mp4.stat().st_size > 10_000:
@@ -396,14 +433,16 @@ def compose_widescreen(
 
     for idx, rec in enumerate(chapter_records):
         src_mp4 = rec["mp4"]
-        ch_dur = max(0.5, _probe_duration(src_mp4))
+        ch_v_dur, ch_a_dur = _probe_stream_durations(src_mp4)
+        ch_dur = max(0.5, min(ch_v_dur, ch_a_dur))
         # Skip static bumper before Chapter 1 so viewers hook cleanly at 00:00 (cold open)
         if idx > 0:
             bumper_mp4 = stage_dir / f"bumper_{idx + 1:02d}.mp4"
             _render_canvas_or_pillow_bumper(
                 bumper_mp4, stage_dir, episode_title=episode_title, chapters=chapters_meta, active_idx=idx,
             )
-            b_dur = _probe_duration(bumper_mp4) or 1.4
+            b_v_dur, b_a_dur = _probe_stream_durations(bumper_mp4)
+            b_dur = max(0.5, min(b_v_dur, b_a_dur) or 1.4)
             elapsed = max(0.0, elapsed - xfade_sec)
             part_files.append(bumper_mp4)
             part_durs.append(b_dur)
@@ -415,7 +454,7 @@ def compose_widescreen(
         part_durs.append(ch_dur)
 
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
-    if not _concat_with_xfade(part_files, part_durs, out_mp4, fade_v=xfade_sec):
+    if not _concat_with_xfade(part_files, part_durs, out_mp4, fade_v=xfade_sec, fade_a=xfade_sec):
         concat_txt = stage_dir / "concat.txt"
         concat_txt.write_text("\n".join(f"file '{p.resolve()}'" for p in part_files) + "\n", encoding="utf-8")
         subprocess.run(
