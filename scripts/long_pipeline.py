@@ -19,6 +19,7 @@ from ai_clients import GEMINI_PRO_MODELS, call_gemini, call_nvidia, extract_json
 from pipeline import (
     ALLOWED_MUSIC,
     CURATED_SVG_ASSETS,
+    MIN_PUBLISH_QA_SCORE,
     ROOT,
     SKILL_DIR,
     _fetch_live_science_trends,
@@ -478,6 +479,7 @@ def main() -> None:
     parser.add_argument("--no-voice", action="store_true", help="Use estimate.py instead of Kokoro+Whisper")
     parser.add_argument("--draft", action="store_true", help="Use --draft quality for fast local tests")
     parser.add_argument("--use-kaggle", action="store_true", help="Use Kaggle T4x2 for novel props if configured")
+    parser.add_argument("--fetch-media", action="store_true", help="Fetch free NASA/Wikimedia/Openverse PD/CC0 imagery for novel chapter props")
     parser.add_argument("--out-dir", default="", help="Optional output artifact folder")
     parser.add_argument("--plan-only", action="store_true", help="Generate episode_plan.json only (for CI matrix)")
     parser.add_argument("--plan-file", default="", help="Existing episode_plan.json path")
@@ -501,6 +503,7 @@ def main() -> None:
             draft=args.draft,
             aspect="16x9",
             use_kaggle=args.use_kaggle,
+            fetch_media=args.fetch_media,
             chapter_idx=idx,
             chapter_total=len(ep["chapters"]),
         )
@@ -511,11 +514,18 @@ def main() -> None:
         ch_sheet = proj / "review" / "all.jpg"
         if ch_sheet.exists():
             shutil.copy2(ch_sheet, od / f"chapter_{idx:02d}-sheet.jpg")
+        ch_qa_score = 0
+        vqa_p = proj / "review" / "vision_qa.json"
+        if vqa_p.exists():
+            try:
+                ch_qa_score = int(json.loads(vqa_p.read_text(encoding="utf-8")).get("qa_score", 0))
+            except Exception:
+                ch_qa_score = 0
         (od / f"chapter_{idx:02d}.json").write_text(
-            json.dumps({"index": idx, "qa_ok": qa_ok, "chapter": ch, "script": script_data}, indent=2),
+            json.dumps({"index": idx, "qa_ok": qa_ok, "qa_score": ch_qa_score, "chapter": ch, "script": script_data}, indent=2),
             encoding="utf-8",
         )
-        print(f"[long-matrix] Saved {dst_mp4} (qa_ok={qa_ok})", flush=True)
+        print(f"[long-matrix] Saved {dst_mp4} (qa_ok={qa_ok}, qa_score={ch_qa_score}/10)", flush=True)
         return
 
     if args.assemble_from:
@@ -524,6 +534,7 @@ def main() -> None:
         ep = json.loads(plan_p.read_text(encoding="utf-8"))
         ep_title = ep.get("youtube_title") or ep.get("episode_topic") or "The Tony Lab Deep Dive"
         chapter_records: list[dict[str, Any]] = []
+        chapter_qa_scores: list[int] = []
         all_qa_ok = True
         for idx, ch in enumerate(ep["chapters"], start=1):
             meta_p = next(asm_dir.rglob(f"chapter_{idx:02d}.json"), None)
@@ -532,13 +543,16 @@ def main() -> None:
             if not mp4_p:
                 raise FileNotFoundError(f"Missing rendered chapter_{idx:02d}.mp4 inside {asm_dir}")
             rec_qa = True
+            rec_score = 0
             sc_data: dict[str, Any] = {}
             if meta_p:
                 m = json.loads(meta_p.read_text(encoding="utf-8"))
                 rec_qa = bool(m.get("qa_ok", True))
+                rec_score = int(m.get("qa_score", 8 if rec_qa else 0))
                 sc_data = m.get("script") or {}
             all_qa_ok = all_qa_ok and rec_qa
-            chapter_records.append({"chapter": ch, "proj": sheet_p.parent.parent if sheet_p else asm_dir, "script": sc_data, "mp4": mp4_p, "sheet": sheet_p})
+            chapter_qa_scores.append(rec_score)
+            chapter_records.append({"chapter": ch, "proj": sheet_p.parent.parent if sheet_p else asm_dir, "script": sc_data, "mp4": mp4_p, "sheet": sheet_p, "qa_score": rec_score})
     else:
         print("[long 1/5] Designing cohesive multi-chapter 16:9 US episode...", flush=True)
         ep = discover_long_episode(history, num_chapters=args.chapters, forced_topic=args.topic)
@@ -553,6 +567,7 @@ def main() -> None:
             return
 
         chapter_records = []
+        chapter_qa_scores = []
         all_qa_ok = True
         for idx, ch in enumerate(ep["chapters"], start=1):
             print(f"\n[long 2/5] Producing Full-Screen 16:9 Chapter {idx}/{len(ep['chapters'])}: {ch['chapter_title']}", flush=True)
@@ -563,11 +578,20 @@ def main() -> None:
                 draft=args.draft,
                 aspect="16x9",
                 use_kaggle=args.use_kaggle,
+                fetch_media=args.fetch_media,
                 chapter_idx=idx,
                 chapter_total=len(ep["chapters"]),
             )
+            ch_score = 0
+            vqa_p = proj / "review" / "vision_qa.json"
+            if vqa_p.exists():
+                try:
+                    ch_score = int(json.loads(vqa_p.read_text(encoding="utf-8")).get("qa_score", 0))
+                except Exception:
+                    ch_score = 0
             all_qa_ok = all_qa_ok and qa_ok
-            chapter_records.append({"chapter": ch, "proj": proj, "script": script_data, "mp4": out_mp4})
+            chapter_qa_scores.append(ch_score)
+            chapter_records.append({"chapter": ch, "proj": proj, "script": script_data, "mp4": out_mp4, "qa_score": ch_score})
 
     ts = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M")
     ep_slug = f"{ts}-long-{_slugify(ep.get('episode_topic', ep_title))}"
@@ -631,6 +655,15 @@ def main() -> None:
         print(f"[long 4/5] Dry run complete. Rendered 1920x1080 MP4: {out_mp4}", flush=True)
         return
 
+    min_qa_score = min(chapter_qa_scores) if chapter_qa_scores else 0
+    if args.privacy == "public" and min_qa_score < MIN_PUBLISH_QA_SCORE:
+        print(
+            f"[qa-floor] Long-form chapter QA scores={chapter_qa_scores} (min={min_qa_score}/10 < {MIN_PUBLISH_QA_SCORE}/10); "
+            f"refusing to publish low-quality episode to YouTube (artifact preserved at {out_mp4}).",
+            flush=True,
+        )
+        raise SystemExit(1)
+
     privacy = args.privacy
     publish_at: str | None = None
     if privacy == "public" and args.publish_mode == "schedule":
@@ -682,6 +715,8 @@ def main() -> None:
                 "lra_lu": gate.get("metrics", {}).get("lra"),
                 "qa_gate_passed": gate["passed"],
                 "vision_qa_ok": all_qa_ok,
+                "vision_qa_scores": chapter_qa_scores,
+                "min_qa_score": min_qa_score,
                 "render_wall_sec": round(time.time() - t_wall0, 1),
                 "chapters": len(chapter_records),
                 "ai_calls": get_ai_telemetry(),

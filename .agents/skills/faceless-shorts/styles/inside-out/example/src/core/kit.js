@@ -5,6 +5,245 @@ import { isSpeakingAt, mouthShapeAt } from './timing.js';
 import { drawAsset, ASSET_NAMES } from './svg_bank.js';
 export { drawAsset as asset, ASSET_NAMES, SAFE, IS_WIDE, spring, springPop, squash, shadowPill, glow, emitParticles, particleField, additiveGlow };
 
+// ═════════════════════════ CLOSED-FORM SPRINGS & 2D FABRIK IK ═════════════════════════
+/**
+ * Closed-form damped harmonic step response (pure function of progress p in 0..1+, seek-safe).
+ * Maps p=0 -> 0, p=1 -> ~1 with controllable overshoot/settle.
+ */
+export function springEase(p, { stiffness = 190, damping = 16, mass = 1 } = {}) {
+  const t = Math.max(0, Number(p) || 0);
+  if (t === 0) return 0;
+  const w0 = Math.sqrt(Math.max(1e-4, stiffness / Math.max(1e-4, mass)));
+  const zeta = damping / (2 * Math.sqrt(Math.max(1e-4, stiffness * mass)));
+  if (zeta < 1) {
+    const wd = w0 * Math.sqrt(1 - zeta * zeta);
+    return 1 - Math.exp(-zeta * w0 * t) * (Math.cos(wd * t) + ((zeta * w0) / wd) * Math.sin(wd * t));
+  }
+  if (zeta === 1) {
+    return 1 - Math.exp(-w0 * t) * (1 + w0 * t);
+  }
+  const s = Math.sqrt(zeta * zeta - 1);
+  const r1 = -w0 * (zeta - s), r2 = -w0 * (zeta + s);
+  return 1 - (r2 * Math.exp(r1 * t) - r1 * Math.exp(r2 * t)) / (r2 - r1);
+}
+
+/**
+ * Deterministic 2D FABRIK inverse kinematics solver.
+ * @param {number[]} lengths - bone segment lengths
+ * @param {[number, number]} origin - root joint [x, y]
+ * @param {[number, number]} target - desired end-effector [x, y]
+ * @param {number} iters - relaxation iterations
+ * @returns {Array<[number, number]>} joint positions [root, ..., end]
+ */
+export function fabrik(lengths, origin, target, iters = 10) {
+  const n = lengths.length;
+  const pts = [[origin[0], origin[1]]];
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    total += lengths[i];
+    pts.push([origin[0] + total, origin[1]]);
+  }
+  const dxT = target[0] - origin[0], dyT = target[1] - origin[1];
+  const dist = Math.hypot(dxT, dyT);
+  if (dist >= total - 1e-4) {
+    const inv = dist > 1e-6 ? 1 / dist : 0;
+    const ux = dist > 1e-6 ? dxT * inv : 1, uy = dist > 1e-6 ? dyT * inv : 0;
+    let acc = 0;
+    for (let i = 1; i <= n; i++) {
+      acc += lengths[i - 1];
+      pts[i] = [origin[0] + ux * acc, origin[1] + uy * acc];
+    }
+    return pts;
+  }
+  for (let it = 0; it < iters; it++) {
+    // Backward reaching
+    pts[n] = [target[0], target[1]];
+    for (let i = n - 1; i >= 0; i--) {
+      const dx = pts[i][0] - pts[i + 1][0], dy = pts[i][1] - pts[i + 1][1];
+      const d = Math.hypot(dx, dy) || 1e-6;
+      const r = lengths[i] / d;
+      pts[i] = [pts[i + 1][0] + dx * r, pts[i + 1][1] + dy * r];
+    }
+    // Forward reaching
+    pts[0] = [origin[0], origin[1]];
+    for (let i = 0; i < n; i++) {
+      const dx = pts[i + 1][0] - pts[i][0], dy = pts[i + 1][1] - pts[i][1];
+      const d = Math.hypot(dx, dy) || 1e-6;
+      const r = lengths[i] / d;
+      pts[i + 1] = [pts[i][0] + dx * r, pts[i][1] + dy * r];
+    }
+    if (Math.hypot(pts[n][0] - target[0], pts[n][1] - target[1]) < 0.5) break;
+  }
+  return pts;
+}
+
+/**
+ * Solve a natural 2-bone arm pose in Tony's local coords (side: 1 right, -1 left)
+ * returning { e: [ex, ey], h: [hx, hy], open } suitable for K.man / arm().
+ */
+export function ikArmPose(targetLocal, side = 1, upperLen = 112, lowerLen = 118, open = true) {
+  const tx = (Number(targetLocal?.[0]) || 0) * (side < 0 ? -1 : 1);
+  const ty = Number(targetLocal?.[1]) || 0;
+  const origin = [126, -166];
+  const joints = fabrik([upperLen, lowerLen], origin, [tx, ty], 12);
+  let ex = joints[1][0], ey = joints[1][1];
+  // Bias elbow gently outward for natural comic silhouette
+  if (ex < origin[0] - 10 && ty > origin[1] - 90) {
+    const mx = (origin[0] + joints[2][0]) * 0.5, my = (origin[1] + joints[2][1]) * 0.5;
+    ex = mx + (mx - ex);
+    ey = my + (my - ey) * 0.35;
+  }
+  return { e: [ex, ey], h: [joints[2][0], joints[2][1]], open };
+}
+
+/**
+ * Declarative seek-safe acting clips (returns K.man partial props for time t).
+ * Clips: 'idle' | 'wave' | 'point_bounce' | 'shrug_loop' | 'think' | 'celebrate' | 'present_sweep' | 'walk_bob'
+ */
+export function mocapPose(clipName, t = 0, opts = {}) {
+  const tt = (Number(t) || 0) * (opts.speed || 1);
+  const w = Math.sin(tt * Math.PI * 2);
+  const w2 = Math.cos(tt * Math.PI * 2);
+  switch (String(clipName || 'idle').toLowerCase()) {
+    case 'wave':
+      return {
+        arm: { e: [232 + 6 * w, -104 - 8 * Math.abs(w)], h: [268 + 38 * w, -292 + 16 * Math.abs(w)], open: true },
+        armL: ARM.down,
+        headTilt: 0.05 * w,
+        lean: 0.02 * w,
+      };
+    case 'point_bounce':
+      return {
+        arm: { e: [228, -82 - 10 * Math.abs(w)], h: [204 + 12 * w2, -290 - 22 * Math.abs(w)] },
+        finger: -0.15 + 0.14 * w,
+        headTilt: -0.04 + 0.03 * w,
+      };
+    case 'shrug_loop': {
+      const k = 0.5 + 0.5 * Math.sin(tt * 3.1);
+      return {
+        arm: armPose(ARM.down, ARM.shrug, 0.55 + 0.45 * k),
+        armL: armPose(ARM.down, ARM.shrug, 0.55 + 0.45 * k),
+        headTilt: 0.06 * Math.sin(tt * 1.55),
+        brow: 0.55 + 0.35 * k,
+      };
+    }
+    case 'think':
+      return {
+        arm: { e: [196 + 3 * w, -34], h: [34 + 4 * w, -228 + 3 * w2] },
+        armL: ARM.crossed,
+        headTilt: 0.08 + 0.03 * Math.sin(tt * 1.4),
+        eyes: 'squint',
+      };
+    case 'celebrate':
+      return {
+        arm: { e: [222, -118 - 18 * Math.abs(w)], h: [252 + 20 * w, -330 - 30 * Math.abs(w)], open: true },
+        armL: { e: [222, -118 - 18 * Math.abs(w2)], h: [252 + 20 * w2, -330 - 30 * Math.abs(w2)], open: true },
+        lean: 0.035 * w,
+        mouth: 'grin',
+        eyes: 'wide',
+      };
+    case 'present_sweep': {
+      const k = 0.5 + 0.5 * Math.sin(tt * 2.1);
+      return {
+        arm: armPose(ARM.hip, ARM.present, 0.45 + 0.55 * k),
+        armL: ARM.down,
+        lean: 0.025 * k,
+        headTilt: -0.04 * k,
+      };
+    }
+    case 'walk_bob':
+      return {
+        arm: { e: [176 + 34 * w, -12], h: [188 + 64 * w, 118 - 26 * Math.abs(w)] },
+        armL: { e: [176 - 34 * w, -12], h: [188 - 64 * w, 118 - 26 * Math.abs(w)] },
+        lean: 0.04 + 0.02 * Math.sin(tt * 4 * Math.PI),
+        headTilt: 0.025 * w2,
+      };
+    default:
+      return {
+        arm: { e: [164 + 3 * w, 8], h: [168 + 4 * w, 158 + 3 * w2] },
+        armL: ARM.down,
+        headTilt: 0.02 * Math.sin(tt * 1.1),
+      };
+  }
+}
+
+// ═════════════════════════ OPEN-ARCHIVE MEDIA CARD ENGINE ═════════════════════════
+const MEDIA_CREDITS = {};
+export function registerMedia(map = {}, credits = {}) {
+  registerSprites(map);
+  for (const [k, cr] of Object.entries(credits || {})) {
+    const norm = String(k).toLowerCase().replace(/[^a-z0-9_-]/g, '');
+    if (norm && cr) MEDIA_CREDITS[norm] = String(cr);
+  }
+}
+/**
+ * Draw a framed real-archive photograph/diagram card (NASA/NOAA/Wikimedia) with
+ * subtle Ken Burns motion, cel-shaded border, rim glow, and optional source pill.
+ */
+export function mediaCard(name, x, y, w = 640, h = 420, opts = {}) {
+  const raw = String(name || '').toLowerCase();
+  const norm = raw.replace(/[^a-z0-9]/g, '');
+  const img = SPRITES[raw] || SPRITES[norm];
+  const t = Number(opts.t) || 0;
+  const radius = opts.radius ?? 22;
+  const borderCol = opts.borderCol === 'gold' ? C.yellow : opts.borderCol === 'red' ? C.red : (opts.borderCol || C.cyan);
+  const label = opts.label || '';
+  const credit = opts.credit || MEDIA_CREDITS[raw] || MEDIA_CREDITS[norm] || '';
+  const sc = opts.scale ?? 1;
+
+  ctx.save();
+  ctx.translate(x, y);
+  if (sc !== 1) ctx.scale(sc, sc);
+  if (opts.rot) ctx.rotate(opts.rot);
+  if (opts.alpha != null) ctx.globalAlpha = clamp(opts.alpha);
+
+  // Drop shadow & frame halo
+  softShadow(0, 14, 28, 'rgba(0,0,0,0.45)', () => {
+    rr(-w / 2, -h / 2, w, h, radius);
+    ctx.fillStyle = '#0D1726';
+    ctx.fill();
+  });
+
+  // Clipped cover-fit image with slow Ken Burns drift
+  ctx.save();
+  rr(-w / 2 + 4, -h / 2 + 4, w - 8, h - 8, Math.max(4, radius - 4));
+  ctx.clip();
+  if (img) {
+    const iw = img.naturalWidth || img.width || w;
+    const ih = img.naturalHeight || img.height || h;
+    const kb = opts.kenBurns === false ? 1 : (1.03 + 0.04 * (0.5 + 0.5 * Math.sin(t * 0.65)));
+    const baseSc = Math.max(w / iw, h / ih) * kb;
+    const dw = iw * baseSc, dh = ih * baseSc;
+    const px = opts.kenBurns === false ? 0 : Math.sin(t * 0.45) * (dw - w) * 0.25;
+    const py = opts.kenBurns === false ? 0 : Math.cos(t * 0.35) * (dh - h) * 0.25;
+    ctx.drawImage(img, -dw / 2 + px, -dh / 2 + py, dw, dh);
+  } else {
+    // Graceful fallback to vector asset inside dark studio frame
+    ctx.fillStyle = '#13243B';
+    ctx.fillRect(-w / 2, -h / 2, w, h);
+    drawAsset(name, 0, 0, Math.min(w, h) / 360, 0, { t });
+  }
+  if (credit) {
+    ctx.fillStyle = 'rgba(8,14,24,0.72)';
+    ctx.fillRect(-w / 2, h / 2 - 34, w, 34);
+    ctx.font = '700 18px Inter, sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,0.82)';
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    ctx.fillText(cleanText(credit).slice(0, 44), w / 2 - 14, h / 2 - 17);
+  }
+  ctx.restore();
+
+  glow(borderCol, 14, () => {
+    rr(-w / 2, -h / 2, w, h, radius);
+    ctx.lineWidth = 6; ctx.strokeStyle = borderCol; ctx.stroke();
+  });
+  if (label) {
+    pill(cleanText(label).toUpperCase(), 0, -h / 2 - 6, 30, C.ink, C.yellow, 0.92);
+  }
+  ctx.restore();
+  return !!img;
+}
+
 // ═════════════════════════ STUDIO RASTER SPRITE ENGINE ═════════════════════════
 const SPRITES = {};
 export function registerSprites(map = {}, aliases = {}) {
@@ -1267,7 +1506,16 @@ export function man(o) {
     if (o.talking !== false && isSpeakingAt(t)) talkBob = Math.sin(t * 18) * 2.2;
     if (o.lipSync || effMouth === 'talk') effMouth = mouthShapeAt(t);
   }
-  const effO = { ...o, eyes: effEyes, mouth: effMouth };
+  const effMo = o.mocap ? mocapPose(o.mocap, t ?? 0, { speed: o.mocapSpeed || 1 }) : {};
+  const m = { ...effMo, ...o };
+  const effO = { ...m, eyes: m.eyes || effEyes, mouth: m.mouth || effMouth };
+  // Use IK targets when provided so Tony's arms physically reach props cleanly
+  const leftArmPose = m.reachL
+    ? ikArmPose([(m.reachL[0] - o.x) / s, (m.reachL[1] - (o.allowTopClip ? o.y : Math.max(o.y, (SAFE.manMinHeadY || (IS_WIDE ? 138 : 205)) + 528 * s))) / s], -1)
+    : (m.armL || (m.arm === ARM.shrug ? ARM.shrug : ARM.down));
+  const rightArmPose = m.reachR
+    ? ikArmPose([(m.reachR[0] - o.x) / s, (m.reachR[1] - (o.allowTopClip ? o.y : Math.max(o.y, (SAFE.manMinHeadY || (IS_WIDE ? 138 : 205)) + 528 * s))) / s], 1)
+    : (m.arm || ARM.down);
 
   // Hair crown peaks at local y = -522. Clamp o.y so Tony's hair never collides with top K.pill.
   const crownOffset = 528 * s;
@@ -1340,11 +1588,11 @@ export function man(o) {
   }
   // Upper body group (supports lean, breathing, headTilt, and rim lighting)
   ctx.save();
-  if (o.lean) { ctx.translate(0, 190); ctx.rotate(o.lean); ctx.translate(0, -190); }
+  if (m.lean) { ctx.translate(0, 190); ctx.rotate(m.lean); ctx.translate(0, -190); }
   ctx.translate(0, shoulderLift + talkBob * 0.4);
   ctx.scale(1, breathSc);
 
-  arm(-1, o.armL || (o.arm === ARM.shrug ? ARM.shrug : ARM.down), null, XR);
+  arm(-1, leftArmPose, null, XR);
   if (XR) skeletonTorso(o.pulse || 0, o.organ || 'stomach');
   else {
     torsoPath(); ctx.fillStyle = C.shirt; ctx.fill();
@@ -1385,8 +1633,8 @@ export function man(o) {
   }
   ctx.restore();
 
-  const ra = o.arm || ARM.down;
-  arm(1, ra, o.finger ?? null, XR);
+  const ra = rightArmPose;
+  arm(1, ra, m.finger ?? null, XR);
   if (o.holding) o.holding(ra.h[0] - 34, ra.h[1] - 14);
   if (o.inside) gum(o.inside[0], o.inside[1], 0.5, o.inside[2] || 0);
   ctx.restore();

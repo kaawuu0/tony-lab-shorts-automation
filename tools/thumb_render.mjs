@@ -8,6 +8,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const TOKENS_PATH = path.join(ROOT, 'tools', 'theme_tokens.json');
+let THEME = { bgDark: '#080E18', bgMid: '#112238', bgPanel: '#15253B', cyan: '#4FD1E8', gold: '#FFD43B' };
+if (fs.existsSync(TOKENS_PATH)) {
+  try { THEME = { ...THEME, ...JSON.parse(fs.readFileSync(TOKENS_PATH, 'utf8')) }; } catch {}
+}
 const KIT_DIR = path.join(ROOT, '.agents', 'skills', 'faceless-shorts', 'styles', 'inside-out', 'example');
 const ASSETS_DIR = path.join(ROOT, 'assets');
 const [outPng, hookText = 'WHAT HAPPENS?', badgeText = 'FULL BREAKDOWN', propType = 'brain', mood = 'shocked'] = process.argv.slice(2);
@@ -56,7 +61,7 @@ window.renderThumb = async (hook, badge, prop, mood) => {
 
   // Atmospheric radial backdrop + blueprint grid + subtle speedburst rays
   const bg = ctx.createRadialGradient(890, 360, 60, 740, 360, 960);
-  bg.addColorStop(0, '#224770'); bg.addColorStop(0.55, '#112238'); bg.addColorStop(1, '#080E18');
+  bg.addColorStop(0, '#224770'); bg.addColorStop(0.55, ${JSON.stringify(THEME.bgMid)}); bg.addColorStop(1, ${JSON.stringify(THEME.bgDark)});
   ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
   ctx.strokeStyle = 'rgba(79,209,232,0.08)'; ctx.lineWidth = 2;
   for (let x = 0; x <= W; x += 48) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
@@ -73,7 +78,7 @@ window.renderThumb = async (hook, badge, prop, mood) => {
 
   // Diagonal split panel + glowing accent slash
   ctx.beginPath(); ctx.moveTo(760, 0); ctx.lineTo(1280, 0); ctx.lineTo(1280, 720); ctx.lineTo(630, 720); ctx.closePath();
-  ctx.fillStyle = '#15253B'; ctx.fill();
+  ctx.fillStyle = ${JSON.stringify(THEME.bgPanel)}; ctx.fill();
   glow(C.cyan, 24, () => {
     ctx.strokeStyle = C.cyan; ctx.lineWidth = 10;
     ctx.beginPath(); ctx.moveTo(760, 0); ctx.lineTo(630, 720); ctx.stroke();

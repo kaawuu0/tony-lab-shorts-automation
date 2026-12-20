@@ -382,15 +382,36 @@ def mix_project(P: Path) -> None:
 
     mus = script.get('music', 'bed')
     if mus and mus != 'none':
-        m_fn = {
-            'bed': music_bed, 'tension': music_tension, 'wonder': music_wonder,
-            'pulse': music_pulse, 'mystery': music_mystery, 'epic': music_epic,
-        }.get(mus)
-        if m_fn is not None:
-            m = m_fn(DUR, N)
+        # Prefer curated CC0 stem from assets/music/ (mood or mood_*) when present; else procedural synth
+        stem_file = None
+        for cand_dir in (P / 'data/music', P.parent.parent / 'assets/music'):
+            if cand_dir.is_dir():
+                matches = sorted(
+                    p for p in cand_dir.iterdir()
+                    if p.is_file() and p.suffix.lower() in ('.wav', '.mp3', '.m4a', '.ogg', '.flac')
+                    and (p.stem.lower() == mus.lower() or p.stem.lower().startswith((f'{mus.lower()}_', f'{mus.lower()}-')))
+                )
+                if matches:
+                    stem_file = matches[0]
+                    break
+        if stem_file is not None:
+            raw_m = load_audio(stem_file)
+            if len(raw_m) < N:
+                reps = int(np.ceil(N / max(1, len(raw_m))))
+                raw_m = np.tile(raw_m, (reps, 1))
+            m = raw_m[:N].copy()
+            m /= np.abs(m).max() + 1e-9
+            print(f"music stem: {stem_file.name}")
         else:
-            a = load_audio(P / mus)[:N]; m_mono = np.zeros(N); m_mono[:len(a)] = a.mean(1); m_mono /= np.abs(m_mono).max() + 1e-9
-            m = np.stack([m_mono, m_mono], 1)
+            m_fn = {
+                'bed': music_bed, 'tension': music_tension, 'wonder': music_wonder,
+                'pulse': music_pulse, 'mystery': music_mystery, 'epic': music_epic,
+            }.get(mus)
+            if m_fn is not None:
+                m = m_fn(DUR, N)
+            else:
+                a = load_audio(P / mus)[:N]; m_mono = np.zeros(N); m_mono[:len(a)] = a.mean(1); m_mono /= np.abs(m_mono).max() + 1e-9
+                m = np.stack([m_mono, m_mono], 1)
         m = m * db(-21 if voice is not None else -17)
         if voice is not None:
             sc_env = sidechain_envelope(voice.mean(1), lookahead_ms=40.0, attack_ms=25.0, release_ms=380.0)

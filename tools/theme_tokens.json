@@ -1,0 +1,22 @@
+{
+  "id": "tony-lab",
+  "name": "The Tony Lab \u2014 Studio V4",
+  "bgDark": "#09111F",
+  "bgMid": "#10213A",
+  "bgPanel": "#15253B",
+  "surface": "#121E30",
+  "surfaceActive": "#1D324D",
+  "borderMuted": "#26384F",
+  "cyan": "#4FD1E8",
+  "gold": "#FFD43B",
+  "danger": "#FF5D6C",
+  "text": "#FFFFFF",
+  "textSoft": "#A8DFEA",
+  "muted": "#96ACC5",
+  "ink": "#0E1A2B",
+  "fontHeading": "Inter",
+  "fontBody": "Inter",
+  "springStiffness": 220.0,
+  "springDamping": 16.0,
+  "bumperDuration": 1.4
+}

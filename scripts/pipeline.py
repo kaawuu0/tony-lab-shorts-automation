@@ -34,7 +34,9 @@ from ai_clients import (
     get_ai_telemetry,
 )
 from kaggle_client import kaggle_configured, run_prop_batch
+from open_archive import fetch_media_for_queries
 from qa_gate import enforce_fatal_qa_gate, validate_render
+from storyboard_qa import check_contact_sheet_frames, lint_storyboard, validate_composition_inputs
 from youtube_upload import YouTubeQuotaExceededError, next_peak_publish_at, upload_video
 from yt_quality import lint_title_pairing, pick_best_hook, pick_best_title, score_hook
 
@@ -586,8 +588,55 @@ Return ONLY a valid JSON object:
         kaggle_props = []
 
     board = board[:n_lines]
-    (proj / "storyboard.json").write_text(json.dumps({"shots": board, "kaggle_props": kaggle_props}, indent=2) + "\n", encoding="utf-8")
-    print(f"[storyboard] planned {len(board)} Studio V4 shots (aspect={aspect}, novel_props={len(kaggle_props)})", flush=True)
+    script_text = " ".join(str(ln.get("text", "")) for ln in lines)
+    sb_lint = lint_storyboard(
+        board,
+        topic=str(topic_info.get("topic", "")),
+        script_text=script_text,
+        aspect=aspect,
+        available_sprites=sprites,
+        curated_assets=CURATED_SVG_ASSETS,
+    )
+    print(f"[storyboard-lint] score={sb_lint['score']}/5.0 verdict={sb_lint['verdict']} issues={len(sb_lint['violations'])}", flush=True)
+    if sb_lint["verdict"] in ("revise", "fail") and sb_lint["violations"]:
+        fix_sb_prompt = f"""Fix EVERY anti-slideshow & quality violation in this storyboard JSON (keep exact length {n_lines}):
+VIOLATIONS:
+{json.dumps(sb_lint['violations'], indent=2)}
+SUGGESTIONS:
+{json.dumps(sb_lint['suggestions'], indent=2)}
+AVAILABLE PRELOADED PNG SPRITES: {sprite_list}
+AVAILABLE CURATED STUDIO VECTORS: {CURATED_SVG_ASSETS}
+CURRENT STORYBOARD:
+{json.dumps({"shots": board, "kaggle_props": kaggle_props}, indent=2)}
+Return ONLY valid JSON with keys "kaggle_props" and "shots"."""
+        try:
+            rep_raw = call_gemini(fix_sb_prompt, models=GEMINI_PRO_MODELS, json_mode=True, temperature=0.35, max_tokens=8192)
+            rep_doc = extract_json(rep_raw)
+            rep_board = (rep_doc.get("shots") if isinstance(rep_doc, dict) else rep_doc) or []
+            rep_board = rep_board[:n_lines]
+            if len(rep_board) == len(board):
+                rep_lint = lint_storyboard(
+                    rep_board,
+                    topic=str(topic_info.get("topic", "")),
+                    script_text=script_text,
+                    aspect=aspect,
+                    available_sprites=sprites,
+                    curated_assets=CURATED_SVG_ASSETS,
+                )
+                print(f"[storyboard-lint] repaired score={rep_lint['score']}/5.0 verdict={rep_lint['verdict']}", flush=True)
+                if rep_lint["score"] <= sb_lint["score"]:
+                    board = rep_board
+                    sb_lint = rep_lint
+                    if isinstance(rep_doc, dict) and rep_doc.get("kaggle_props"):
+                        kaggle_props = rep_doc["kaggle_props"]
+        except Exception as exc:
+            print(f"[storyboard-lint] auto-repair skipped ({exc})", flush=True)
+
+    (proj / "storyboard.json").write_text(
+        json.dumps({"shots": board, "kaggle_props": kaggle_props, "lint": sb_lint}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    print(f"[storyboard] planned {len(board)} Studio V4 shots (aspect={aspect}, novel_props={len(kaggle_props)}, lint={sb_lint['verdict']})", flush=True)
     return board
 
 
@@ -609,6 +658,15 @@ def _build_shots_prompt(
     words_txt = _load_words_txt(proj)
     ctx_blob = f"{script_json} {json.dumps(storyboard or [])}"
     sprites = _available_sprites(proj, ctx_blob)
+    media_cards: list[str] = []
+    media_man = proj / "data" / "media" / "manifest.json"
+    if media_man.exists():
+        try:
+            md = json.loads(media_man.read_text(encoding="utf-8"))
+            media_cards = sorted((md.get("media") or {}).keys())
+        except Exception:
+            pass
+    media_note = f"\nPRELOADED OPEN-ARCHIVE PHOTOS (`K.mediaCard(name, x, y, w, h, {{ t, label, borderCol }}`): {json.dumps(media_cards)}\n" if media_cards else ""
     board_text = json.dumps(storyboard or [], indent=2)
 
     wide_rules = (
@@ -631,7 +689,7 @@ Create EXACTLY {n_lines} shots (S01..S{n_lines:02d}). NEVER call cut({n_lines}),
 {wide_rules}
 
 PRELOADED PNG SPRITES IN `assets/props/` & `data/props/` (usable via `K.sprite(name, x, y, size, opts)`):
-{json.dumps(sprites)}
+{json.dumps(sprites)}{media_note}
 
 STUDIO V4 KIT REFERENCE (`import * as K from './core/kit.js'`):
 {kit_ref}
@@ -787,7 +845,8 @@ def _shots_has_visuals(code: str) -> bool:
 MIN_PUBLISH_QA_SCORE = 6
 
 VALID_KIT_EXPORTS = frozenset({
-    "asset", "ASSET_NAMES", "SAFE", "IS_WIDE", "spring", "springPop", "squash",
+    "asset", "ASSET_NAMES", "SAFE", "IS_WIDE", "spring", "springPop", "springEase", "squash",
+    "fabrik", "ikArmPose", "mocapPose", "registerMedia", "mediaCard",
     "shadowPill", "glow", "emitParticles", "particleField", "additiveGlow",
     "registerSprites", "hasSprite", "sprite", "backdropImg", "gum", "stomach",
     "stomachTop", "heart", "stopwatch", "calendar", "pill", "tag", "redX",
@@ -805,7 +864,13 @@ VALID_KIT_EXPORTS = frozenset({
 FOCAL_RE = re.compile(
     r"K\.(?:sprite|asset|man|planet|satellite|circuitBoard|explosion|bowlingBall|"
     r"dna|atom|thermometer|brain|heart|stomach|lungs|earth|loupe|compareCard|"
-    r"barChart|barCompare|explodedLayers|gauge|calendar|stopwatch|dotGrid|progressRing|timelinePill)\s*\("
+    r"barChart|barCompare|explodedLayers|gauge|calendar|stopwatch|dotGrid|progressRing|timelinePill|mediaCard)\s*\("
+)
+PROP_ONLY_RE = re.compile(
+    r"K\.(?:sprite|asset|planet|satellite|circuitBoard|explosion|bowlingBall|"
+    r"dna|atom|thermometer|brain|heart|stomach|lungs|earth|loupe|compareCard|"
+    r"barChart|barCompare|explodedLayers|gauge|calendar|stopwatch|dotGrid|progressRing|timelinePill|"
+    r"mediaCard|gum|bolt|flame|drop|warning|redX|arrow)\s*\("
 )
 
 
@@ -829,6 +894,8 @@ def _lint_shots_visuals(code: str, aspect: str = "9x16") -> list[str]:
         block = code[start:end]
         if not FOCAL_RE.search(block):
             warnings.append(f"{sid}: empty shot — has no focal K.sprite/K.asset/K.man/diagram primitive.")
+        elif re.search(r"K\.man\s*\(", block) and not PROP_ONLY_RE.search(block):
+            warnings.append(f"{sid}: Tony-only shot — K.man has ZERO paired props/sprites/diagrams! Add a concrete topic visual beside Tony.")
         if re.search(r"(?:K\.(?:pill|tag)|bigText)\(\s*['\"][^'\"]*[*~][^'\"]*['\"]", block):
             warnings.append(f"{sid}: literal caption token (* or ~) inside K.pill/K.tag/bigText.")
         pill_m = re.search(r"K\.pill\(\s*['\"]([^'\"]+)['\"]", block)
@@ -907,10 +974,18 @@ def generate_and_verify_shots(
                 ok = False
                 last_err = f"STDOUT:\n{chk.stdout}\nSTDERR:\n{chk.stderr}"
         if ok:
-            lint_issues = _lint_shots_visuals(shots_path.read_text(encoding="utf-8"), aspect)
+            comp_val = validate_composition_inputs(
+                proj,
+                aspect=aspect,
+                curated_assets=CURATED_SVG_ASSETS,
+                extra_props_dirs=(REPO_PROPS_DIR,),
+            )
+            if comp_val["warnings"]:
+                print(f"[comp-val] warnings: {comp_val['warnings'][:6]}", flush=True)
+            lint_issues = [*_lint_shots_visuals(shots_path.read_text(encoding="utf-8"), aspect), *comp_val["errors"]]
             if lint_issues and attempt <= 4:
-                print(f"[lint] static visual warnings (auto-improving): {lint_issues}", flush=True)
-                last_err = "STATIC VISUAL LINT WARNINGS:\n" + "\n".join(lint_issues)
+                print(f"[lint] static visual/composition warnings (auto-improving): {lint_issues}", flush=True)
+                last_err = "STATIC VISUAL/COMPOSITION LINT WARNINGS:\n" + "\n".join(lint_issues)
                 ok = False
             else:
                 print(f"[check] attempt {attempt}: CHECK OK", flush=True)
@@ -997,14 +1072,30 @@ Set status to "FIX" if overall_score < 8 or any defect (plain boxes, floating wo
 
     qa_passed = False
     qa_score = 0
+    det_check = check_contact_sheet_frames(
+        sheet_path,
+        n_lines,
+        aspect=aspect,
+        shots_code=shots_path.read_text(encoding="utf-8"),
+    )
+    print(f"[frame-qa] passed={det_check['passed']} flagged={det_check['flagged_shots']} issues={len(det_check['issues'])}", flush=True)
+    if det_check["issues"]:
+        for iss in det_check["issues"][:8]:
+            print(f"[frame-qa]   - {iss}", flush=True)
+
     max_qa_rounds = 2 if (time.time() - _PIPE_T0) > 720 else 3
     try:
         for qa_round in range(1, max_qa_rounds + 1):
             qa_raw = call_gemini(qa_prompt, image_path=sheet_path, json_mode=True, temperature=0.2)
             qa = extract_json(qa_raw)
             qa_score = int(qa.get("overall_score", 8))
+            if det_check["issues"]:
+                merged_issues = list(det_check["issues"]) + [str(x) for x in (qa.get("issues") or [])]
+                qa["issues"] = merged_issues
+                qa["status"] = "FIX"
+                qa_score = min(qa_score, 4 if any("blank/black" in i for i in det_check["issues"]) else 5)
             print(f"[vision-qa round {qa_round}]", qa, flush=True)
-            if qa.get("status") != "FIX" and qa_score >= 8:
+            if qa.get("status") != "FIX" and qa_score >= 8 and det_check["passed"]:
                 qa_passed = True
                 break
             qa_passed = False
@@ -1070,12 +1161,21 @@ Return ONLY the complete valid updated `src/shots.js` ES module."""
             cues2 = _run(["node", "tools/capture.mjs", "cues", *asp_flags], cwd=proj, check=False) if (chk2.returncode == 0 and "CHECK OK" in chk2.stdout) else chk2
             if chk2.returncode == 0 and "CHECK OK" in chk2.stdout and cues2.returncode == 0:
                 _run(["node", "tools/capture.mjs", "sheet-shots", "review/all.jpg", sheet_cols, *asp_flags], cwd=proj)
+                det_check = check_contact_sheet_frames(
+                    sheet_path,
+                    n_lines,
+                    aspect=aspect,
+                    shots_code=shots_path.read_text(encoding="utf-8"),
+                )
+                print(f"[frame-qa round {qa_round}] passed={det_check['passed']} flagged={det_check['flagged_shots']}", flush=True)
                 if qa_round == max_qa_rounds:
                     qa_verify_raw = call_gemini(qa_prompt, image_path=sheet_path, json_mode=True, temperature=0.2)
                     qa_verify = extract_json(qa_verify_raw)
                     qa_score = int(qa_verify.get("overall_score", 8))
+                    if det_check["issues"]:
+                        qa_score = min(qa_score, 4 if any("blank/black" in i for i in det_check["issues"]) else 5)
                     print("[vision-qa final]", qa_verify, flush=True)
-                    qa_passed = qa_verify.get("status") != "FIX" and qa_score >= 8
+                    qa_passed = qa_verify.get("status") != "FIX" and qa_score >= 8 and det_check["passed"]
             else:
                 err_txt = (chk2.stderr or chk2.stdout or cues2.stderr or cues2.stdout)[-1000:]
                 print(f"[vision-qa] round {qa_round} patch failed check ({err_txt[:180]}), repairing patch...", flush=True)
@@ -1107,6 +1207,9 @@ Return ONLY the complete fixed `src/shots.js`."""
                 _run(["node", "tools/capture.mjs", "cues", *asp_flags], cwd=proj)
     except Exception as exc:
         print(f"[vision-qa] non-fatal QA exception: {exc}", flush=True)
+        if not det_check["passed"]:
+            qa_passed = False
+            qa_score = min(qa_score or 4, 4 if any("blank/black" in i for i in det_check["issues"]) else 5)
     return qa_passed, qa_score
 
 
@@ -1207,6 +1310,7 @@ def produce_segment(
     draft: bool = False,
     aspect: str = "9x16",
     use_kaggle: bool = False,
+    fetch_media: bool = False,
     chapter_idx: int = 0,
     chapter_total: int = 0,
 ) -> tuple[Path, dict[str, Any], Path, bool]:
@@ -1236,16 +1340,27 @@ def produce_segment(
 
     # Optional Kaggle offline GPU prop batch before storyboard/shots if requested & configured
     pre_board: list[dict[str, Any]] | None = None
-    if (use_kaggle or os.environ.get("AUTO_KAGGLE_PROPS", "").strip() == "1") and kaggle_configured():
+    want_media = fetch_media or os.environ.get("AUTO_OPEN_ARCHIVE", "").strip() == "1"
+    want_kaggle = (use_kaggle or os.environ.get("AUTO_KAGGLE_PROPS", "").strip() == "1") and kaggle_configured()
+    if want_kaggle or want_media:
         try:
             pre_board = plan_storyboard(proj, topic_info, aspect=aspect)
             sb_doc = json.loads((proj / "storyboard.json").read_text(encoding="utf-8"))
             novel = [p for p in (sb_doc.get("kaggle_props") or []) if isinstance(p, dict) and p.get("name")][:4]
-            if novel:
+            if want_kaggle and novel:
                 print(f"[kaggle] generating {len(novel)} custom cel-shaded studio props on T4x2...", flush=True)
                 run_prop_batch(novel, target_dir=proj / "data" / "props", timeout_sec=480)
+            if want_media:
+                queries = novel or [{"name": _slugify(topic_info.get("topic", "science")), "query": str(topic_info.get("topic", ""))}]
+                added_m = fetch_media_for_queries(
+                    [{"name": p["name"], "query": str(p.get("subject") or p["name"]).replace("_", " ")} for p in queries],
+                    proj / "data" / "media",
+                    prefer_landscape=(aspect == "16x9"),
+                    max_items=3,
+                )
+                print(f"[open-archive] fetched {len(added_m)} PD/CC0 media card(s): {list(added_m.keys())}", flush=True)
         except Exception as exc:
-            print(f"[kaggle] optional per-video prop generation skipped ({exc}); using vector bank.", flush=True)
+            print(f"[assets] optional prop/media fetch skipped ({exc}); using vector bank.", flush=True)
 
     print(f"[4/6] Generating Studio V4 3-layer animation (src/shots.js, aspect={aspect})...", flush=True)
     qa_ok, qa_score = generate_and_verify_shots(proj, style, topic_info, aspect=aspect, storyboard=pre_board)
@@ -1304,6 +1419,7 @@ def main() -> None:
     parser.add_argument("--no-voice", action="store_true", help="Use estimate.py instead of Kokoro+Whisper")
     parser.add_argument("--draft", action="store_true", help="Render in fast draft mode")
     parser.add_argument("--use-kaggle", action="store_true", help="Use Kaggle T4x2 for per-Short novel props if configured")
+    parser.add_argument("--fetch-media", action="store_true", help="Fetch free NASA/Wikimedia/Openverse PD/CC0 imagery for novel props")
     parser.add_argument("--out-dir", default="", help="Optional output copy folder for rendered MP4 & sheet")
     args = parser.parse_args()
 
@@ -1333,6 +1449,7 @@ def main() -> None:
         draft=args.draft,
         aspect="9x16",
         use_kaggle=args.use_kaggle,
+        fetch_media=args.fetch_media,
     )
     slug = proj.name
 

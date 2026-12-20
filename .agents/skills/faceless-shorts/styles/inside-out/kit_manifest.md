@@ -33,6 +33,9 @@ K.man({
   x: K.SAFE.hostX, y: K.IS_WIDE ? 780 : 1120, s: K.IS_WIDE ? 0.95 : 1.45, t,
   arm: K.ARM.point,   // down | mouth | point | wave | hip | present | shrug | chin | crossed
   armL: K.ARM.down,   // optional left arm pose; blend via K.armPose(a, b, u)
+  reachR: [x, y],     // optional 2D FABRIK IK world target for right hand (overrides arm)
+  reachL: [x, y],     // optional 2D FABRIK IK world target for left hand (overrides armL)
+  mocap: 'wave',      // optional seek-safe acting cycle: idle|wave|point_bounce|shrug_loop|think|celebrate|present_sweep|walk_bob
   finger: 0,          // rad angle for raised index finger (null = fist)
   eyes: 'n',          // 'n' | 'wide' | 'closed' | 'wink' | 'squint'
   mouth: 'talk',      // 'talk' (auto word lip-sync!) | 'smile' | 'smirk' | 'chew' | 'o' | 'flat' | 'grin'
@@ -61,6 +64,8 @@ K.man({
 
 ## 3. Curated Studio Sprites, Vectors & Science Props
 - `K.sprite(name, x, y, maxSize = 380, { rot, flipX, bob, t, rim, shadow, alpha })` — draws preloaded studio PNG artwork (from `assets/props/` or `data/props/`) OR automatically renders the matching curated vector illustration from `K.asset`! **Always prefer `K.sprite(...)` / `K.asset(...)` over drawing crude rectangles or ovals.**
+- `K.mediaCard(name, x, y, w = 640, h = 420, { t, borderCol, label, credit, kenBurns })` — draws a framed open-archive NASA/NOAA/Wikimedia photo from `data/media/` with Ken Burns drift and attribution pill.
+- `K.springEase(p, { stiffness, damping, mass })` · `K.fabrik(lengths, origin, target)` · `K.ikArmPose(targetLocal, side)` · `K.mocapPose(clipName, t)` — seek-safe closed-form springs, 2D IK solver, and acting cycles.
 - `K.asset(name, x, y, s = 1, rot = 0, { t })` — **36+ curated cel-shaded vector illustrations**:
   - **Ocean & Nature:** `'diver'`, `'submarine'`, `'shark'`, `'lanternfish'`, `'whale'`, `'jellyfish'`, `'squid'`, `'krill'`, `'iceberg'`, `'tornado'`, `'lightningCloud'`, `'citySkyline'`, `'tree'`, `'mountain'`, `'volcano'`
   - **Space & Physics:** `'rocket'`, `'spacecraft'`, `'astronaut'`, `'comet'`, `'diamond'`, `'anvil'`, `'prism'`, `'magnet'`, `'microscope'`, `'beaker'`, `'airplane'`, `'car'`, `'clock'`, `'hourglass'`

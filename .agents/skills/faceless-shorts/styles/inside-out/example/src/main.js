@@ -3,32 +3,46 @@
 import { W, H, IS_WIDE, SAFE, C, setCtx, ctx, clamp, lerp, eo, eio, vignette } from './core/lib.js';
 import { T, loadTiming } from './core/timing.js';
 import { buildCaptions, drawCaption, captionList } from './core/captions.js';
-import { registerSprites } from './core/kit.js';
+import { registerSprites, registerMedia } from './core/kit.js';
 import { buildShots } from './shots.js';
 
 async function loadSprites() {
   const loaded = {};
   const aliases = {};
-  for (const manifestUrl of ['assets/props/manifest.json', 'data/props/manifest.json']) {
+  const mediaLoaded = {};
+  const mediaCredits = {};
+  for (const manifestUrl of ['assets/props/manifest.json', 'data/props/manifest.json', 'data/media/manifest.json']) {
     try {
       const r = await fetch(manifestUrl, { cache: 'no-store' });
       if (!r.ok) continue;
       const man = await r.json();
       if (man.aliases && typeof man.aliases === 'object') Object.assign(aliases, man.aliases);
+      const isMedia = manifestUrl.includes('/media/');
+      if (isMedia && man.credits && typeof man.credits === 'object') Object.assign(mediaCredits, man.credits);
       const baseDir = manifestUrl.slice(0, manifestUrl.lastIndexOf('/') + 1);
-      const entries = Object.entries(man.props || man || {});
+      const entries = Object.entries(man.props || man.media || man || {});
       await Promise.all(entries.map(([key, file]) => new Promise((res) => {
         const srcPath = typeof file === 'string' ? file : (file && file.file);
         if (!srcPath) return res();
         const img = new Image();
-        img.onload = () => { loaded[String(key).toLowerCase()] = img; res(); };
+        img.onload = () => {
+          const nk = String(key).toLowerCase();
+          if (isMedia) {
+            mediaLoaded[nk] = img;
+            if (file && typeof file === 'object' && file.credit) mediaCredits[nk] = file.credit;
+          } else {
+            loaded[nk] = img;
+          }
+          res();
+        };
         img.onerror = () => res();
         img.src = srcPath.startsWith('http') || srcPath.startsWith('/') ? srcPath : `${baseDir}${srcPath}`;
       })));
     } catch {}
   }
   registerSprites(loaded, aliases);
-  return Object.keys(loaded);
+  if (Object.keys(mediaLoaded).length) registerMedia(mediaLoaded, mediaCredits);
+  return [...Object.keys(loaded), ...Object.keys(mediaLoaded)];
 }
 
 const cv = document.getElementById('cv');

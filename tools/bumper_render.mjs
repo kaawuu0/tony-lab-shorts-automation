@@ -4,10 +4,25 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const TOOLS_DIR = path.dirname(fileURLToPath(import.meta.url));
+const TOKENS_PATH = path.join(TOOLS_DIR, 'theme_tokens.json');
+const DEFAULT_THEME = {
+  bgDark: '#09111F', bgMid: '#10213A', surface: '#121E30', surfaceActive: '#1D324D',
+  borderMuted: '#26384F', cyan: '#4FD1E8', gold: '#FFD43B', text: '#FFFFFF',
+  textSoft: '#A8DFEA', muted: '#96ACC5', ink: '#0E1A2B',
+  springStiffness: 240, springDamping: 15, bumperDuration: 1.4,
+};
+let theme = { ...DEFAULT_THEME };
+if (fs.existsSync(TOKENS_PATH)) {
+  try { theme = { ...theme, ...JSON.parse(fs.readFileSync(TOKENS_PATH, 'utf8')) }; } catch {}
+}
 
 const [outMp4, specJson, stingWav = ''] = process.argv.slice(2);
 if (!outMp4 || !specJson) throw new Error('Usage: node tools/bumper_render.mjs <out.mp4> <spec.json> [sting.wav]');
 const spec = JSON.parse(fs.readFileSync(specJson, 'utf8'));
+if (spec.theme && typeof spec.theme === 'object') theme = { ...theme, ...spec.theme };
 
 const CHROME = [
   process.env.CHROME,
@@ -23,6 +38,7 @@ const HTML = `<!doctype html><html><body style="margin:0;background:#08101C">
 <script>
 const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
 const SPEC = ${JSON.stringify(spec)};
+const THEME = ${JSON.stringify(theme)};
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const eo = (t) => 1 - Math.pow(1 - t, 3);
 function spring(t, st = 240, d = 16) {
@@ -49,7 +65,7 @@ window.renderBumperFrame = (t, dur) => {
   const W = 1920, H = 1080, p = clamp(t / dur);
   const fade = Math.min(clamp(t / 0.14), clamp((dur - t) / 0.16));
   const bg = ctx.createLinearGradient(0, 0, W, H);
-  bg.addColorStop(0, '#09111F'); bg.addColorStop(1, '#10213A');
+  bg.addColorStop(0, THEME.bgDark); bg.addColorStop(1, THEME.bgMid);
   ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
 
   // Blueprint grid sweep
@@ -69,12 +85,12 @@ window.renderBumperFrame = (t, dur) => {
   ctx.font = '800 24px sans-serif'; ctx.fillStyle = 'rgba(255,255,255,0.68)'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(String(SPEC.episode_title || 'THE TONY LAB').toUpperCase(), W / 2, 118);
 
-  // Chapter badge with spring entrance
-  const bSc = spring(t - 0.04, 240, 15);
+  // Chapter badge with spring entrance (playbook-driven stiffness/damping)
+  const bSc = spring(t - 0.04, THEME.springStiffness || 240, THEME.springDamping || 15);
   const chs = SPEC.chapters || [], act = Math.max(0, SPEC.active_idx || 0);
   ctx.save(); ctx.translate(W / 2, 286); ctx.scale(bSc, bSc);
-  ctx.fillStyle = '#FFD43B'; ctx.beginPath(); ctx.roundRect(-190, -34, 380, 68, 34); ctx.fill();
-  ctx.font = '900 30px sans-serif'; ctx.fillStyle = '#0E1A2B';
+  ctx.fillStyle = THEME.gold; ctx.beginPath(); ctx.roundRect(-190, -34, 380, 68, 34); ctx.fill();
+  ctx.font = '900 30px sans-serif'; ctx.fillStyle = THEME.ink;
   ctx.fillText('CHAPTER ' + String(act + 1).padStart(2, '0') + ' / ' + String(chs.length).padStart(2, '0'), 0, 2);
   ctx.restore();
 
@@ -122,11 +138,13 @@ window.renderBumperFrame = (t, dur) => {
 
   // Global top bar fill
   ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fillRect(0, 0, W, 6);
-  ctx.fillStyle = '#FFD43B'; ctx.fillRect(0, 0, Math.max(4, W * ((act + eo(p) * 0.08) / n)), 6);
+  ctx.fillStyle = THEME.gold; ctx.fillRect(0, 0, Math.max(4, W * ((act + eo(p) * 0.08) / n)), 6);
 
   if (fade < 1) { ctx.fillStyle = '#000'; ctx.globalAlpha = 1 - fade; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
   return cv.toDataURL('image/jpeg', 0.96);
 };
+// Seek-safe timeline hook compatible with automated scrubbers/HyperFrames-style tooling
+window.__timelines = { bumper: { duration: Number(THEME.bumperDuration || 1.4), seek: (sec) => window.renderBumperFrame(sec, Number(THEME.bumperDuration || 1.4)) } };
 </script></body></html>`;
 
 const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'fs-bump-'));
@@ -153,7 +171,7 @@ ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id && pend.has(m.id)
 const send = (method, params = {}) => new Promise((res, rej) => { const i = ++id; pend.set(i, { res, rej }); ws.send(JSON.stringify({ id: i, method, params })); });
 await send('Runtime.enable');
 
-const dur = 1.4, fps = 30, nFrames = Math.round(dur * fps);
+const dur = Number(spec.duration || theme.bumperDuration || 1.4), fps = 30, nFrames = Math.round(dur * fps);
 const hasSting = stingWav && fs.existsSync(stingWav);
 fs.mkdirSync(path.dirname(path.resolve(outMp4)), { recursive: true });
 const ff = spawn('ffmpeg', [

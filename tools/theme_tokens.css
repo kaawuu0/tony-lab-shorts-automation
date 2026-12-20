@@ -1,0 +1,17 @@
+:root {
+  --tl-bg-dark: #09111F;
+  --tl-bg-mid: #10213A;
+  --tl-bg-panel: #15253B;
+  --tl-surface: #121E30;
+  --tl-surface-active: #1D324D;
+  --tl-border-muted: #26384F;
+  --tl-cyan: #4FD1E8;
+  --tl-gold: #FFD43B;
+  --tl-danger: #FF5D6C;
+  --tl-text: #FFFFFF;
+  --tl-text-soft: #A8DFEA;
+  --tl-muted: #96ACC5;
+  --tl-ink: #0E1A2B;
+  --tl-font-heading: Inter;
+  --tl-font-body: Inter;
+}
