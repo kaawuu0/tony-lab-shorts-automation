@@ -244,6 +244,57 @@
         "NASA, 'Neutron Stars' (a sugar-cube sized piece would weigh a billion tons)",
         "Britannica, 'Neutron Star' (density of 10 to the 14th power grams per cubic centimeter)"
       ]
+    },
+    {
+      "schema_version": 2,
+      "format": "short",
+      "topic": "The Pressure-Cooker Ocean",
+      "title": "Black smokers: Superheated liquid in the abyss",
+      "style": "inside-out",
+      "music_mood": "pulse",
+      "video_id": "aqQwlX3wgUM",
+      "url": "https://www.youtube.com/shorts/aqQwlX3wgUM",
+      "privacy": "scheduled",
+      "publish_at": "2026-12-21T20:00:00Z",
+      "published_at": "2026-12-21T17:57:02.475965+00:00",
+      "metrics": {
+        "duration_sec": 32.37,
+        "lufs": -14.01,
+        "true_peak_dbtp": -2.05,
+        "lra_lu": 1.3,
+        "qa_gate_passed": true,
+        "vision_qa_ok": false,
+        "vision_qa_score": 6,
+        "hook_score": 36,
+        "hook_formula": "The Impossible Claim",
+        "title_score": 100,
+        "render_wall_sec": 1033.7,
+        "props_used": [
+          "anvil",
+          "beaker",
+          "deep_sea_angler",
+          "hydraulic_anvil_press",
+          "hydrothermal_vent",
+          "lanternfish",
+          "submarine",
+          "whale"
+        ],
+        "ai_calls": {
+          "gemini_ok": 15,
+          "gemini_err": 30,
+          "nvidia_ok": 5,
+          "nvidia_err": 0,
+          "models_used": [
+            "gemini/gemini-3-flash-preview",
+            "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
+            "gemini/gemini-3.5-flash-lite"
+          ]
+        }
+      },
+      "sources": [
+        "NOAA, 'What is a hydrothermal vent?' (superheated water up to 400C/750F stays liquid due to pressure)",
+        "Smithsonian Ocean, 'Hydrothermal Vents' (pressure at the vents is over 250 times that at the surface)"
+      ]
     }
   ]
 }
