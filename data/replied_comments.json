@@ -209,6 +209,12 @@
     "UgznFL0K9LfXu2vtD5h4AaABAg": {
       "status": "already_replied",
       "checked_at": "2026-12-18T06:53:29.463493+00:00"
+    },
+    "UgyOVYvTVzioeGAM84F4AaABAg": {
+      "video_id": "hrsmT8gLiw8",
+      "pile": "bait",
+      "status": "skipped_bait",
+      "checked_at": "2026-12-21T07:34:59.842805+00:00"
     }
   },
   "question_ideas": []
