@@ -262,6 +262,65 @@ class TestPhase3Tools(unittest.TestCase):
         self.assertGreater(len(runs), 0)
         self.assertTrue(any(r["has_mp4"] for r in runs))
 
+    def test_requirements_covers_script_imports(self) -> None:
+        import ast
+        import re
+
+        req_text = (ROOT / "requirements.txt").read_text(encoding="utf-8").lower()
+        import_to_pkg = {
+            "pil": "pillow",
+            "yaml": "pyyaml",
+            "numpy": "numpy",
+            "scipy": "scipy",
+        }
+        optional_imports = {"youtube_transcript_api"}
+        stdlib = set(sys.stdlib_module_names)
+        local = {p.stem for p in (ROOT / "scripts").glob("*.py")}
+        missing: list[str] = []
+        for p in sorted((ROOT / "scripts").glob("*.py")):
+            tree = ast.parse(p.read_text(encoding="utf-8-sig"))
+            for node in ast.walk(tree):
+                mod = ""
+                if isinstance(node, ast.Import) and node.names:
+                    mod = node.names[0].name.split(".")[0]
+                elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+                    mod = node.module.split(".")[0]
+                if not mod or mod in stdlib or mod in local or mod in optional_imports:
+                    continue
+                pkg = import_to_pkg.get(mod.lower(), mod.lower())
+                if not re.search(rf"^{re.escape(pkg)}\b", req_text, re.M):
+                    missing.append(f"{p.name}:{mod}->{pkg}")
+        self.assertEqual(missing, [], msg=f"Missing from requirements.txt: {missing}")
+
+    def test_autofix_rewrites_hallucinated_kit_lib_calls(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td)
+            (proj / "src").mkdir()
+            (proj / "data").mkdir()
+            (proj / "data" / "words.json").write_text(
+                json.dumps([{"w": "hello", "s": 0.0, "e": 0.4, "line": 0}]),
+                encoding="utf-8",
+            )
+            (proj / "src" / "shots.js").write_text(
+                "import { ctx, C } from './core/lib.js';\n"
+                "import * as K from './core/kit.js';\n"
+                "export function buildShots() {\n"
+                "  K.line([[0,0],[10,10]], C.cyan, 4);\n"
+                "  K.circle(100, 100, 20, C.yellow);\n"
+                "  K.gridScene(0);\n"
+                "  return { shots: [], cues: [] };\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            pipeline._autofix_shots_js(proj)
+            fixed = (proj / "src" / "shots.js").read_text(encoding="utf-8")
+            self.assertNotIn("K.line(", fixed)
+            self.assertNotIn("K.circle(", fixed)
+            self.assertNotIn("K.gridScene(", fixed)
+            self.assertIn("K.blueprintScene(", fixed)
+            self.assertIn("line", fixed.split("from './core/lib.js'")[0])
+            self.assertIn("circle", fixed.split("from './core/lib.js'")[0])
+
 
 if __name__ == "__main__":
     unittest.main()

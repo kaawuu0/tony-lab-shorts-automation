@@ -741,6 +741,16 @@ def _autofix_shots_js(proj: Path, topic_text: str = "") -> None:
     shots_path = proj / "src" / "shots.js"
     code = shots_path.read_text(encoding="utf-8")
 
+    # 0. Rewrite hallucinated K.<libFn>(...) calls to bare lib.js helpers BEFORE import autofix
+    lib_only_fns = (
+        "line", "circle", "ell", "rr", "fillAll", "bigText",
+        "linGrad", "radGrad", "vignette", "softShadow", "withClip",
+    )
+    for fn_name in lib_only_fns:
+        code = re.sub(rf"\bK\.{fn_name}\s*\(", f"{fn_name}(", code)
+    code = re.sub(r"\bK\.gridScene\s*\(", "K.blueprintScene(", code)
+    code = re.sub(r"\bK\.(?:spark|sparks)\s*\(", "K.burst(", code)
+
     # 1. Auto-add missing ./core/lib.js imports
     lib_exports = [
         "ctx", "C", "W", "H", "IS_WIDE", "SAFE", "clamp", "lerp", "seg", "eo", "eio", "eob",
@@ -824,10 +834,6 @@ def _autofix_shots_js(proj: Path, topic_text: str = "") -> None:
         _strip_emphasis_lit,
         code,
     )
-
-    # 6. Map common hallucinated K.* helpers to real kit.js exports
-    code = re.sub(r"\bK\.gridScene\s*\(", "K.blueprintScene(", code)
-    code = re.sub(r"\bK\.(?:spark|sparks)\s*\(", "K.burst(", code)
 
     shots_path.write_text(code, encoding="utf-8")
 

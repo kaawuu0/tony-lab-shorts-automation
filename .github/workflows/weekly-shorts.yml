@@ -72,6 +72,11 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Install Python dependencies & verify imports
+        run: |
+          python3 -m pip install --quiet -r requirements.txt
+          python3 -c "import sys; sys.path.insert(0, 'scripts'); import pipeline, storyboard_qa, open_archive, qa_gate, yt_quality; print('Preflight imports OK')"
+
       - name: Install optional Kaggle CLI when configured
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}

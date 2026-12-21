@@ -57,7 +57,7 @@ jobs:
       - name: Install Kaggle CLI
         if: steps.kcfg.outputs.enabled == 'true'
         run: |
-          pip install --quiet --upgrade kaggle six requests urllib3 python-dateutil pillow numpy
+          pip install --quiet --upgrade -r requirements.txt kaggle six requests urllib3 python-dateutil
           kaggle --version
 
       - name: Run Kaggle T4x2 Prop Generation Batch
@@ -70,6 +70,7 @@ jobs:
           KAGGLE_DATASET_SOURCES: ${{ secrets.KAGGLE_DATASET_SOURCES || '' }}
           KAGGLE_PROMPTS_JSON: ${{ inputs.prompts_json || '' }}
           KAGGLE_ENABLE_INTERNET: ${{ inputs.enable_internet || false }}
+          KAGGLE_TIMEOUT_SEC: "2100"
         run: |
           python3 scripts/prop_bank_manager.py --run --max-props 12
 

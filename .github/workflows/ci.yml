@@ -1,0 +1,52 @@
+name: CI Preflight Checks
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/**"
+      - "tools/**"
+      - "styles/**"
+      - "tests/**"
+      - "requirements.txt"
+      - ".github/workflows/**"
+      - ".agents/skills/faceless-shorts/styles/inside-out/example/**"
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Python dependencies
+        run: python3 -m pip install --quiet -r requirements.txt
+
+      - name: Compile & import-check all Python scripts
+        run: |
+          python3 -m py_compile scripts/*.py .agents/skills/faceless-shorts/styles/inside-out/example/tools/mix.py
+          python3 -c "import sys; sys.path.insert(0, 'scripts'); import pipeline, long_pipeline, storyboard_qa, open_archive, qa_gate, yt_quality, prop_bank_manager, style_bridge, music_library, reference_analyzer, backlot_viewer, reply_comments; print('All script imports OK')"
+
+      - name: Syntax-check JS modules
+        run: |
+          node --check tools/bumper_render.mjs
+          node --check tools/thumb_render.mjs
+          node --check .agents/skills/faceless-shorts/styles/inside-out/example/src/core/kit.js
+          node --check .agents/skills/faceless-shorts/styles/inside-out/example/src/main.js
+
+      - name: Run unit tests
+        run: python3 -m unittest discover -s tests -p "test_*.py" -v

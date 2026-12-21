@@ -66,8 +66,10 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install Pillow
-        run: python3 -m pip install --quiet pillow
+      - name: Install Python dependencies & verify imports
+        run: |
+          python3 -m pip install --quiet -r requirements.txt
+          python3 -c "import sys; sys.path.insert(0, 'scripts'); import long_pipeline, pipeline, storyboard_qa, open_archive; print('Plan preflight OK')"
 
       - name: Generate multi-chapter episode plan & matrix
         id: mk
@@ -127,7 +129,8 @@ jobs:
 
       - name: Verify ffmpeg and Chromium
         run: |
-          python3 -m pip install --quiet pillow
+          python3 -m pip install --quiet -r requirements.txt
+          python3 -c "import sys; sys.path.insert(0, 'scripts'); import long_pipeline, pipeline, storyboard_qa, open_archive; print('Chapter preflight OK')"
           if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
             sudo apt-get update && sudo apt-get install -y ffmpeg
           fi
@@ -198,9 +201,9 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install Pillow, numpy, scipy & verify ffmpeg / Chrome
+      - name: Install Python dependencies & verify ffmpeg / Chrome
         run: |
-          python3 -m pip install --quiet pillow numpy scipy
+          python3 -m pip install --quiet -r requirements.txt
           if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
             sudo apt-get update && sudo apt-get install -y ffmpeg
           fi
