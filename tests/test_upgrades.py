@@ -258,9 +258,24 @@ class TestPhase3Tools(unittest.TestCase):
         self.assertEqual(p["pace_band"], "fast")
 
     def test_backlot_viewer_discovers_workspace_runs(self) -> None:
-        runs = backlot_viewer.discover_projects([ROOT / "renders", ROOT / "work"])
-        self.assertGreater(len(runs), 0)
-        self.assertTrue(any(r["has_mp4"] for r in runs))
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+            run_dir = work / "20261221-demo-short"
+            (run_dir / "renders").mkdir(parents=True)
+            (run_dir / "review").mkdir(parents=True)
+            (run_dir / "stage").mkdir(parents=True)
+            (run_dir / "renders" / "demo.mp4").write_bytes(b"mp4")
+            (run_dir / "stage" / "bumper_02.mp4").write_bytes(b"bumper")
+            (run_dir / "review" / "all.jpg").write_bytes(b"jpg")
+            (run_dir / "review" / "vision_qa.json").write_text(
+                json.dumps({"qa_ok": True, "qa_score": 8}),
+                encoding="utf-8",
+            )
+            runs = backlot_viewer.discover_projects([work])
+            self.assertEqual(len(runs), 1)
+            self.assertEqual(runs[0]["id"], "20261221-demo-short")
+            self.assertTrue(runs[0]["has_mp4"])
+            self.assertEqual(runs[0]["qa_score"], 8)
 
     def test_requirements_covers_script_imports(self) -> None:
         import ast

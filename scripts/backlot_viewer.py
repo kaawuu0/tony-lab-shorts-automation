@@ -42,7 +42,7 @@ def discover_projects(scan_dirs: list[Path]) -> list[dict[str, Any]]:
             continue
         candidates = [base, *[p for p in base.rglob("*") if p.is_dir()]]
         for d in candidates:
-            if d in seen or d.name == "stage":
+            if d in seen or d.name in ("stage", "renders", "review"):
                 continue
             mp4s = list(d.glob("*.mp4")) + list((d / "renders").glob("*.mp4") if (d / "renders").exists() else [])
             sheets = list(d.glob("*-sheet.jpg")) + ([d / "review" / "all.jpg"] if (d / "review" / "all.jpg").exists() else [])
