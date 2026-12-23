@@ -219,7 +219,22 @@
     "Ugwdv25kV0xvRr3J2F94AaABAg": {
       "status": "already_replied",
       "checked_at": "2026-12-23T07:17:41.368306+00:00"
+    },
+    "UgzFu0xrdprCm7cKNxN4AaABAg": {
+      "video_id": "Ea2hNlcSYJo",
+      "pile": "question",
+      "reply_id": "UgzFu0xrdprCm7cKNxN4AaABAg.AelXWn4dOfLAelpoVGO9Lz",
+      "reply_text": "Some scientists actually think it could be a primordial black hole the size of a grapefruit! It would still have the mass of 5-10 Earths. \ud83c\udf0c",
+      "replied_at": "2026-12-23T18:59:18.487957+00:00"
     }
   },
-  "question_ideas": []
+  "question_ideas": [
+    {
+      "thread_id": "UgzFu0xrdprCm7cKNxN4AaABAg",
+      "video_id": "Ea2hNlcSYJo",
+      "question": "Are we sure thats not some weird black hole like thing cuz i thought that it was smaller then pluto",
+      "topic_idea": "Could Planet Nine be a grapefruit-sized black hole?",
+      "asked_at": "2026-12-23T18:59:17.924388+00:00"
+    }
+  ]
 }
