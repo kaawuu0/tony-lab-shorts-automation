@@ -295,6 +295,49 @@
         "NOAA, 'What is a hydrothermal vent?' (superheated water up to 400C/750F stays liquid due to pressure)",
         "Smithsonian Ocean, 'Hydrothermal Vents' (pressure at the vents is over 250 times that at the surface)"
       ]
+    },
+    {
+      "schema_version": 2,
+      "format": "short",
+      "topic": "The Grapefruit-Sized Black Hole",
+      "title": "Is Planet 9 actually a primordial BLACK HOLE?",
+      "style": "inside-out",
+      "music_mood": "tension",
+      "video_id": "_4IpBhpgtoI",
+      "url": "https://www.youtube.com/shorts/_4IpBhpgtoI",
+      "privacy": "scheduled",
+      "publish_at": "2026-12-25T20:00:00Z",
+      "published_at": "2026-12-24T22:05:40.523910+00:00",
+      "metrics": {
+        "duration_sec": 31.06,
+        "lufs": -14.02,
+        "true_peak_dbtp": 0.21,
+        "lra_lu": 1.0,
+        "qa_gate_passed": false,
+        "vision_qa_ok": false,
+        "vision_qa_score": 6,
+        "hook_score": 36,
+        "hook_formula": "Unclassified",
+        "title_score": 100,
+        "render_wall_sec": 627.0,
+        "props_used": [
+          "black_hole_accretion"
+        ],
+        "ai_calls": {
+          "gemini_ok": 15,
+          "gemini_err": 2,
+          "nvidia_ok": 5,
+          "nvidia_err": 0,
+          "models_used": [
+            "gemini/gemini-3-flash-preview",
+            "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+          ]
+        }
+      },
+      "sources": [
+        "NASA, 'Hypothetical Planet Nine'",
+        "Harvard-Smithsonian Center for Astrophysics, 'Searching for Black Holes in the Outer Solar System'"
+      ]
     }
   ]
 }
