@@ -122,6 +122,17 @@ class TestZeroFailureCodegenAndFallbacks(unittest.TestCase):
             )
             self.assertEqual(storyboard_qa.extract_palette_keys(proxied), frozenset({"ink", "orange", "white"}))
 
+            proxied_ident = Path(td) / "proxied_ident.js"
+            proxied_ident.write_text(
+                "const _BASE_C = { ink: '#000', orange: '#f80', ice: '#cef', teal: '#2c9', coral: '#f66', gold: '#fd3', green: '#2c7', blue: '#39e', purple: '#85e', gray: '#89a', grey: '#89a' };\n"
+                "export const C = new Proxy(_BASE_C, { get(t, k) { return t[k] || '#4FD1E8'; } });",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                storyboard_qa.extract_palette_keys(proxied_ident),
+                frozenset({"ink", "orange", "ice", "teal", "coral", "gold", "green", "blue", "purple", "gray", "grey"}),
+            )
+
     def test_lint_shots_code_catches_colors_scales_indices_and_ignores_nested_exprs(self) -> None:
         code = """
         // C.notAColor in comment should be ignored

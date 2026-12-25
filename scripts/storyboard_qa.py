@@ -161,16 +161,32 @@ def strip_js_comments_and_strings(code: str) -> str:
 
 
 def extract_palette_keys(lib_js_path: Path | None = None) -> frozenset[str]:
-    """Parse `export const C = { ... }` (including Proxy wrappers) from `lib.js` with safe defaults."""
+    """Parse `export const C = { ... }` or `new Proxy(_BASE_C, ...)` from `lib.js` with safe defaults."""
     if lib_js_path is None or not lib_js_path.exists():
         return DEFAULT_PALETTE_KEYS
     try:
         raw = lib_js_path.read_text(encoding="utf-8")
         cleaned = re.sub(r"//[^\n]*|/\*[\s\S]*?\*/", "", raw)
+        obj_body = ""
         m = re.search(r"export\s+const\s+C\s*=\s*(?:new\s+Proxy\s*\(\s*)?\{([^}]*)\}", cleaned)
-        if not m:
+        if m:
+            obj_body = m.group(1)
+        else:
+            m_proxy = re.search(
+                r"export\s+const\s+C\s*=\s*new\s+Proxy\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*,",
+                cleaned,
+            )
+            if m_proxy:
+                ident = re.escape(m_proxy.group(1))
+                m_base = re.search(
+                    rf"(?:export\s+)?(?:const|let|var)\s+{ident}\s*=\s*\{{([^}}]*)\}}",
+                    cleaned,
+                )
+                if m_base:
+                    obj_body = m_base.group(1)
+        if not obj_body:
             return DEFAULT_PALETTE_KEYS
-        keys = set(re.findall(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*:", m.group(1)))
+        keys = set(re.findall(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*:", obj_body))
         return frozenset(keys) if keys else DEFAULT_PALETTE_KEYS
     except Exception:
         return DEFAULT_PALETTE_KEYS
