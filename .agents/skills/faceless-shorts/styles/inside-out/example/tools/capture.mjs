@@ -110,7 +110,7 @@ else {
       const shotErrs = await P.ev('OP.shotErrors ? OP.shotErrors() : []').catch(() => []);
       if (shotErrs.length) console.log('SHOT ERRORS:', shotErrs.join(' | '));
       if (P.logs.length) console.log(P.logs.join('\n'));
-      console.log(bad || P.logs.length ? 'CHECK FAILED' : 'CHECK OK');
+      console.log(bad || P.logs.length || shotErrs.length ? 'CHECK FAILED' : 'CHECK OK');
     } else if (mode === 'cues') {
       const cues = await P.ev('OP.cues()');
       const transitions = await P.ev('OP.transitions ? OP.transitions() : []').catch(() => []);
@@ -126,7 +126,7 @@ else {
       const out = path.resolve(ROOT, rest[0] || 'review/all.jpg'), step = Math.max(0.05, +(rest[1] || 0.5) || 0.5), cols = Math.max(1, Math.floor(+(rest[2] || (IS_WIDE ? 4 : 9)) || 1));
       const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fs-sheet-')); let n = 0;
       for (let t = step / 2; t < dur; t += step) fs.writeFileSync(path.join(tmp, `f${String(n++).padStart(4, '0')}.jpg`), imgBuf(await P.ev(FRAME(t, 0.8, t.toFixed(2)))));
-      if (n === 0) fs.writeFileSync(path.join(tmp, 'f0000.jpg'), imgBuf(await P.ev(FRAME(0, 0.8, '0.00'))), n = 1);
+      if (n === 0) { fs.writeFileSync(path.join(tmp, 'f0000.jpg'), imgBuf(await P.ev(FRAME(0, 0.8, '0.00')))); n = 1; }
       const rows = Math.max(1, Math.ceil(n / cols)); fs.mkdirSync(path.dirname(out), { recursive: true });
       const tileScale = IS_WIDE ? '384:216' : '216:384';
       const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-framerate', '1', '-i', path.join(tmp, 'f%04d.jpg'), '-vf', `scale=${tileScale},tile=${cols}x${rows}:padding=4:color=black`, '-frames:v', '1', '-q:v', '3', out]);

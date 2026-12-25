@@ -49,6 +49,15 @@ class TestEngineSyntax(unittest.TestCase):
     def test_mix_py_passes_py_compile(self) -> None:
         py_compile.compile(str(MIX_PY), doraise=True)
 
+    def test_capture_mjs_check_and_empty_sheet_guards(self) -> None:
+        src = CAPTURE_MJS.read_text(encoding="utf-8")
+        self.assertIn("bad || P.logs.length || shotErrs.length ? 'CHECK FAILED' : 'CHECK OK'", src)
+        self.assertIn(
+            "if (n === 0) { fs.writeFileSync(path.join(tmp, 'f0000.jpg'), imgBuf(await P.ev(FRAME(0, 0.8, '0.00')))); n = 1; }",
+            src,
+        )
+        self.assertNotIn("), n = 1);", src)
+
 
 class TestLibAndKitHardening(unittest.TestCase):
     def test_palette_proxy_and_gradient_guards_under_strict_canvas(self) -> None:
