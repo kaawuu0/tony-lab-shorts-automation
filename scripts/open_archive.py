@@ -14,7 +14,12 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import os
+import random
 import re
+import tempfile
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -22,8 +27,19 @@ from typing import Any
 
 from PIL import Image
 
+from history_merge import atomic_write_json
+
 USER_AGENT = "TheTonyLabOpenArchive/1.0 (educational explainer pipeline)"
 DEFAULT_TIMEOUT = 12
+MAX_JSON_BYTES = 5 * 1024 * 1024
+MAX_IMAGE_BYTES = 12 * 1024 * 1024
+MAX_CACHE_FILES = 80
+MAX_CACHE_BYTES = 80 * 1024 * 1024
+DEFAULT_FETCH_BUDGET_SEC = 90.0
+READ_CHUNK_BYTES = 65536
+MIN_VALID_IMAGE_BYTES = 512
+
+Image.MAX_IMAGE_PIXELS = 25_000_000
 
 
 def _slug(text: str) -> str:
@@ -35,16 +51,72 @@ def _tokens(text: str) -> set[str]:
     return {t for t in re.findall(r"[a-z0-9]+", str(text or "").lower()) if len(t) >= 3}
 
 
-def _http_json(url: str, timeout: int = DEFAULT_TIMEOUT) -> dict[str, Any]:
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8", errors="replace"))
+def _is_valid_http_url(url: str) -> bool:
+    try:
+        parsed = urllib.parse.urlparse(str(url or "").strip())
+    except Exception:
+        return False
+    return parsed.scheme in ("http", "https") and bool(parsed.netloc)
 
 
-def _download_bytes(url: str, timeout: int = DEFAULT_TIMEOUT) -> bytes:
+def _read_bounded(resp: Any, *, max_bytes: int, deadline: float) -> bytes:
+    cl_raw = resp.headers.get("Content-Length") if getattr(resp, "headers", None) else None
+    if cl_raw:
+        try:
+            if int(cl_raw) > max_bytes:
+                raise ValueError(f"Response Content-Length {cl_raw} exceeds limit {max_bytes}")
+        except ValueError as exc:
+            if "exceeds limit" in str(exc):
+                raise
+    buf = bytearray()
+    while True:
+        if time.monotonic() > deadline:
+            raise TimeoutError("Download exceeded hard wall-clock timeout")
+        chunk = resp.read(READ_CHUNK_BYTES)
+        if not chunk:
+            break
+        buf.extend(chunk)
+        if len(buf) > max_bytes:
+            raise ValueError(f"Response exceeded byte cap {max_bytes}")
+    return bytes(buf)
+
+
+def _http_json(url: str, timeout: int = DEFAULT_TIMEOUT, *, max_bytes: int = MAX_JSON_BYTES, retries: int = 2) -> dict[str, Any]:
+    if not _is_valid_http_url(url):
+        raise ValueError(f"Unsupported URL scheme: {url!r}")
+    hard_timeout = max(1, min(30, int(timeout)))
+    last_err: Exception | None = None
+    for attempt in range(max(1, retries)):
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        deadline = time.monotonic() + hard_timeout * 2.0
+        try:
+            with urllib.request.urlopen(req, timeout=hard_timeout) as resp:
+                raw = _read_bounded(resp, max_bytes=max_bytes, deadline=deadline)
+            parsed = json.loads(raw.decode("utf-8", errors="replace"))
+            return parsed if isinstance(parsed, dict) else {}
+        except urllib.error.HTTPError as exc:
+            last_err = exc
+            if exc.code in (429, 500, 502, 503, 504) and attempt < retries - 1:
+                time.sleep(min(5.0, (0.5 * (2 ** attempt)) + random.uniform(0, 0.3)))
+                continue
+            raise
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError, json.JSONDecodeError) as exc:
+            last_err = exc
+            if attempt < retries - 1:
+                time.sleep(min(5.0, 0.5 * (attempt + 1)))
+                continue
+            raise
+    raise RuntimeError(f"HTTP JSON fetch failed for {url}: {last_err}")
+
+
+def _download_bytes(url: str, timeout: int = DEFAULT_TIMEOUT, *, max_bytes: int = MAX_IMAGE_BYTES) -> bytes:
+    if not _is_valid_http_url(url):
+        raise ValueError(f"Unsupported URL scheme: {url!r}")
+    hard_timeout = max(1, min(30, int(timeout)))
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read()
+    deadline = time.monotonic() + max(10.0, hard_timeout * 2.5)
+    with urllib.request.urlopen(req, timeout=hard_timeout) as resp:
+        return _read_bounded(resp, max_bytes=max_bytes, deadline=deadline)
 
 
 def search_nasa(query: str, limit: int = 5) -> list[dict[str, Any]]:
@@ -60,7 +132,7 @@ def search_nasa(query: str, limit: int = 5) -> list[dict[str, Any]]:
         data = (item.get("data") or [{}])[0]
         links = item.get("links") or []
         img_url = next((l.get("href") for l in links if l.get("render") == "image" and l.get("href")), "")
-        if not img_url:
+        if not img_url or not _is_valid_http_url(img_url):
             continue
         title = str(data.get("title") or "").strip()
         desc = str(data.get("description") or "").strip()
@@ -107,12 +179,11 @@ def search_wikimedia(query: str, limit: int = 5) -> list[dict[str, Any]]:
         mime = str(ii.get("mime") or "")
         if mime not in ("image/jpeg", "image/png", "image/webp"):
             continue
-        img_url = ii.get("thumburl") or ii.get("url") or ""
-        if not img_url:
+        img_url = str(ii.get("thumburl") or ii.get("url") or "")
+        if not img_url or not _is_valid_http_url(img_url):
             continue
         meta = ii.get("extmetadata") or {}
         lic = str((meta.get("LicenseShortName") or {}).get("value") or "CC/Wikimedia")
-        # Filter out non-free or restrictive licenses when labeled
         if "non-free" in lic.lower() or "fair use" in lic.lower():
             continue
         artist = re.sub(r"<[^>]+>", "", str((meta.get("Artist") or {}).get("value") or "Wikimedia Commons")).strip()
@@ -147,7 +218,7 @@ def search_openverse(query: str, limit: int = 5) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for item in (doc.get("results") or []):
         img_url = str(item.get("url") or "")
-        if not img_url:
+        if not img_url or not _is_valid_http_url(img_url):
             continue
         creator = str(item.get("creator") or item.get("source") or "Openverse").strip()
         lic = str(item.get("license") or "CC").upper()
@@ -209,25 +280,59 @@ def search_open_archive(
     return results
 
 
-def _verify_and_save_image(raw: bytes, dest_path: Path, *, max_side: int = 1280) -> tuple[int, int] | None:
-    """Decode bytes with Pillow, validate minimum quality, resize down cleanly, and save JPEG."""
+def _is_valid_cached_image(path: Path) -> bool:
+    if not path.exists():
+        return False
     try:
-        im = Image.open(io.BytesIO(raw))
-        im.load()
-        im = im.convert("RGB")
+        if path.stat().st_size < MIN_VALID_IMAGE_BYTES:
+            return False
+        with Image.open(path) as im:
+            im.load()
+            w, h = im.size
+        return w >= 360 and h >= 240
+    except Exception:
+        return False
+
+
+def _verify_and_save_image(raw: bytes, dest_path: Path, *, max_side: int = 1280) -> tuple[int, int] | None:
+    """Decode bytes with Pillow, validate quality, and atomically write JPEG (no partial files)."""
+    if not raw or len(raw) > MAX_IMAGE_BYTES:
+        return None
+    try:
+        with Image.open(io.BytesIO(raw)) as src_im:
+            w, h = src_im.size
+            if w < 360 or h < 240:
+                return None
+            ratio = w / max(1, h)
+            if ratio > 3.4 or ratio < 0.3:
+                return None
+            src_im.load()
+            im = src_im.convert("RGB")
     except Exception:
         return None
-    w, h = im.size
-    if w < 360 or h < 240:
-        return None
-    ratio = w / max(1, h)
-    if ratio > 3.4 or ratio < 0.3:
-        return None
-    if max(w, h) > max_side:
+
+    if max(im.size) > max_side:
         im.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+
     dest_path.parent.mkdir(parents=True, exist_ok=True)
-    im.save(dest_path, format="JPEG", quality=88, optimize=True)
-    return im.size
+    fd, tmp_name = tempfile.mkstemp(dir=dest_path.parent, prefix=f".{dest_path.stem}.", suffix=".tmp")
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            im.save(fh, format="JPEG", quality=88, optimize=True)
+            fh.flush()
+            try:
+                os.fsync(fh.fileno())
+            except OSError:
+                pass
+        os.replace(tmp_path, dest_path)
+        return im.size
+    except Exception:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return None
 
 
 def _load_or_init_manifest(media_dir: Path) -> dict[str, Any]:
@@ -237,12 +342,80 @@ def _load_or_init_manifest(media_dir: Path) -> dict[str, Any]:
             doc = json.loads(mp.read_text(encoding="utf-8"))
             if isinstance(doc, dict):
                 doc.setdefault("schema_version", 1)
-                doc.setdefault("media", {})
-                doc.setdefault("credits", {})
+                if not isinstance(doc.get("media"), dict):
+                    doc["media"] = {}
+                if not isinstance(doc.get("credits"), dict):
+                    doc["credits"] = {}
                 return doc
         except Exception:
             pass
     return {"schema_version": 1, "media": {}, "credits": {}}
+
+
+def cleanup_corrupt_or_stale_media(
+    media_dir: Path,
+    manifest: dict[str, Any] | None = None,
+    *,
+    max_files: int = MAX_CACHE_FILES,
+    max_bytes: int = MAX_CACHE_BYTES,
+) -> dict[str, int]:
+    """Remove leftover partial/temp files, corrupt cached images, and enforce disk bounds."""
+    stats = {"removed_tmp": 0, "removed_corrupt": 0, "pruned_cache": 0, "dropped_manifest": 0}
+    if not media_dir.exists():
+        return stats
+
+    for p in list(media_dir.iterdir()):
+        if not p.is_file():
+            continue
+        if p.suffix.lower() in (".tmp", ".part"):
+            try:
+                p.unlink(missing_ok=True)
+                stats["removed_tmp"] += 1
+            except OSError:
+                pass
+            continue
+        if p.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp") and not _is_valid_cached_image(p):
+            try:
+                p.unlink(missing_ok=True)
+                stats["removed_corrupt"] += 1
+            except OSError:
+                pass
+
+    img_entries: list[tuple[float, int, Path]] = []
+    for p in media_dir.iterdir():
+        if not p.is_file() or p.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp"):
+            continue
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        img_entries.append((st.st_mtime, st.st_size, p))
+    img_entries.sort(key=lambda t: t[0], reverse=True)
+    kept: list[Path] = []
+    total_bytes = 0
+    for _, sz, p in img_entries:
+        if len(kept) >= max_files or (total_bytes + sz) > max_bytes:
+            try:
+                p.unlink(missing_ok=True)
+                stats["pruned_cache"] += 1
+            except OSError:
+                pass
+        else:
+            kept.append(p)
+            total_bytes += sz
+
+    if manifest is not None and isinstance(manifest.get("media"), dict):
+        media_map: dict[str, Any] = manifest["media"]
+        credits_map: dict[str, Any] = manifest.setdefault("credits", {})
+        for name in list(media_map.keys()):
+            entry = media_map.get(name)
+            fname = Path(str((entry or {}).get("file") or "")).name if isinstance(entry, dict) else ""
+            if not fname or not (media_dir / fname).exists():
+                media_map.pop(name, None)
+                credits_map.pop(name, None)
+                stats["dropped_manifest"] += 1
+
+    return stats
 
 
 def fetch_media_for_queries(
@@ -251,22 +424,45 @@ def fetch_media_for_queries(
     *,
     prefer_landscape: bool = True,
     max_items: int = 4,
+    budget_sec: float = DEFAULT_FETCH_BUDGET_SEC,
+    max_cache_files: int = MAX_CACHE_FILES,
+    max_cache_bytes: int = MAX_CACHE_BYTES,
 ) -> dict[str, dict[str, Any]]:
     """Fetch best open-archive image per query dict `{name, query}` into `target_dir`.
 
-    Updates `target_dir/manifest.json` so `main.js` and `K.mediaCard(name, ...)` preload it.
+    Reuses valid cached files first, cleans corrupt/partial files, enforces cache bounds,
+    and writes `manifest.json` atomically even if external APIs are unavailable.
     """
     target_dir.mkdir(parents=True, exist_ok=True)
     manifest = _load_or_init_manifest(target_dir)
-    added: dict[str, dict[str, Any]] = {}
+    cleanup_corrupt_or_stale_media(target_dir, manifest, max_files=max_cache_files, max_bytes=max_cache_bytes)
 
-    for spec in queries[:max_items]:
+    added: dict[str, dict[str, Any]] = {}
+    deadline = time.monotonic() + max(5.0, float(budget_sec))
+
+    for spec in queries[: max(0, int(max_items))]:
+        if time.monotonic() > deadline:
+            break
         name = _slug(spec.get("name") or spec.get("query") or "")
         q = str(spec.get("query") or spec.get("subject") or spec.get("name") or "").strip()
         if not q:
             continue
-        cands = search_open_archive(q, prefer_landscape=prefer_landscape)
+
+        cached_entry = manifest["media"].get(name)
+        if isinstance(cached_entry, dict):
+            cached_file = target_dir / Path(str(cached_entry.get("file") or "")).name
+            if _is_valid_cached_image(cached_file):
+                added[name] = cached_entry
+                continue
+
+        try:
+            cands = search_open_archive(q, prefer_landscape=prefer_landscape)
+        except Exception:
+            cands = []
+
         for cand in cands[:5]:
+            if time.monotonic() > deadline:
+                break
             try:
                 raw = _download_bytes(cand["url"])
             except Exception:
@@ -291,7 +487,8 @@ def fetch_media_for_queries(
             added[name] = entry
             break
 
-    (target_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    cleanup_corrupt_or_stale_media(target_dir, manifest, max_files=max_cache_files, max_bytes=max_cache_bytes)
+    atomic_write_json(target_dir / "manifest.json", manifest)
     return added
 
 

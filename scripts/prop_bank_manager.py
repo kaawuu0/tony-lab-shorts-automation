@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import time
 from datetime import datetime, timezone
@@ -12,11 +13,17 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
+from history_merge import atomic_write_json, file_lock, load_json_safe
 from kaggle_client import ROOT, REPO_PROPS_DIR, merge_props_into, run_prop_batch
 
 MANIFEST_PATH = REPO_PROPS_DIR / "manifest.json"
 QUOTA_LEDGER_PATH = REPO_PROPS_DIR / "quota_ledger.json"
 HISTORY_PATH = ROOT / "data" / "history.json"
+MAX_LEDGER_RUNS = 100
+MAX_PROPS_PER_BATCH = 50
+MAX_PROP_BANK_FILES = 200
+MAX_PROP_BANK_BYTES = 500 * 1024 * 1024
+Image.MAX_IMAGE_PIXELS = 25_000_000
 
 CURATED_GAP_POOL: list[dict[str, Any]] = [
     {"name": "prehistoric_scorpion", "subject": "giant fossil armored prehistoric scorpion with pincers and stinger tail", "cutout": True},
@@ -72,8 +79,27 @@ PROP_SUBJECT_HINTS: dict[str, str] = {
 
 
 def measure_prop(png_path: Path) -> dict[str, Any]:
-    """Compute alpha cutout health metrics for an existing PNG sprite."""
-    arr = np.array(Image.open(png_path).convert("RGBA"))
+    """Compute alpha cutout health metrics for a PNG sprite without crashing on corrupt files."""
+    if not png_path.exists():
+        return {"trans_pct": 0.0, "border_opaque_pct": 100.0, "opaque_gray_pct": 0.0, "status": "missing"}
+    try:
+        if png_path.stat().st_size == 0:
+            return {"trans_pct": 0.0, "border_opaque_pct": 100.0, "opaque_gray_pct": 0.0, "status": "corrupt", "error": "empty_file"}
+        with Image.open(png_path) as im:
+            im.load()
+            arr = np.array(im.convert("RGBA"))
+    except Exception as exc:
+        return {
+            "trans_pct": 0.0,
+            "border_opaque_pct": 100.0,
+            "opaque_gray_pct": 0.0,
+            "status": "corrupt",
+            "error": str(exc)[:120],
+        }
+
+    if arr.ndim != 3 or arr.shape[2] < 4 or arr.shape[0] < 4 or arr.shape[1] < 4:
+        return {"trans_pct": 0.0, "border_opaque_pct": 100.0, "opaque_gray_pct": 0.0, "status": "corrupt", "error": "invalid_dimensions"}
+
     a = arr[:, :, 3]
     rgb = arr[:, :, :3].astype(np.int16)
     trans_pct = round(float((a < 16).mean() * 100.0), 1)
@@ -91,57 +117,117 @@ def measure_prop(png_path: Path) -> dict[str, Any]:
     }
 
 
+def cleanup_prop_temp_files(props_dir: Path | None = None) -> int:
+    """Remove leftover partial/temp files and 0-byte stub PNGs from props directory."""
+    d = props_dir if props_dir is not None else REPO_PROPS_DIR
+    if not d.exists():
+        return 0
+    removed = 0
+    for p in list(d.iterdir()):
+        if not p.is_file():
+            continue
+        is_temp = p.suffix.lower() in (".tmp", ".part")
+        try:
+            is_empty_png = p.suffix.lower() == ".png" and p.stat().st_size == 0
+        except OSError:
+            continue
+        if is_temp or is_empty_png:
+            try:
+                p.unlink(missing_ok=True)
+                removed += 1
+            except OSError:
+                pass
+    return removed
+
+
+def check_prop_cache_bounds(
+    props_dir: Path | None = None,
+    *,
+    max_files: int = MAX_PROP_BANK_FILES,
+    max_bytes: int = MAX_PROP_BANK_BYTES,
+) -> dict[str, Any]:
+    """Measure PNG bank size against bounds without deleting tracked studio assets."""
+    d = props_dir if props_dir is not None else REPO_PROPS_DIR
+    count = 0
+    total_bytes = 0
+    if d.exists():
+        for p in d.iterdir():
+            if not p.is_file() or p.suffix.lower() != ".png":
+                continue
+            try:
+                total_bytes += p.stat().st_size
+                count += 1
+            except OSError:
+                continue
+    return {
+        "files": count,
+        "bytes": total_bytes,
+        "within_bounds": count < max_files and total_bytes < max_bytes,
+    }
+
+
 def _load_manifest() -> dict[str, Any]:
-    if MANIFEST_PATH.exists():
-        doc = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
-        if "props" in doc:
-            return doc
-        return {"schema_version": 2, "props": doc, "aliases": {}, "quality": {}}
+    doc = load_json_safe(MANIFEST_PATH, {"schema_version": 2, "props": {}, "aliases": {}, "quality": {}})
+    if "props" in doc and isinstance(doc["props"], dict):
+        return doc
+    if isinstance(doc, dict):
+        clean_props = {str(k): str(v) for k, v in doc.items() if isinstance(v, str)}
+        return {"schema_version": 2, "props": clean_props, "aliases": {}, "quality": {}}
     return {"schema_version": 2, "props": {}, "aliases": {}, "quality": {}}
 
 
 def audit_prop_bank() -> dict[str, Any]:
-    """Audit all PNG props in assets/props/ and upgrade manifest.json to schema v2."""
-    doc = _load_manifest()
-    props: dict[str, str] = dict(doc.get("props") or {})
-    aliases: dict[str, str] = {**DEFAULT_ALIASES, **(doc.get("aliases") or {})}
-    quality: dict[str, Any] = {}
+    """Audit all PNG props in assets/props/, clean temp files, and atomically update manifest.json."""
+    cleanup_prop_temp_files(REPO_PROPS_DIR)
+    with file_lock(MANIFEST_PATH):
+        doc = _load_manifest()
+        props: dict[str, str] = {str(k): str(v) for k, v in (doc.get("props") or {}).items() if isinstance(v, str)}
+        aliases: dict[str, str] = {**DEFAULT_ALIASES, **{str(k): str(v) for k, v in (doc.get("aliases") or {}).items() if isinstance(v, str)}}
+        quality: dict[str, Any] = {}
 
-    for key, rel in sorted(props.items()):
-        p = REPO_PROPS_DIR / Path(str(rel)).name
-        if p.exists():
+        for key, rel in sorted(props.items()):
+            p = REPO_PROPS_DIR / Path(str(rel)).name
             quality[key] = measure_prop(p)
-        else:
-            quality[key] = {"trans_pct": 0.0, "border_opaque_pct": 100.0, "opaque_gray_pct": 0.0, "status": "missing"}
 
-    # Clean aliases pointing to keys in props
-    aliases = {k: v for k, v in sorted(aliases.items()) if v in props or any(g["name"] == v for g in CURATED_GAP_POOL)}
-    updated = {"schema_version": 2, "props": props, "aliases": aliases, "quality": quality}
-    MANIFEST_PATH.write_text(json.dumps(updated, indent=2) + "\n", encoding="utf-8")
-    return updated
+        aliases = {k: v for k, v in sorted(aliases.items()) if v in props or any(g["name"] == v for g in CURATED_GAP_POOL)}
+        updated = {"schema_version": 2, "props": props, "aliases": aliases, "quality": quality}
+        atomic_write_json(MANIFEST_PATH, updated)
+        return updated
 
 
 def load_quota_ledger() -> dict[str, Any]:
     iso_week = datetime.now(timezone.utc).strftime("%G-W%V")
     default = {"iso_week": iso_week, "gpu_minutes_used": 0.0, "weekly_budget_minutes": 120.0, "runs": []}
-    if not QUOTA_LEDGER_PATH.exists():
+    doc = load_json_safe(QUOTA_LEDGER_PATH, default)
+    if doc.get("iso_week") != iso_week:
         return default
+    if not isinstance(doc.get("runs"), list):
+        doc["runs"] = []
     try:
-        doc = json.loads(QUOTA_LEDGER_PATH.read_text(encoding="utf-8"))
-        if doc.get("iso_week") != iso_week:
-            return default
-        return doc
-    except Exception:
-        return default
+        used = float(doc.get("gpu_minutes_used", 0.0))
+        doc["gpu_minutes_used"] = max(0.0, used) if math.isfinite(used) else 0.0
+    except (TypeError, ValueError):
+        doc["gpu_minutes_used"] = 0.0
+    try:
+        budget = float(doc.get("weekly_budget_minutes", 120.0))
+        doc["weekly_budget_minutes"] = max(0.0, budget) if math.isfinite(budget) else 120.0
+    except (TypeError, ValueError):
+        doc["weekly_budget_minutes"] = 120.0
+    return doc
 
 
 def save_quota_ledger(ledger: dict[str, Any]) -> None:
-    REPO_PROPS_DIR.mkdir(parents=True, exist_ok=True)
-    QUOTA_LEDGER_PATH.write_text(json.dumps(ledger, indent=2) + "\n", encoding="utf-8")
+    bounded = dict(ledger)
+    runs = bounded.get("runs")
+    if isinstance(runs, list) and len(runs) > MAX_LEDGER_RUNS:
+        bounded["runs"] = runs[-MAX_LEDGER_RUNS:]
+    with file_lock(QUOTA_LEDGER_PATH):
+        atomic_write_json(QUOTA_LEDGER_PATH, bounded)
 
 
 def plan_next_batch(max_props: int = 12) -> list[dict[str, Any]]:
-    """Build prioritized queue: dirty/missing existing props first, then missing gap props."""
+    """Build prioritized queue: corrupt/dirty/missing existing props first, then missing gap props."""
+    cap = max(1, min(MAX_PROPS_PER_BATCH, int(max_props)))
     doc = audit_prop_bank()
     props = doc["props"]
     quality = doc["quality"]
@@ -152,13 +238,35 @@ def plan_next_batch(max_props: int = 12) -> list[dict[str, Any]]:
             subj = PROP_SUBJECT_HINTS.get(key, f"isolated cel-shaded {key.replace('_', ' ')}")
             queue.append({"name": key, "subject": subj, "cutout": True, "reason": f"repair:{qa.get('status')}"})
 
-    for item in CURATED_GAP_POOL:
-        if len(queue) >= max_props:
-            break
-        if item["name"] not in props:
-            queue.append({**item, "reason": "gap_pool"})
+    bounds = check_prop_cache_bounds(REPO_PROPS_DIR)
+    if bounds["within_bounds"]:
+        for item in CURATED_GAP_POOL:
+            if len(queue) >= cap:
+                break
+            if item["name"] not in props:
+                queue.append({**item, "reason": "gap_pool"})
+    else:
+        print(
+            f"[prop-bank] Cache bound reached ({bounds['files']} files, {bounds['bytes'] // (1024 * 1024)} MiB); "
+            "repairs only, skipping gap_pool growth.",
+            flush=True,
+        )
 
-    return queue[:max_props]
+    return queue[:cap]
+
+
+def _resolve_batch(raw_env: str, max_props: int) -> list[dict[str, Any]]:
+    cap = max(1, min(MAX_PROPS_PER_BATCH, int(max_props)))
+    if raw_env:
+        try:
+            parsed = json.loads(raw_env)
+            if isinstance(parsed, list):
+                valid = [x for x in parsed if isinstance(x, dict) and str(x.get("name") or "").strip()]
+                return valid[:cap]
+            print("[prop-bank] warn: KAGGLE_PROMPTS_JSON is not a JSON list; falling back to auto-plan.", flush=True)
+        except Exception as exc:
+            print(f"[prop-bank] warn: invalid KAGGLE_PROMPTS_JSON ({exc}); falling back to auto-plan.", flush=True)
+    return plan_next_batch(max_props=cap)
 
 
 def main() -> None:
@@ -180,7 +288,7 @@ def main() -> None:
         return
 
     raw_env = os.environ.get("KAGGLE_PROMPTS_JSON", "").strip()
-    batch = json.loads(raw_env) if raw_env else plan_next_batch(max_props=args.max_props)
+    batch = _resolve_batch(raw_env, max_props=args.max_props)
     if args.plan_batch or args.dry_run or not args.run:
         print(json.dumps({"planned": batch}, indent=2))
         return
@@ -196,17 +304,30 @@ def main() -> None:
         print(f"[prop-bank] Weekly GPU budget reached ({used:.1f}/{budget:.1f} min); skipping.", flush=True)
         return
 
-    t0 = time.time()
-    added = run_prop_batch(batch, target_dir=REPO_PROPS_DIR)
-    elapsed_min = round((time.time() - t0) / 60.0, 2)
+    t0 = time.monotonic()
+    error_msg = ""
+    added: list[str] = []
+    try:
+        added = run_prop_batch(batch, target_dir=REPO_PROPS_DIR) or []
+    except Exception as exc:
+        error_msg = str(exc)[:200]
+        print(f"[prop-bank] Kaggle batch failed gracefully (existing bank preserved): {error_msg}", flush=True)
+    elapsed_min = max(0.0, round((time.monotonic() - t0) / 60.0, 2))
+
+    run_rec: dict[str, Any] = {
+        "at": datetime.now(timezone.utc).isoformat(),
+        "props": [x["name"] for x in batch],
+        "added": added,
+        "min": elapsed_min,
+    }
+    if error_msg:
+        run_rec["error"] = error_msg
     ledger["gpu_minutes_used"] = round(used + elapsed_min, 2)
-    ledger.setdefault("runs", []).append(
-        {"at": datetime.now(timezone.utc).isoformat(), "props": [x["name"] for x in batch], "added": added, "min": elapsed_min}
-    )
+    ledger.setdefault("runs", []).append(run_rec)
     save_quota_ledger(ledger)
     audit_prop_bank()
     if not added:
-        raise SystemExit("Kaggle prop batch returned 0 props")
+        raise SystemExit(f"Kaggle prop batch returned 0 props{': ' + error_msg if error_msg else ''}")
 
 
 if __name__ == "__main__":
