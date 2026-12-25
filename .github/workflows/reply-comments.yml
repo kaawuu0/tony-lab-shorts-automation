@@ -65,7 +65,7 @@ jobs:
           python3 scripts/reply_comments.py "${ARGS[@]}" | tee reply_output.log
 
       - name: Save replied comment IDs (conflict-safe)
-        if: ${{ success() }}
+        if: always()
         run: |
           if [ -n "$(git status --porcelain data/replied_comments.json)" ]; then
             git config user.name "github-actions[bot]"
@@ -74,17 +74,22 @@ jobs:
             git diff --cached --quiet || git commit -m "chore: record replied YouTube comments [skip ci]"
             pushed=0
             for attempt in 1 2 3 4 5; do
+              if [ "$attempt" -gt 1 ]; then
+                git rebase --abort 2>/dev/null || true
+                git fetch origin main || true
+                if ! git pull --rebase --autostash origin main; then
+                  git rebase --abort 2>/dev/null || true
+                  echo "[git] rebase conflict aborted on attempt $attempt; retrying..."
+                  sleep $((attempt * 5))
+                  continue
+                fi
+              fi
               if git push origin HEAD:main; then
                 pushed=1
                 echo "[git] pushed data/replied_comments.json on attempt $attempt"
                 break
               fi
-              echo "[git] push conflict on attempt $attempt/5; fetching and rebasing..."
-              git fetch origin main || true
-              if ! git pull --rebase --autostash origin main; then
-                git rebase --abort 2>/dev/null || true
-                echo "[git] rebase conflict aborted on attempt $attempt"
-              fi
+              echo "[git] push rejected on attempt $attempt/5; will fetch/rebase and retry..."
               sleep $((attempt * 5))
             done
             if [ "$pushed" -ne 1 ]; then

@@ -162,33 +162,38 @@ jobs:
           if [ -n "$(git status --porcelain data/history.json)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            synced=0
-            for attempt in 1 2 3 4 5; do
-              git rebase --abort 2>/dev/null || true
-              if python3 scripts/history_merge.py --commit-message "chore: record published Short in topic history [skip ci]"; then
-                ahead=$(git rev-list --count origin/main..HEAD 2>/dev/null || echo 1)
-                if [ "$ahead" -eq 0 ]; then
-                  synced=1
-                  echo "[git] data/history.json synced on attempt $attempt"
-                  break
-                fi
-              fi
-              echo "[git] history push retry $attempt/5; fetching and rebasing..."
-              git fetch origin main || true
-              if ! git pull --rebase --autostash origin main; then
-                git rebase --abort 2>/dev/null || true
-                echo "[git] rebase conflict aborted on attempt $attempt"
-              fi
-              if git push origin HEAD:main; then
-                synced=1
-                echo "[git] pushed data/history.json on attempt $attempt"
-                break
-              fi
-              sleep $((attempt * 5))
-            done
-            if [ "$synced" -ne 1 ]; then
-              echo "::error::Failed to push data/history.json after 5 attempts"
+            git rebase --abort 2>/dev/null || true
+            hm_ok=0
+            if python3 scripts/history_merge.py --commit-message "chore: record published Short in topic history [skip ci]"; then
+              hm_ok=1
+            fi
+            ahead=$(git rev-list --count origin/main..HEAD 2>/dev/null || echo 1)
+            if [ "$hm_ok" -eq 1 ] && [ "$ahead" -eq 0 ]; then
+              echo "[git] data/history.json synced via history_merge.py"
+            elif [ "$hm_ok" -eq 0 ] && [ "$ahead" -eq 0 ] && [ -n "$(git status --porcelain data/history.json)" ]; then
+              echo "::error::history_merge.py failed before creating a merge commit"
               exit 1
+            else
+              synced=0
+              for attempt in 1 2 3 4 5; do
+                git rebase --abort 2>/dev/null || true
+                git fetch origin main || true
+                if git pull --rebase --autostash origin main; then
+                  if git push origin HEAD:main; then
+                    synced=1
+                    echo "[git] pushed data/history.json on attempt $attempt"
+                    break
+                  fi
+                else
+                  git rebase --abort 2>/dev/null || true
+                  echo "[git] rebase conflict aborted on attempt $attempt; retrying..."
+                fi
+                sleep $((attempt * 5))
+              done
+              if [ "$synced" -ne 1 ]; then
+                echo "::error::Failed to push data/history.json after 5 attempts"
+                exit 1
+              fi
             fi
           fi
 
