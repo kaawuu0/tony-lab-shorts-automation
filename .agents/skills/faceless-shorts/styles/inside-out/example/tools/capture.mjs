@@ -62,7 +62,7 @@ async function openPage(port) {
   ], { stdio: 'ignore' });
   let dbg;
   for (let i = 0; i < 200 && !dbg; i++) { try { dbg = fs.readFileSync(path.join(prof, 'DevToolsActivePort'), 'utf8').split('\n')[0].trim(); } catch { await sleep(100); } }
-  if (!dbg) throw new Error('Chrome did not start');
+  if (!dbg) { try { chrome.kill('SIGKILL'); fs.rmSync(prof, { recursive: true, force: true }); } catch {} throw new Error('Chrome did not start'); }
   const qsAspect = IS_WIDE && !(process.env.QS || '').includes('aspect=') ? '&aspect=16x9' : '';
   const r = await fetch(`http://127.0.0.1:${dbg}/json/new?${encodeURIComponent(`http://127.0.0.1:${port}/index.html?capture=1${qsAspect}${process.env.QS || ''}`)}`, { method: 'PUT' });
   const target = await r.json();
@@ -102,9 +102,13 @@ else {
       console.log(`duration ${dur.toFixed(2)} s`);
       for (const s of await P.ev('OP.shots()')) console.log(`${s.id.padEnd(5)} ${s.at.toFixed(2).padStart(6)} → ${s.end.toFixed(2).padStart(6)}  (${(s.end - s.at).toFixed(2)} s)  ${s.note}`);
       console.log('captions:'); for (const c of await P.ev('OP.captions()')) console.log(`  ${c.s.toFixed(2).padStart(6)}–${c.e.toFixed(2).padEnd(6)} ${c.text}`);
+      const ovs = await P.ev('OP.overlays ? OP.overlays() : []').catch(() => []);
+      if (ovs.length) { console.log('overlays:'); for (const o of ovs) console.log(`  ${o.t0.toFixed(2).padStart(6)}–${o.t1.toFixed(2).padEnd(6)} ${o.type.padEnd(8)} (${o.x},${o.y}) ${o.text}`); }
       let bad = 0; for (let t = 0; t < dur; t += 0.25) { try { await P.ev(`OP.draw(${t})`); } catch (e) { bad++; console.log(`ERROR at ${t.toFixed(2)}: ${e.message.split('\n')[0]}`); } }
       const missing = await P.ev('OP.missingSprites ? OP.missingSprites() : []').catch(() => []);
       if (missing.length) console.log('MISSING SPRITES:', missing.join(', '));
+      const shotErrs = await P.ev('OP.shotErrors ? OP.shotErrors() : []').catch(() => []);
+      if (shotErrs.length) console.log('SHOT ERRORS:', shotErrs.join(' | '));
       if (P.logs.length) console.log(P.logs.join('\n'));
       console.log(bad || P.logs.length ? 'CHECK FAILED' : 'CHECK OK');
     } else if (mode === 'cues') {
@@ -115,33 +119,39 @@ else {
       console.log(`data/cues.json: ${cues.length} cues, ${transitions.length} transitions, ${dur.toFixed(2)} s`);
     } else if (mode === 'frames') {
       const dir = path.resolve(ROOT, rest[0] || 'review/frames'); fs.mkdirSync(dir, { recursive: true });
-      for (const t of (rest[1] || '0').split(',').map(Number)) { fs.writeFileSync(path.join(dir, `t${t.toFixed(2)}.jpg`), imgBuf(await P.ev(FRAME(t, 0.92)))); }
+      const ts = (rest[1] || '0').split(',').map(Number).filter(Number.isFinite);
+      for (const t of (ts.length ? ts : [0])) { fs.writeFileSync(path.join(dir, `t${t.toFixed(2)}.jpg`), imgBuf(await P.ev(FRAME(t, 0.92)))); }
       console.log(dir);
     } else if (mode === 'sheet') {
-      const out = path.resolve(ROOT, rest[0] || 'review/all.jpg'), step = +(rest[1] || 0.5), cols = +(rest[2] || (IS_WIDE ? 4 : 9));
+      const out = path.resolve(ROOT, rest[0] || 'review/all.jpg'), step = Math.max(0.05, +(rest[1] || 0.5) || 0.5), cols = Math.max(1, Math.floor(+(rest[2] || (IS_WIDE ? 4 : 9)) || 1));
       const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fs-sheet-')); let n = 0;
       for (let t = step / 2; t < dur; t += step) fs.writeFileSync(path.join(tmp, `f${String(n++).padStart(4, '0')}.jpg`), imgBuf(await P.ev(FRAME(t, 0.8, t.toFixed(2)))));
-      const rows = Math.ceil(n / cols); fs.mkdirSync(path.dirname(out), { recursive: true });
+      if (n === 0) fs.writeFileSync(path.join(tmp, 'f0000.jpg'), imgBuf(await P.ev(FRAME(0, 0.8, '0.00'))), n = 1);
+      const rows = Math.max(1, Math.ceil(n / cols)); fs.mkdirSync(path.dirname(out), { recursive: true });
       const tileScale = IS_WIDE ? '384:216' : '216:384';
       const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-framerate', '1', '-i', path.join(tmp, 'f%04d.jpg'), '-vf', `scale=${tileScale},tile=${cols}x${rows}:padding=4:color=black`, '-frames:v', '1', '-q:v', '3', out]);
       fs.rmSync(tmp, { recursive: true, force: true });
       if (r.status) throw new Error('ffmpeg: ' + r.stderr); console.log(`${out} (${n} frames, every ${step} s)`);
     } else if (mode === 'sheet-shots') {
-      const out = path.resolve(ROOT, rest[0] || 'review/shots.jpg'), cols = +(rest[1] || (IS_WIDE ? 2 : 4));
-      const shots = await P.ev('OP.shots()');
+      const out = path.resolve(ROOT, rest[0] || 'review/shots.jpg'), cols = Math.max(1, Math.floor(+(rest[1] || (IS_WIDE ? 2 : 4)) || 1));
+      const rawShots = await P.ev('OP.shots()');
+      const shots = Array.isArray(rawShots) && rawShots.length ? rawShots : [{ id: 'S01', at: 0, end: dur }];
       const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fs-shots-')); let n = 0;
       for (const s of shots) {
-        const d = Math.max(0.1, s.end - s.at), t = Math.min(dur - 0.05, s.at + Math.min(d * 0.55, 1.2));
+        const d = Math.max(0.1, Number(s.end) - Number(s.at)), t = Math.min(Math.max(0, dur - 0.05), Number(s.at || 0) + Math.min(d * 0.55, 1.2));
         fs.writeFileSync(path.join(tmp, `f${String(n++).padStart(4, '0')}.jpg`), imgBuf(await P.ev(FRAME(t, 0.88, `${s.id} ${t.toFixed(2)}s`))));
       }
-      const rows = Math.ceil(n / cols); fs.mkdirSync(path.dirname(out), { recursive: true });
+      const rows = Math.max(1, Math.ceil(n / cols)); fs.mkdirSync(path.dirname(out), { recursive: true });
       const tileScale = IS_WIDE ? '640:360' : '360:640';
       const r = spawnSync('ffmpeg', ['-v', 'error', '-y', '-framerate', '1', '-i', path.join(tmp, 'f%04d.jpg'), '-vf', `scale=${tileScale},tile=${cols}x${rows}:padding=6:color=black`, '-frames:v', '1', '-q:v', '2', out]);
       fs.rmSync(tmp, { recursive: true, force: true });
       if (r.status) throw new Error('ffmpeg: ' + r.stderr); console.log(`${out} (${n} shot keyframes)`);
     } else if (mode === 'video') {
       const out = path.resolve(ROOT, rest[0] || 'renders/video.mp4'); fs.mkdirSync(path.dirname(out), { recursive: true });
-      const mix = path.join(ROOT, 'data/mix.wav'), hasMix = fs.existsSync(mix), a0 = rest[1] ? +rest[1] : 0, a1 = rest[2] ? Math.min(+rest[2], dur) : dur, n = Math.round((a1 - a0) * FPS);
+      const mix = path.join(ROOT, 'data/mix.wav'), hasMix = fs.existsSync(mix);
+      const a0 = Math.max(0, rest[1] ? (+rest[1] || 0) : 0);
+      const a1 = Math.max(a0 + 1 / FPS, rest[2] ? Math.min(+rest[2] || dur, dur) : dur);
+      const n = Math.max(1, Math.round((a1 - a0) * FPS));
       const isDraft = flags.has('--draft'), useLossless = flags.has('--lossless-png') && !isDraft;
       const fmt = useLossless ? 'image/png' : 'image/jpeg', q = isDraft ? 0.8 : (useLossless ? 1.0 : 0.96);
       const preset = isDraft ? 'ultrafast' : 'veryfast', crf = isDraft ? '28' : '16';

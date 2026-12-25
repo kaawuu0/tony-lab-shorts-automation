@@ -8,13 +8,15 @@ Cue types: whoosh slide pop plop gulp boing bubbles sizzle sparkle thud slam toc
            inhale heartbeat riser subDrop chime splash laser crunch (+ gain, dur, pan)
 Music moods in script.json "music": "bed" | "tension" | "wonder" | "pulse" | "mystery" | "epic" | "none" | "audio/file.mp3"
 """
-import argparse, json, re, shutil, subprocess, sys, tempfile
+import argparse, json, math, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 import numpy as np
 from scipy import signal
 from scipy.io import wavfile
 
 SR = 48000
+TRUE_PEAK_CEILING_DB = -1.0
+TRUE_PEAK_TARGET_DB = -1.5
 rng = np.random.default_rng(11)
 
 
@@ -30,6 +32,9 @@ def env(n, a=0.005, r=None):
         e[na:] = np.exp(-np.linspace(0, r or 5, rest))
     return e
 def sweep(f0, f1, d, shape='exp'):
+    d = max(0.01, float(d)) if np.isfinite(d) else 0.1
+    f0 = max(20.0, float(f0)) if np.isfinite(f0) else 220.0
+    f1 = max(20.0, float(f1)) if np.isfinite(f1) else 220.0
     t = tt(d); f = f0 * (f1 / f0) ** (t / max(1e-4, d)) if shape == 'exp' else f0 + (f1 - f0) * t / max(1e-4, d)
     return np.sin(2 * np.pi * np.cumsum(f) / SR)
 def noise(d): return rng.standard_normal(max(1, int(d * SR)))
@@ -313,41 +318,146 @@ def load_audio(f):
     return np.frombuffer(out, dtype=np.float32).reshape(-1, 2).astype(np.float64)
 
 
-def _normalize_2pass_lufs(raw_wav: Path, out_wav: Path, target_i: float = -14.0, target_tp: float = -1.5, target_lra: float = 7.0) -> None:
-    """Apply true 2-pass EBU R128 loudnorm via ffmpeg without inter-sample AAC clipping."""
-    pass1 = subprocess.run(
+def _measure_loudness(wav_path: Path) -> dict[str, float]:
+    """Measure integrated LUFS, true peak (dBTP), and LRA via ffmpeg loudnorm (matches scripts/qa_gate.py)."""
+    res = subprocess.run(
         [
-            'ffmpeg', '-hide_banner', '-i', str(raw_wav),
-            '-af', f'loudnorm=I={target_i}:TP={target_tp}:LRA={target_lra}:print_format=json',
+            'ffmpeg', '-hide_banner', '-i', str(wav_path),
+            '-af', 'loudnorm=I=-14:TP=-1.5:LRA=7:print_format=json',
             '-f', 'null', '-',
         ],
         capture_output=True, text=True, check=False,
     )
-    matches = re.findall(r'\{[\s\S]*?\}', pass1.stderr or '')
-    if matches:
+    matches = re.findall(r'\{[\s\S]*?\}', res.stderr or '')
+    if not matches:
+        return {}
+    try:
+        m = json.loads(matches[-1])
+        vals = {
+            'lufs': float(m['input_i']),
+            'true_peak': float(m['input_tp']),
+            'lra': float(m['input_lra']),
+            'thresh': float(m['input_thresh']),
+            'offset': float(m['target_offset']),
+        }
+        return vals
+    except Exception:
+        return {}
+
+
+def _oversampled_limiter_filter(limit_db: float = -1.8, attack_ms: float = 2.0, release_ms: float = 60.0) -> str:
+    """4x oversampled lookahead limiter at 192 kHz with auto-makeup disabled so inter-sample peaks stay bounded."""
+    lim_lin = min(0.8913, max(0.0625, 10 ** (float(limit_db) / 20.0)))
+    return f"aresample=192000,alimiter=limit={lim_lin:.4f}:attack={attack_ms}:release={release_ms}:level=false,aresample={SR}"
+
+
+def _numpy_true_peak_clamp(wav_path: Path, ceiling_db: float = -1.6) -> None:
+    """Pure scipy/numpy fallback that clamps 4x-oversampled true peak below ceiling_db."""
+    sr_in, data = wavfile.read(wav_path)
+    arr = data.astype(np.float64) / 32768.0
+    if arr.ndim == 1:
+        arr = np.stack([arr, arr], axis=1)
+    if not np.isfinite(arr).all():
+        arr = np.nan_to_num(arr, nan=0.0, posinf=0.0, neginf=0.0)
+    up = signal.resample_poly(arr, 4, 1, axis=0) if len(arr) > 0 else arr
+    tp = float(np.abs(up).max()) if up.size else 0.0
+    target = float(db(ceiling_db))
+    if tp > target and tp > 1e-9:
+        arr *= target / tp
+    arr = np.clip(arr, -1.0, 1.0)
+    wavfile.write(wav_path, sr_in, (arr * 32767.0).astype(np.int16))
+
+
+def _normalize_2pass_lufs(
+    raw_wav: Path,
+    out_wav: Path,
+    target_i: float = -14.0,
+    target_tp: float = TRUE_PEAK_TARGET_DB,
+    target_lra: float = 7.0,
+) -> None:
+    """Apply true 2-pass EBU R128 loudnorm + 4x oversampled true-peak limiter + verified ceiling <= -1.0 dBTP."""
+    out_wav.parent.mkdir(parents=True, exist_ok=True)
+    effective_tp = min(float(target_tp), TRUE_PEAK_TARGET_DB)
+    lim_db = effective_tp - 0.30  # e.g. -1.8 dB at 192 kHz so downsampling & AAC stay well under -1.0 dBTP
+    lim_chain = _oversampled_limiter_filter(lim_db)
+    wrote = False
+
+    m = _measure_loudness(raw_wav)
+    ln_ok = m and all(
+        math.isfinite(m.get(k, float('nan')))
+        for k in ('lufs', 'true_peak', 'lra', 'thresh', 'offset')
+    ) and m['lufs'] > -60.0
+
+    if ln_ok:
+        af_2pass = (
+            f"loudnorm=I={target_i}:TP={effective_tp}:LRA={target_lra}:"
+            f"measured_I={m['lufs']}:measured_TP={m['true_peak']}:"
+            f"measured_LRA={m['lra']}:measured_thresh={m['thresh']}:"
+            f"offset={m['offset']}:linear=true,{lim_chain}"
+        )
+        res = subprocess.run(
+            ['ffmpeg', '-v', 'error', '-y', '-i', str(raw_wav), '-af', af_2pass, '-ar', str(SR), '-ac', '2', '-c:a', 'pcm_s16le', str(out_wav)],
+            capture_output=True, text=True, check=False,
+        )
+        wrote = res.returncode == 0 and out_wav.exists() and out_wav.stat().st_size > 1000
+
+    if not wrote:
+        af_1pass = f"loudnorm=I={target_i}:TP={effective_tp}:LRA={target_lra},{lim_chain}"
+        res = subprocess.run(
+            ['ffmpeg', '-v', 'error', '-y', '-i', str(raw_wav), '-af', af_1pass, '-ar', str(SR), '-ac', '2', '-c:a', 'pcm_s16le', str(out_wav)],
+            capture_output=True, text=True, check=False,
+        )
+        wrote = res.returncode == 0 and out_wav.exists() and out_wav.stat().st_size > 1000
+
+    if not wrote:
+        res = subprocess.run(
+            ['ffmpeg', '-v', 'error', '-y', '-i', str(raw_wav), '-af', lim_chain, '-ar', str(SR), '-ac', '2', '-c:a', 'pcm_s16le', str(out_wav)],
+            capture_output=True, text=True, check=False,
+        )
+        wrote = res.returncode == 0 and out_wav.exists() and out_wav.stat().st_size > 1000
+
+    if not wrote:
+        shutil.copy2(raw_wav, out_wav)
+        _numpy_true_peak_clamp(out_wav, ceiling_db=lim_db)
+        return
+
+    # Verified post-render true-peak ceiling loop: never allow > -1.0 dBTP (aim for <= effective_tp)
+    for attempt in range(3):
+        after = _measure_loudness(out_wav)
+        tp = after.get('true_peak')
+        if tp is None or not math.isfinite(tp):
+            break
+        if tp <= TRUE_PEAK_CEILING_DB and tp <= effective_tp + 0.15:
+            return
+        tight_db = lim_db - 0.55 * (attempt + 1)
+        excess_db = max(0.0, tp - (effective_tp - 0.15))
+        vol_prefix = f"volume=-{excess_db:.2f}dB," if (attempt >= 1 or excess_db > 0.8) else ""
+        af_fix = f"{vol_prefix}{_oversampled_limiter_filter(tight_db, attack_ms=1.5, release_ms=60.0)}"
+        with tempfile.NamedTemporaryFile(suffix='.wav', delete=False) as tf:
+            fixed_tmp = Path(tf.name)
         try:
-            m = json.loads(matches[-1])
-            af = (
-                f"loudnorm=I={target_i}:TP={target_tp}:LRA={target_lra}:"
-                f"measured_I={m['input_i']}:measured_TP={m['input_tp']}:"
-                f"measured_LRA={m['input_lra']}:measured_thresh={m['input_thresh']}:"
-                f"offset={m['target_offset']}:linear=true"
-            )
             res = subprocess.run(
-                ['ffmpeg', '-v', 'error', '-y', '-i', str(raw_wav), '-af', af, '-ar', str(SR), '-ac', '2', '-c:a', 'pcm_s16le', str(out_wav)],
+                ['ffmpeg', '-v', 'error', '-y', '-i', str(out_wav), '-af', af_fix, '-ar', str(SR), '-ac', '2', '-c:a', 'pcm_s16le', str(fixed_tmp)],
                 capture_output=True, text=True, check=False,
             )
-            if res.returncode == 0 and out_wav.exists() and out_wav.stat().st_size > 1000:
-                return
-        except Exception:
-            pass
-    # Safe cross-device fallback copy
-    shutil.copy2(raw_wav, out_wav)
+            if res.returncode == 0 and fixed_tmp.exists() and fixed_tmp.stat().st_size > 1000:
+                shutil.move(str(fixed_tmp), str(out_wav))
+            else:
+                break
+        finally:
+            fixed_tmp.unlink(missing_ok=True)
+
+    # Last-resort mathematical ceiling guarantee via 4x oversampled scipy attenuation
+    final_m = _measure_loudness(out_wav)
+    final_tp = final_m.get('true_peak')
+    if final_tp is not None and math.isfinite(final_tp) and final_tp > TRUE_PEAK_CEILING_DB:
+        _numpy_true_peak_clamp(out_wav, ceiling_db=effective_tp - 0.25)
 
 
 def render_bumper_sting(out_wav: Path, dur: float = 1.4) -> None:
     """Synthesize a mastered studio chapter-transition sting (-14 LUFS) replacing raw sine beeps."""
-    n = int(dur * SR)
+    dur = max(0.2, float(dur))
+    n = max(1, int(dur * SR))
     t = tt(dur)
     sub = np.sin(2 * np.pi * (92 * np.exp(-t * 2.5) + 54) * t) * env(n, 0.004, 4.5) * 0.55
     bell = (np.sin(2 * np.pi * 587.33 * t) + 0.45 * np.sin(2 * np.pi * 880.0 * t)) * env(n, 0.004, 5.2) * 0.35
@@ -355,28 +465,45 @@ def render_bumper_sting(out_wav: Path, dur: float = 1.4) -> None:
     swish = swish / (np.abs(swish).max() + 1e-9) * (np.sin(np.pi * np.linspace(0, 1, n)) ** 2) * 0.25
     mono = lp(sub + bell + swish, 4200)
     stereo = _stereo_widen(mono, 11.0)
-    stereo *= db(-1.5) / (np.abs(stereo).max() + 1e-9)
+    stereo *= db(-1.8) / (np.abs(stereo).max() + 1e-9)
+    stereo = np.clip(stereo, -1.0, 1.0)
     out_wav.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(suffix='.wav', delete=False) as tf:
         tmp = Path(tf.name)
     try:
         wavfile.write(tmp, SR, (stereo * 32767).astype(np.int16))
-        _normalize_2pass_lufs(tmp, out_wav, target_i=-14.0, target_tp=-1.5, target_lra=6.0)
+        _normalize_2pass_lufs(tmp, out_wav, target_i=-14.0, target_tp=TRUE_PEAK_TARGET_DB, target_lra=6.0)
     finally:
         tmp.unlink(missing_ok=True)
 
 
+def _safe_float(val, default: float = 0.0) -> float:
+    try:
+        f = float(val)
+        return f if math.isfinite(f) else default
+    except Exception:
+        return default
+
+
 def mix_project(P: Path) -> None:
+    (P / 'data').mkdir(parents=True, exist_ok=True)
     cj = json.loads((P / 'data/cues.json').read_text(encoding='utf-8-sig'))
     script = json.loads((P / 'script.json').read_text(encoding='utf-8-sig'))
-    DUR = float(cj['duration'])
+    DUR = _safe_float(cj.get('duration'), 0.0)
+    vf = P / 'data/narration.wav'
+    voice_probe = None
+    if vf.exists():
+        voice_probe = load_audio(vf)
+        if DUR <= 0.1:
+            DUR = len(voice_probe) / SR
+    if DUR <= 0.1:
+        DUR = 10.0
     N = int(DUR * SR) + SR // 10
 
     mix = np.zeros((N, 2))
-    vf = P / 'data/narration.wav'
     voice = None
-    if vf.exists():
-        v = load_audio(vf)[:N]; voice_raw = np.zeros((N, 2)); voice_raw[:len(v)] = v
+    if voice_probe is not None and len(voice_probe) > 0:
+        v = voice_probe[:N]; voice_raw = np.zeros((N, 2)); voice_raw[:len(v)] = v
         voice = master_voice(voice_raw)
         mix += voice
 
@@ -394,24 +521,36 @@ def mix_project(P: Path) -> None:
                 if matches:
                     stem_file = matches[0]
                     break
+        m = None
         if stem_file is not None:
-            raw_m = load_audio(stem_file)
-            if len(raw_m) < N:
-                reps = int(np.ceil(N / max(1, len(raw_m))))
-                raw_m = np.tile(raw_m, (reps, 1))
-            m = raw_m[:N].copy()
-            m /= np.abs(m).max() + 1e-9
-            print(f"music stem: {stem_file.name}")
-        else:
+            try:
+                raw_m = load_audio(stem_file)
+                if len(raw_m) > 0:
+                    if len(raw_m) < N:
+                        reps = int(np.ceil(N / max(1, len(raw_m))))
+                        raw_m = np.tile(raw_m, (reps, 1))
+                    m = raw_m[:N].copy()
+                    m /= np.abs(m).max() + 1e-9
+                    print(f"music stem: {stem_file.name}")
+            except Exception as exc:
+                print(f"music stem load failed ({stem_file.name}): {exc}; falling back to synth")
+        if m is None:
             m_fn = {
                 'bed': music_bed, 'tension': music_tension, 'wonder': music_wonder,
                 'pulse': music_pulse, 'mystery': music_mystery, 'epic': music_epic,
             }.get(mus)
             if m_fn is not None:
                 m = m_fn(DUR, N)
+            elif (P / mus).is_file():
+                try:
+                    a = load_audio(P / mus)[:N]; m_mono = np.zeros(N); m_mono[:len(a)] = a.mean(1); m_mono /= np.abs(m_mono).max() + 1e-9
+                    m = np.stack([m_mono, m_mono], 1)
+                except Exception as exc:
+                    print(f"custom music load failed ({mus}): {exc}; falling back to bed")
+                    m = music_bed(DUR, N)
             else:
-                a = load_audio(P / mus)[:N]; m_mono = np.zeros(N); m_mono[:len(a)] = a.mean(1); m_mono /= np.abs(m_mono).max() + 1e-9
-                m = np.stack([m_mono, m_mono], 1)
+                print(f"music mood/file not found ({mus!r}); falling back to bed")
+                m = music_bed(DUR, N)
         m = m * db(-21 if voice is not None else -17)
         if voice is not None:
             sc_env = sidechain_envelope(voice.mean(1), lookahead_ms=40.0, attack_ms=25.0, release_ms=380.0)
@@ -423,25 +562,32 @@ def mix_project(P: Path) -> None:
             m = non_mid * full_ducker[:, None] + mid_pocket * mid_ducker[:, None]
         mix += m
 
-    cues_list = list(cj.get('cues') or [])
+    cues_list = [c for c in (cj.get('cues') or []) if isinstance(c, dict) and c.get('type')]
     # Auto-inject subtle pre-lapped transition whoosh on scene transitions lacking nearby manual cues
-    for st in cj.get('transitions') or []:
-        t_cut = float(st.get('t', -1.0))
-        if t_cut > 0.25 and not any(abs(float(c.get('t', -9)) - t_cut) <= 0.25 for c in cues_list):
+    for st in (cj.get('transitions') or []):
+        if not isinstance(st, dict):
+            continue
+        t_cut = _safe_float(st.get('t'), -1.0)
+        if t_cut > 0.25 and not any(abs(_safe_float(c.get('t'), -9.0) - t_cut) <= 0.25 for c in cues_list):
             tr = st.get('trans', 'whip')
             if tr in ('whip', 'zoomThrough', 'xrayScan', 'irisWipe'):
                 cues_list.append({'type': 'zip' if tr == 'xrayScan' else 'whoosh', 't': max(0.0, t_cut - 0.08), 'gain': 0.42})
 
     for c in cues_list:
-        fn = FX.get(c['type'])
+        ctype = str(c.get('type', ''))
+        fn = FX.get(ctype)
         if not fn:
-            print('unknown cue type, skipped:', c['type'])
+            print('unknown cue type, skipped:', ctype)
             continue
-        x = fn(**({'d': c['dur']} if c.get('dur') else {}))
-        x = lp(x, 5200) * db(LEVEL.get(c['type'], -14)) * float(c.get('gain', 1.0)) / (np.abs(x).max() + 1e-9) * 0.9
-        i = int(float(c['t']) * SR); n = min(len(x), N - i)
+        dur_kw = {}
+        if c.get('dur') is not None:
+            dur_kw['d'] = min(30.0, max(0.02, _safe_float(c.get('dur'), 0.35)))
+        x = fn(**dur_kw)
+        gain = max(0.0, min(3.0, _safe_float(c.get('gain'), 1.0)))
+        x = lp(x, 5200) * db(LEVEL.get(ctype, -14)) * gain / (np.abs(x).max() + 1e-9) * 0.9
+        i = int(_safe_float(c.get('t'), -1.0) * SR); n = min(len(x), N - i)
         if n > 0 and i >= 0:
-            pan = float(c.get('pan', 0.0))
+            pan = max(-1.0, min(1.0, _safe_float(c.get('pan'), 0.0)))
             mix[i:i + n, 0] += x[:n] * (1 - max(0.0, pan))
             mix[i:i + n, 1] += x[:n] * (1 + min(0.0, pan))
 
@@ -451,14 +597,15 @@ def mix_project(P: Path) -> None:
     peak = float(np.abs(mix).max())
     if (voice is not None or (mus and mus != 'none')) and peak < 1e-5:
         raise RuntimeError(f"mix buffer is silent (peak={peak:.2e})")
-    if peak > 0.95:
-        mix *= 0.95 / peak
+    if peak > 0.85:
+        mix *= 0.85 / peak
+    mix = np.clip(mix, -1.0, 1.0)
 
     with tempfile.NamedTemporaryFile(suffix='.wav', delete=False) as tf:
         raw_wav = Path(tf.name)
     try:
         wavfile.write(raw_wav, SR, (mix * 32767).astype(np.int16))
-        _normalize_2pass_lufs(raw_wav, P / 'data/mix.wav', target_i=-14.0, target_tp=-1.5, target_lra=7.0)
+        _normalize_2pass_lufs(raw_wav, P / 'data/mix.wav', target_i=-14.0, target_tp=TRUE_PEAK_TARGET_DB, target_lra=7.0)
     finally:
         raw_wav.unlink(missing_ok=True)
     print(f"data/mix.wav: {DUR:.2f} s · voice: {'mastered' if voice is not None else 'NO (captions-only)'} · music: {mus} · {len(cues_list)} cues")
