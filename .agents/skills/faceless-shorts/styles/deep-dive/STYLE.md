@@ -56,3 +56,8 @@ without one (or a cloud sandbox) render with `SOFTWARE_GL=1 QS='&res=0.6&aa=0&sh
 - Seat backs / props between camera and subject: keep the camera in clear space (centre of an aisle).
 - Overlays on faces: check every frame where a pill or warning appears.
 - The x-ray body must be x-ray everywhere except the head (`setBodyMaterial`).
+
+## 7. Plate-First Consistency & Style Lock (for hybrid 3D / SDXL plates)
+- **Order of generation:** character turnaround sheet (`mode: "character_sheet"`) → clean miniature world plate (`mode: "plate"`, `cutout: false`) → camera-animated shot / overlays added in post (never bake arrows, red X, captions, or watermarks into generated stills/plates).
+- **Monochrome world + 1–2 saturated heroes:** Keep surrounding map/town geometry dark charcoal or matte grey clay so the focus region/subject pops immediately; avoid complex multi-person acting per shot (1–2 simple physical actions max).
+- **Negative guardrails:** Always exclude `captions, subtitles, floating text, arrows, watermark, split screen, morphing faces, extra limbs`; keep faces clear of the bottom caption band (`y 1260–1580` in 9:16).

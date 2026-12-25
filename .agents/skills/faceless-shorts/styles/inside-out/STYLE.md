@@ -15,12 +15,8 @@ Example to study and copy: `example/` = **WHAT IF YOU SWALLOW GUM?** (30 s, 11 s
 
 ## 2. Format
 - **1080x1920 (9:16 Shorts) or 1920x1080 (16:9 Cinema via `--aspect 16x9`), 30 fps, 25-45 s per segment.** Lead silence 0.35 s, outro 0.85 s.
-- **Story shape:** hook question (hero + the thing) → mechanism / x-ray → close-up of what happens → the key fact →
-  myth busted (red X) → what really happens → time passes → **twist: "but if you…"** (danger, red) → the hero's punchy
-  last line to camera (loops back to the hook).
-- **One line = one shot = one cut**, and a sentence usually spans 2-3 lines (`"It slides down your throat and lands
-  right in your stomach,"` / `"where strong acid gets to work on it."`). The voice speaks each sentence in one pass, so
-  it sounds natural, and the cuts are found at the pauses inside it. Shots are 1.5-3.5 s; split a line that runs longer. Every cut gets a punch-in + transition + whoosh.
+- **Story shape (9-beat retention flow):** split/shock hook (`0–1.5s`) → rapid X-contrast (`"not X, not Y"`) → concrete everyman/scale figure → step-by-step physical mechanism → pivot question (`?`) → key reasons → twist (`"but if you…"`) → circular loop ending.
+- **Macro continuous shots + declarative post overlays:** Group the 9–12 spoken lines into **5–6 macro world shots** (`4–12s` continuous camera drifts) while word-timed declarative overlays (`data/overlays.json`: `arrow3d`, `listX`, `pin3d`, `label3d`, `question`, `mediaCard`, `circleInset`) pop on exact word timestamps. Keep world backdrops monochrome/dark (`dioramaScene`, `clayTownScene`, `blueprintScene`, `spaceScene`) with **1–2 saturated hero subjects** so the viewer's eye locks on the target immediately.
 - **Narration:** conversational, like explaining to a friend: flowing sentences with connecting words, never a list of
   caption-like fragments. Kokoro `am_michael` x1.07 (or `am_puck` / `af_heart`). Calm, curious, matter-of-fact. Numbers spelled as said.
 - **Music moods:** `"bed"` (curiosity) · `"tension"` (danger/mystery) · `"wonder"` (space/ocean) · `"pulse"` (extreme physics/speed).

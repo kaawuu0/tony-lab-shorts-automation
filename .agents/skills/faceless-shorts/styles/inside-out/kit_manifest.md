@@ -61,6 +61,9 @@ K.man({
 - `K.blueprintScene(t, accent = C.cyan)` — clean dark engineering schematic grid with glowing radar rings.
 - `K.macroBg(t, base = '#9B2C46', shade = '#7F2037', rim = '#D65C76')` — cellular macro + bokeh.
 - `K.splitScreen(l, r, splitX = W * 0.5)` — crisp ink-divided comparison stage.
+- `K.dioramaScene(t, { focusColor, secondColor, labelA, labelB })` — monochrome dark-charcoal miniature world grid with `+` ticks and 1–2 saturated extruded hero tiles.
+- `K.clayTownScene(t, { night })` — matte white-grey clay town under dark sky so one saturated red/gold hero object pops immediately.
+- `K.splitHook(drawTopOrRight, drawBottomOrLeft, { title, sub, inset, t })` — Frame-0 split-screen hook with white divider, red title bar, and optional circular proof inset.
 
 ## 3. Curated Studio Sprites, Vectors & Science Props
 - `K.sprite(name, x, y, maxSize = 380, { rot, flipX, bob, t, rim, shadow, alpha })` — draws preloaded studio PNG artwork (from `assets/props/` or `data/props/`) OR automatically renders the matching curated vector illustration from `K.asset`! **Always prefer `K.sprite(...)` / `K.asset(...)` over drawing crude rectangles or ovals.**
@@ -75,3 +78,4 @@ K.man({
 - `K.dna(x, y, h, t)` · `K.atom(x, y, r, t)` · `K.thermometer(x, y, h, frac, label)` · `K.brain(x, y, s, pulse)` · `K.cell(x, y, r, bodyCol, nucCol, pulse)` · `K.heart(x, y, s, beat)` · `K.stomach(x, y, s, pulse)` · `K.lungs(x, y, s, compress)` · `K.earth(x, y, r, rot)`
 - `K.loupe(x, y, r, (lx, ly, lr) => { ... }, { label, borderCol })` · `K.counter(x, y, val, { prefix, suffix, label, col, size })` · `K.compareCard(x, y, w, h, left, right, p)` · `K.progressRing(x, y, r, frac, label, col)` · `K.gauge(x, y, r, val, label, accent)` · `K.barChart(...)` · `K.barCompare(...)` · `K.dotGrid(...)` · `K.timelinePill(...)` · `K.explodedLayers(...)` · `K.xrayHotspot(x, y, r, t, col)` · `K.stopwatch` · `K.calendar`
 - `K.pill(text, x, y, size, bg, fg, sc)` · `K.tag(text, x, y, tx, ty, size, sc)` · `K.redX` · `K.warning` · `K.arrow` · `K.bolt` · `K.flame` · `K.drop` · `K.burst` · `K.shockLines` · `K.speedLines`
+- **3D Glossy Overlays & Declarative Post Layer (`data/overlays.json`):** `K.arrow3d(x, y, size, ang, { t, bob, color })` · `K.listX(x, y, size)` · `K.pin3d(x, y, size, { t })` · `K.label3d(text, x, y, size, 'red3d'|'white3d'|'neon'|'title'|'question')` · `K.circleInset(name, x, y, d)` · `K.handleBadge('@thetonylab')`

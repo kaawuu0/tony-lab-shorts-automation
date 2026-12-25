@@ -235,3 +235,47 @@ def pick_best_title(
         return None, []
     scored.sort(key=lambda r: (len(r["issues"]) == 0, r["score"], -abs(44 - r["chars"])), reverse=True)
     return scored[0], scored
+
+
+X_CONTRAST_RE = re.compile(
+    r"\b(?:not|no|never|neither|nor|cannot|can't|won't|wouldn't|doesn't|isn't|zero|without)\b",
+    re.I,
+)
+SCALE_WORD_RE = re.compile(
+    r"\b(?:one|two|three|four|five|six|seven|eight|nine|ten|hundred|thousand|million|billion|trillion|"
+    r"percent|feet|foot|miles?|meters?|kilometers?|tons?|pounds?|degrees?|seconds?|minutes?|hours?|years?)\b|\d",
+    re.I,
+)
+
+
+def analyze_script_beats(script_data: dict[str, Any]) -> dict[str, Any]:
+    """Check 9-beat explainer retention structure (hook, X-contrast, concrete scale, pivot ?, loop)."""
+    lines = [str(ln.get("text") or "").strip() for ln in (script_data.get("lines") or []) if str(ln.get("text") or "").strip()]
+    if not lines:
+        return {"score": 0, "beats": {}, "x_list_lines": [], "pivot_lines": [], "scale_lines": []}
+
+    l0 = score_hook(lines[0], mode="short")
+    x_list_lines = [i for i, t in enumerate(lines) if i >= 1 and X_CONTRAST_RE.search(t)]
+    scale_lines = [i for i, t in enumerate(lines) if SCALE_WORD_RE.search(t)]
+    pivot_lines = [i for i, t in enumerate(lines) if i >= 2 and "?" in t]
+    word_total = sum(len(t.split()) for t in lines)
+    last_wc = len(lines[-1].split())
+    loop_ok = 4 <= last_wc <= 16
+
+    beats = {
+        "hook_strong": l0["verdict"] >= 55 and l0["word_count"] <= 9,
+        "has_x_contrast": len(x_list_lines) >= 1,
+        "has_concrete_scale": len(scale_lines) >= 1,
+        "has_pivot_question": len(pivot_lines) >= 1,
+        "word_budget_ok": 75 <= word_total <= 125,
+        "loop_tail_ok": loop_ok,
+    }
+    score = round(sum(1 for v in beats.values() if v) / len(beats) * 100)
+    return {
+        "score": score,
+        "word_total": word_total,
+        "beats": beats,
+        "x_list_lines": x_list_lines,
+        "scale_lines": scale_lines,
+        "pivot_lines": pivot_lines,
+    }

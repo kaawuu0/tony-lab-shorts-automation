@@ -21,6 +21,7 @@ import pipeline
 import reference_analyzer
 import storyboard_qa
 import style_bridge
+import yt_quality
 
 
 class TestPhase1StoryboardQA(unittest.TestCase):
@@ -335,6 +336,127 @@ class TestPhase3Tools(unittest.TestCase):
             self.assertIn("K.blueprintScene(", fixed)
             self.assertIn("line", fixed.split("from './core/lib.js'")[0])
             self.assertIn("circle", fixed.split("from './core/lib.js'")[0])
+
+    def test_macro_storyboard_lint_checks_line_coverage(self) -> None:
+        macro_ok = [
+            {
+                "lines": [0, 1],
+                "literal_visual": "Split hook showing orange fault tile over dark grid with Tony shocked.",
+                "environment": "splitHook",
+                "focal_layout": "Split Hook",
+                "sprites_or_assets": ["tectonic_crust_slice"],
+                "motion": "slow camera push-in on fault boundary",
+                "header_pill": "MACH PULSE",
+            },
+            {
+                "lines": [2, 3],
+                "literal_visual": "Diorama map showing glowing crack drifting past clay blocks.",
+                "environment": "dioramaScene",
+                "focal_layout": "Diorama Drift",
+                "sprites_or_assets": ["K.explosion"],
+                "motion": "slow drift across saffron fault tile",
+                "header_pill": "SONIC BOOM",
+            },
+            {
+                "lines": [4, 5],
+                "literal_visual": "Clay town streets shaking as red shockwave hits skyline.",
+                "environment": "clayTownScene",
+                "focal_layout": "Illustrated Mechanism",
+                "sprites_or_assets": ["citySkyline"],
+                "motion": "wide reveal pulling back over town",
+                "header_pill": "STEEL SNAPS",
+            },
+        ]
+        res_ok = storyboard_qa.lint_storyboard(
+            macro_ok,
+            topic="Mach pulse earthquakes",
+            available_sprites=["tectonic_crust_slice"],
+            curated_assets=["citySkyline"],
+            expected_lines=6,
+        )
+        self.assertEqual(res_ok["verdict"], "strong", msg=str(res_ok))
+        res_gap = storyboard_qa.lint_storyboard(
+            macro_ok[:2],
+            topic="Mach pulse earthquakes",
+            available_sprites=["tectonic_crust_slice"],
+            expected_lines=6,
+        )
+        self.assertTrue(any("uncovered" in v for v in res_gap["violations"]))
+
+    def test_build_overlays_json_resolves_words_and_clamps_caption_band(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td)
+            (proj / "data" / "media").mkdir(parents=True)
+            (proj / "src").mkdir()
+            (proj / "data" / "lines.json").write_text(json.dumps({
+                "duration": 12.0,
+                "lines": [
+                    {"i": 0, "s": 0.0, "e": 2.5, "text": "Why does this earthquake snap 10 steel beams?"},
+                    {"i": 1, "s": 2.6, "e": 5.2, "text": "Not slow waves, not weak tremors, not warning."},
+                    {"i": 2, "s": 5.3, "e": 8.0, "text": "So why do buildings shatter like glass?"},
+                ],
+            }), encoding="utf-8")
+            (proj / "data" / "words.json").write_text(json.dumps([
+                {"w": "Why", "line": 0, "s": 0.0, "e": 0.3},
+                {"w": "earthquake", "line": 0, "s": 0.35, "e": 0.9},
+                {"w": "Not", "line": 1, "s": 2.6, "e": 2.9},
+                {"w": "slow", "line": 1, "s": 2.95, "e": 3.3},
+                {"w": "why", "line": 2, "s": 5.6, "e": 5.9},
+                {"w": "shatter", "line": 2, "s": 6.4, "e": 6.9},
+            ]), encoding="utf-8")
+            (proj / "data" / "media" / "manifest.json").write_text(
+                json.dumps({"media": {"fault_photo": {"file": "fault_photo.jpg"}}}),
+                encoding="utf-8",
+            )
+            (proj / "src" / "shots.js").write_text("import * as K from './core/kit.js';", encoding="utf-8")
+            board = [{
+                "lines": [0, 2],
+                "overlays": [
+                    {"type": "arrow", "word": "earthquake", "line": 0, "placement": "top"},
+                    {"type": "label", "word": "shatter", "line": 2, "text": "SUPERSHEAR", "style": "neon", "y": 1500},
+                ],
+            }]
+            doc = pipeline.build_overlays_json(proj, board, aspect="9x16")
+            self.assertEqual(doc["handle"], "@thetonylab")
+            labels = [o for o in doc["overlays"] if o["type"] == "label"]
+            self.assertTrue(labels and labels[0]["y"] <= 1200, msg=str(labels))
+            types = {o["type"] for o in doc["overlays"]}
+            self.assertTrue({"arrow", "label", "x", "question", "circle"}.issubset(types), msg=str(doc))
+            val = storyboard_qa.validate_composition_inputs(proj, aspect="9x16", curated_assets=["shark"])
+            self.assertTrue(val["valid"], msg=str(val))
+            self.assertFalse(any("collides with caption band" in w for w in val["warnings"]), msg=str(val))
+
+    def test_analyze_script_beats_scores_9_beat_flow(self) -> None:
+        script = {
+            "lines": [
+                {"text": "Why does your body snap this 1 bone?"},
+                {"text": "Not by accident, not by weakness."},
+                {"text": "Sixty pounds of force hits your shoulder first."},
+                {"text": "So why does your collarbone break before your spine?"},
+                {"text": "Because one clean break saves three vital nerves."},
+            ]
+        }
+        ev = yt_quality.analyze_script_beats(script)
+        self.assertTrue(ev["beats"]["hook_strong"])
+        self.assertTrue(ev["beats"]["has_x_contrast"])
+        self.assertTrue(ev["beats"]["has_concrete_scale"])
+        self.assertTrue(ev["beats"]["has_pivot_question"])
+        self.assertEqual(ev["pivot_lines"], [3])
+
+    def test_kaggle_build_prop_prompt_plate_and_character_sheet(self) -> None:
+        sys.path.insert(0, str(ROOT / "kaggle" / "prop_gen"))
+        import generate_props
+
+        p_prop, n_prop = generate_props.build_prop_prompt({"name": "prism", "subject": "glass prism", "cutout": True})
+        self.assertIn("pure solid flat stark white background", p_prop)
+        self.assertIn("watermark", n_prop)
+
+        p_plate, n_plate = generate_props.build_prop_prompt({"name": "fault_map", "subject": "extruded map", "mode": "plate", "cutout": False})
+        self.assertIn("miniature tabletop diorama", p_plate)
+        self.assertIn("arrows", n_plate)
+
+        p_sheet, _ = generate_props.build_prop_prompt({"name": "tony_ref", "subject": "man in dark navy tee", "mode": "character_sheet"})
+        self.assertIn("character turnaround reference sheet", p_sheet)
 
 
 if __name__ == "__main__":

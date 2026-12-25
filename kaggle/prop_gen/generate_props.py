@@ -43,10 +43,34 @@ STYLE_SUFFIX = (
     "single centered isolated object on pure solid flat stark white background, wide blank empty margin, "
     "clean 2D vector illustration, bold black ink outlines, flat cel shading, vibrant colors, no border"
 )
+PLATE_STYLE_SUFFIX = (
+    "3D animated science-explainer miniature tabletop diorama, dark charcoal-grey matte ground with faint thin white grid lines, "
+    "crisp white outline edges, one saturated focal subject, soft studio top light, ambient occlusion, shallow depth of field, zero text"
+)
+CHAR_SHEET_SUFFIX = (
+    "character turnaround reference sheet, front view and three-quarter view full body, neutral pose, plain solid dark grey background, "
+    "bold consistent outfit color, clean stylized cel-shaded figure, soft studio lighting"
+)
 NEGATIVE_PROMPT = (
     "photorealistic, 3d render, photo, gray background, dark background, radial gradient, vignette, "
     "circular badge, round frame, square border, ornate frame, picture frame, polaroid border, border, tabletop, drop shadow, text, watermark, collage, cropped"
 )
+PLATE_NEGATIVE_PROMPT = (
+    "captions, subtitles, floating text, typography, labels, UI, arrows, red X, watermark, logo, split screen, "
+    "collage, morphing faces, extra limbs, distorted hands, noisy cluttered background"
+)
+
+
+def build_prop_prompt(item: dict[str, Any]) -> tuple[str, str]:
+    """Return (prompt, negative_prompt) tailored to prop cutout, world plate, or character sheet."""
+    name = str(item.get("name") or "object").strip().lower().replace(" ", "_")
+    subj = str(item.get("subject") or name.replace("_", " ")).strip()
+    mode = str(item.get("mode") or ("prop" if item.get("cutout", True) else "plate")).strip().lower()
+    if mode == "character_sheet":
+        return f"{subj}, {CHAR_SHEET_SUFFIX}", PLATE_NEGATIVE_PROMPT
+    if mode == "plate" or not item.get("cutout", True):
+        return f"{subj}, {PLATE_STYLE_SUFFIX}", PLATE_NEGATIVE_PROMPT
+    return f"{subj}, {STYLE_SUFFIX}", NEGATIVE_PROMPT
 
 
 def _install_offline_wheels() -> None:
@@ -394,9 +418,8 @@ def _worker_proc(
 
     for item in shard:
         name = str(item["name"]).strip().lower().replace(" ", "_")
-        subj = str(item.get("subject") or name.replace("_", " ")).strip()
         w, h = item.get("size", [1024, 1024])
-        prompt = f"{subj}, {STYLE_SUFFIX}"
+        prompt, neg_prompt = build_prop_prompt(item)
         base_seed = zlib.crc32(name.encode("utf-8"))
 
         best_img = None
@@ -409,7 +432,7 @@ def _worker_proc(
             gen = torch.Generator(device=device).manual_seed(seed)
             raw_img = pipe(
                 prompt=prompt,
-                negative_prompt=NEGATIVE_PROMPT,
+                negative_prompt=neg_prompt,
                 num_inference_steps=steps,
                 guidance_scale=cfg_scale,
                 width=int(w),
