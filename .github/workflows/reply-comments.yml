@@ -64,20 +64,52 @@ jobs:
           set -o pipefail
           python3 scripts/reply_comments.py "${ARGS[@]}" | tee reply_output.log
 
-      - name: Save replied comment IDs
+      - name: Save replied comment IDs (conflict-safe)
         if: ${{ success() }}
         run: |
           if [ -n "$(git status --porcelain data/replied_comments.json)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add data/replied_comments.json
-            git commit -m "chore: record replied YouTube comments [skip ci]"
-            git pull --rebase origin main || true
-            git push origin HEAD:main
+            git diff --cached --quiet || git commit -m "chore: record replied YouTube comments [skip ci]"
+            pushed=0
+            for attempt in 1 2 3 4 5; do
+              if git push origin HEAD:main; then
+                pushed=1
+                echo "[git] pushed data/replied_comments.json on attempt $attempt"
+                break
+              fi
+              echo "[git] push conflict on attempt $attempt/5; fetching and rebasing..."
+              git fetch origin main || true
+              if ! git pull --rebase --autostash origin main; then
+                git rebase --abort 2>/dev/null || true
+                echo "[git] rebase conflict aborted on attempt $attempt"
+              fi
+              sleep $((attempt * 5))
+            done
+            if [ "$pushed" -ne 1 ]; then
+              echo "::error::Failed to push data/replied_comments.json after 5 attempts"
+              exit 1
+            fi
           fi
 
       - name: Write workflow summary
         if: always()
         run: |
           echo "### The Tony Lab Comment Replier" >> "$GITHUB_STEP_SUMMARY"
-          grep -E "^\[(channel|comments|reply|skip|done)" reply_output.log | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY" || true
+          if [ -f reply_output.log ]; then
+            grep -E "^\[(channel|comments|reply|skip|done)" reply_output.log | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY" || true
+          fi
+
+      - name: Upload comment replier diagnostic log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tony-lab-reply-diagnostics-${{ github.run_number }}
+          path: reply_output.log
+          retention-days: 3
+          if-no-files-found: ignore
+
+      - name: Clean temporary workspace bloat
+        if: always()
+        run: rm -f reply_output.log

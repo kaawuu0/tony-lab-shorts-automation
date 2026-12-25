@@ -2,18 +2,12 @@ name: CI Preflight Checks
 
 on:
   push:
-    branches: [main]
-    paths:
-      - "scripts/**"
-      - "tools/**"
-      - "styles/**"
-      - "tests/**"
-      - "requirements.txt"
-      - ".github/workflows/**"
-      - ".agents/skills/faceless-shorts/styles/inside-out/example/**"
   pull_request:
-    branches: [main]
   workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   verify:
@@ -32,21 +26,46 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: requirements.txt
 
       - name: Install Python dependencies
         run: python3 -m pip install --quiet -r requirements.txt
 
+      - name: Validate GitHub Actions workflow YAML
+        run: |
+          python3 -c "
+          import pathlib, yaml
+          files = sorted(pathlib.Path('.github/workflows').glob('*.y*ml'))
+          assert files, 'No workflow YAML files found'
+          for f in files:
+              doc = yaml.safe_load(f.read_text(encoding='utf-8'))
+              assert isinstance(doc, dict), f'{f}: expected mapping root'
+              assert 'jobs' in doc and isinstance(doc['jobs'], dict) and doc['jobs'], f'{f}: missing jobs'
+              assert (True in doc or 'on' in doc), f'{f}: missing on trigger'
+              print(f'YAML OK: {f}')
+          "
+
       - name: Compile & import-check all Python scripts
         run: |
-          python3 -m py_compile scripts/*.py .agents/skills/faceless-shorts/styles/inside-out/example/tools/mix.py
-          python3 -c "import sys; sys.path.insert(0, 'scripts'); import pipeline, long_pipeline, storyboard_qa, open_archive, qa_gate, yt_quality, prop_bank_manager, style_bridge, music_library, reference_analyzer, backlot_viewer, reply_comments; print('All script imports OK')"
+          python3 -m py_compile \
+            scripts/*.py \
+            tests/*.py \
+            kaggle/prop_gen/*.py \
+            .agents/skills/faceless-shorts/scripts/*.py \
+            .agents/skills/faceless-shorts/styles/inside-out/example/tools/mix.py
+          python3 -c "import sys; sys.path.insert(0, 'scripts'); import ai_clients, backlot_viewer, history_merge, kaggle_client, long_pipeline, music_library, open_archive, pipeline, prop_bank_manager, publish_unlisted, qa_gate, reference_analyzer, reply_comments, storyboard_qa, style_bridge, youtube_oauth, youtube_upload, yt_quality; print('All script imports OK')"
 
       - name: Syntax-check JS modules
         run: |
           node --check tools/bumper_render.mjs
           node --check tools/thumb_render.mjs
-          node --check .agents/skills/faceless-shorts/styles/inside-out/example/src/core/kit.js
+          node --check .agents/skills/faceless-shorts/styles/inside-out/example/tools/capture.mjs
+          for f in .agents/skills/faceless-shorts/styles/inside-out/example/src/core/*.js; do
+            node --check "$f"
+          done
           node --check .agents/skills/faceless-shorts/styles/inside-out/example/src/main.js
+          node --check .agents/skills/faceless-shorts/styles/inside-out/example/src/shots.js
 
       - name: Run unit tests
         run: python3 -m unittest discover -s tests -p "test_*.py" -v

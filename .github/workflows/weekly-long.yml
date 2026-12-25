@@ -2,8 +2,8 @@ name: Weekly US Long-Form Automation
 
 on:
   schedule:
-    # Weekly US Long-Form: render at 12:00 UTC Saturday and schedule YouTube public release at 15:00 UTC (10 AM EST)
-    - cron: "0 12 * * 6"
+    # Weekly US Long-Form: render at 09:00 UTC Saturday (4:00 AM EST / 5:00 AM EDT) to give a ~6h buffer before the Saturday 15:00 UTC (10:00 AM EST) public release even under 4-5h GitHub Actions cron delays
+    - cron: "0 9 * * 6"
   workflow_dispatch:
     inputs:
       topic:
@@ -65,6 +65,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: requirements.txt
 
       - name: Install Python dependencies & verify imports
         run: |
@@ -85,7 +87,8 @@ jobs:
           if [ -n "$TOPIC_INPUT" ]; then
             ARGS+=(--topic "$TOPIC_INPUT")
           fi
-          python3 scripts/long_pipeline.py "${ARGS[@]}"
+          set -o pipefail
+          python3 scripts/long_pipeline.py "${ARGS[@]}" | tee plan_output.log
           MATRIX=$(python3 -c "import json; n=len(json.load(open('plan_out/episode_plan.json'))['chapters']); print(json.dumps(list(range(1, n + 1))))")
           echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
 
@@ -95,6 +98,19 @@ jobs:
           name: episode-plan-${{ github.run_id }}
           path: plan_out/episode_plan.json
           retention-days: 1
+
+      - name: Upload plan diagnostic log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: episode-plan-diagnostics-${{ github.run_id }}
+          path: plan_output.log
+          retention-days: 3
+          if-no-files-found: ignore
+
+      - name: Clean temporary workspace bloat
+        if: always()
+        run: rm -rf plan_out plan_output.log
 
   render-chapter:
     needs: plan-episode
@@ -117,6 +133,8 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: requirements.txt
 
       - name: Install optional Kaggle CLI when configured
         env:
@@ -124,7 +142,7 @@ jobs:
           KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
         run: |
           if [ -n "$KAGGLE_USERNAME" ] && [ -n "$KAGGLE_KEY" ]; then
-            pip install --quiet --upgrade kaggle six requests urllib3 python-dateutil
+            python3 -m pip install --quiet --upgrade kaggle six requests urllib3 python-dateutil
           fi
 
       - name: Verify ffmpeg and Chromium
@@ -132,19 +150,23 @@ jobs:
           python3 -m pip install --quiet -r requirements.txt
           python3 -c "import sys; sys.path.insert(0, 'scripts'); import long_pipeline, pipeline, storyboard_qa, open_archive; print('Chapter preflight OK')"
           if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y ffmpeg
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
           fi
           if ! command -v google-chrome >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1 && ! command -v chromium-browser >/dev/null 2>&1; then
-            sudo apt-get update && (sudo apt-get install -y chromium-browser || sudo apt-get install -y chromium)
+            sudo apt-get update && (sudo apt-get install -y --no-install-recommends chromium-browser || sudo apt-get install -y --no-install-recommends chromium)
           fi
 
-      - name: Cache faceless-shorts runtime & AI models
+      - name: Cache faceless-shorts runtime, Kokoro & Whisper models
         uses: actions/cache@v4
         with:
-          path: ~/.faceless-shorts
-          key: faceless-shorts-v3-${{ runner.os }}-${{ hashFiles('.agents/skills/faceless-shorts/scripts/setup.sh') }}
+          path: |
+            ~/.faceless-shorts
+            ~/.cache/huggingface
+          key: faceless-shorts-v4-${{ runner.os }}-${{ hashFiles('.agents/skills/faceless-shorts/scripts/setup.sh') }}
           restore-keys: |
+            faceless-shorts-v4-${{ runner.os }}-
             faceless-shorts-v3-${{ runner.os }}-
+            faceless-shorts-v2-${{ runner.os }}-
 
       - name: Bootstrap Kokoro TTS & Whisper environment
         run: |
@@ -174,7 +196,8 @@ jobs:
           if [ "$USE_KAGGLE_INPUT" = "true" ]; then
             ARGS+=(--use-kaggle)
           fi
-          python3 scripts/long_pipeline.py "${ARGS[@]}"
+          set -o pipefail
+          python3 scripts/long_pipeline.py "${ARGS[@]}" | tee run_output.log
 
       - name: Upload chapter artifact
         uses: actions/upload-artifact@v4
@@ -182,6 +205,23 @@ jobs:
           name: chapter-${{ github.run_id }}-${{ matrix.chapter }}
           path: chapter_out/
           retention-days: 1
+
+      - name: Upload chapter diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chapter-diagnostics-${{ github.run_id }}-${{ matrix.chapter }}
+          path: |
+            run_output.log
+            work/*/review/*.jpg
+            work/*/review/vision_qa.json
+            work/*/script.json
+          retention-days: 3
+          if-no-files-found: ignore
+
+      - name: Clean temporary workspace bloat
+        if: always()
+        run: rm -rf work chapter_out plan_in state_tmp run_output.log
 
   assemble-and-publish:
     needs: [plan-episode, render-chapter]
@@ -200,15 +240,17 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: requirements.txt
 
       - name: Install Python dependencies & verify ffmpeg / Chrome
         run: |
           python3 -m pip install --quiet -r requirements.txt
           if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y ffmpeg
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
           fi
           if ! command -v google-chrome >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1 && ! command -v chromium-browser >/dev/null 2>&1; then
-            sudo apt-get update && (sudo apt-get install -y chromium-browser || sudo apt-get install -y chromium)
+            sudo apt-get update && (sudo apt-get install -y --no-install-recommends chromium-browser || sudo apt-get install -y --no-install-recommends chromium)
           fi
 
       - name: Download plan and rendered chapters
@@ -226,6 +268,10 @@ jobs:
           DRY_RUN_INPUT: ${{ inputs.dry_run || false }}
         run: |
           PLAN_FILE=$(find matrix_in -name episode_plan.json | head -n 1)
+          if [ -z "$PLAN_FILE" ]; then
+            echo "::error::episode_plan.json not found in matrix_in"
+            exit 1
+          fi
           ARGS=(--assemble-from matrix_in --plan-file "$PLAN_FILE" --privacy "$PRIVACY_INPUT" --publish-mode "$PUBLISH_MODE_INPUT" --out-dir artifacts_out)
           if [ "$DRY_RUN_INPUT" = "true" ]; then
             ARGS+=(--dry-run)
@@ -234,25 +280,63 @@ jobs:
           python3 scripts/long_pipeline.py "${ARGS[@]}" | tee run_output.log
 
       - name: Save updated topic history to repository (conflict-safe)
-        if: ${{ success() }}
+        if: always()
         run: |
           if [ -n "$(git status --porcelain data/history.json)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            python3 scripts/history_merge.py --commit-message "chore: record weekly long video in topic history [skip ci]"
+            synced=0
+            for attempt in 1 2 3 4 5; do
+              git rebase --abort 2>/dev/null || true
+              if python3 scripts/history_merge.py --commit-message "chore: record weekly long video in topic history [skip ci]"; then
+                ahead=$(git rev-list --count origin/main..HEAD 2>/dev/null || echo 1)
+                if [ "$ahead" -eq 0 ]; then
+                  synced=1
+                  echo "[git] data/history.json synced on attempt $attempt"
+                  break
+                fi
+              fi
+              echo "[git] history push retry $attempt/5; fetching and rebasing..."
+              git fetch origin main || true
+              if ! git pull --rebase --autostash origin main; then
+                git rebase --abort 2>/dev/null || true
+                echo "[git] rebase conflict aborted on attempt $attempt"
+              fi
+              if git push origin HEAD:main; then
+                synced=1
+                echo "[git] pushed data/history.json on attempt $attempt"
+                break
+              fi
+              sleep $((attempt * 5))
+            done
+            if [ "$synced" -ne 1 ]; then
+              echo "::error::Failed to push data/history.json after 5 attempts"
+              exit 1
+            fi
           fi
 
       - name: Write workflow summary
         if: always()
         run: |
           echo "### The Tony Lab Weekly 16:9 Deep Dive" >> "$GITHUB_STEP_SUMMARY"
-          grep -E "^\[(long-topic|long uploaded|long 4/5|qa-gate)" run_output.log | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY" || true
+          if [ -f run_output.log ]; then
+            grep -E "^\[(long-topic|long uploaded|long 4/5|qa-gate)" run_output.log | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY" || true
+          fi
 
-      - name: Upload thumbnail, contact sheet, MP4 & metadata artifacts
+      - name: Upload thumbnail, contact sheet, MP4, diagnostics & metadata artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: tony-lab-long-${{ github.run_number }}
           path: |
             artifacts_out/
+            run_output.log
+            work/*/review/*.jpg
+            work/*/review/vision_qa.json
+            work/*/script.json
           retention-days: 3
+          if-no-files-found: ignore
+
+      - name: Clean temporary workspace bloat
+        if: always()
+        run: rm -rf work artifacts_out matrix_in state_tmp run_output.log
