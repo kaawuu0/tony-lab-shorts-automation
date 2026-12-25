@@ -171,6 +171,9 @@ class TestZeroFailureCodegenAndFallbacks(unittest.TestCase):
                 "// keep C.orange in comment\n"
                 "export function buildShots() {\n"
                 "  const lbl = 'C.purple';\n"
+                "  const typeCheck = typeof x !== 'undefined';\n"
+                "  const note = 'K.man({ s: 9 }) zoom: 9';\n"
+                "  // zoom: 8 stays untouched in comment\n"
                 "  ctx.fillStyle = C.orange;\n"
                 "  const b = C.black;\n"
                 "  const u = C.mysteryShade;\n"
@@ -187,6 +190,9 @@ class TestZeroFailureCodegenAndFallbacks(unittest.TestCase):
             fixed = (proj / "src" / "shots.js").read_text(encoding="utf-8")
             self.assertIn("// keep C.orange in comment", fixed)
             self.assertIn("'C.purple'", fixed)
+            self.assertIn("typeof x !== 'undefined'", fixed)
+            self.assertIn("const note = 'K.man({ s: 9 }) zoom: 9';", fixed)
+            self.assertIn("// zoom: 8 stays untouched in comment", fixed)
             self.assertIn("ctx.fillStyle = C.rimWarm;", fixed)
             self.assertIn("const b = C.ink;", fixed)
             self.assertIn("const u = C.cyan;", fixed)
@@ -389,9 +395,13 @@ class TestSmartPublishWindowRecovery(unittest.TestCase):
 
     def test_occupied_dates_ignores_pruned_and_respects_format(self) -> None:
         hist = {
+            "pruned_video_ids": ["vid-pruned-id"],
             "videos": [
                 {"format": "short", "privacy": "scheduled", "publish_at": "2026-12-24T20:00:00Z"},
                 {"format": "short", "privacy": "public", "publish_at": "2026-12-23T20:00:00Z", "pruned": True},
+                {"format": "short", "privacy": "public", "publish_at": "2026-12-22T20:00:00Z", "publish_pruned": True},
+                {"format": "short", "privacy": "scheduled", "publish_at": "2026-12-21T20:00:00Z", "terminal": True},
+                {"format": "short", "privacy": "public", "video_id": "vid-pruned-id", "publish_at": "2026-12-20T20:00:00Z"},
                 {"format": "long", "privacy": "scheduled", "publish_at": "2026-12-26T15:00:00Z"},
             ]
         }
@@ -492,6 +502,32 @@ class TestAIClientResilience(unittest.TestCase):
             self.assertEqual(nv_models_seen, ["nvidia/nemotron-3.5-super-vl-120b-a12b"])
             # Key cooldown prevented hitting m2 after m1 returned 401
             self.assertEqual(ai_clients.get_ai_telemetry()["gemini_err"], 1)
+
+    def test_gemini_http_400_api_key_invalid_cools_down_key(self) -> None:
+        env = {
+            "GEMINI_API_KEY": "invalid-key-400",
+            "GEMINI_API_KEY_2": "valid-key-2",
+            "GEMINI_API_KEY_3": "",
+            "NVIDIA_API_KEY": "",
+        }
+        calls: list[tuple[str, str]] = []
+
+        def fake_post(url, headers, body, timeout=65.0):
+            k = headers["x-goog-api-key"]
+            calls.append((url, k))
+            if k == "invalid-key-400":
+                raise _http_err(url, 400, '{"error":{"status":"INVALID_ARGUMENT","message":"API key not valid. Please pass a valid API key.","details":[{"reason":"API_KEY_INVALID"}]}}')
+            return {"candidates": [{"content": {"parts": [{"text": "ok key2"}]}}]}
+
+        with (
+            mock.patch.dict(os.environ, env, clear=False),
+            mock.patch.object(ai_clients, "_discover_gemini_models", return_value={"flash": ["m1", "m2"], "pro": ["m1"]}),
+            mock.patch.object(ai_clients, "_http_post_json", side_effect=fake_post),
+        ):
+            self.assertEqual(ai_clients.call_gemini("first", fallback_nvidia=False), "ok key2")
+            self.assertEqual(ai_clients.call_gemini("second", fallback_nvidia=False), "ok key2")
+        bad_hits = [c for c in calls if c[1] == "invalid-key-400"]
+        self.assertEqual(len(bad_hits), 1)
 
     def test_nvidia_fallback_to_gemini_preserves_image_path(self) -> None:
         with tempfile.TemporaryDirectory() as td:

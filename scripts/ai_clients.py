@@ -117,7 +117,7 @@ def _is_daily_quota_error(err_body: str) -> bool:
 def _is_auth_key_error(status_code: int, err_body: str) -> bool:
     if status_code == 401:
         return True
-    if status_code != 403:
+    if status_code not in (400, 403):
         return False
     low = (err_body or "").lower()
     return any(

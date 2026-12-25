@@ -232,11 +232,15 @@ def prune_history(
 
 def occupied_dates(history: dict[str, Any], fmt: str = "short") -> set[str]:
     """Collect UTC YYYY-MM-DD dates already occupied by active public/scheduled videos."""
+    pruned_ids = {str(x) for x in (history.get("pruned_video_ids") or []) if x}
     out: set[str] = set()
     for v in history.get("videos") or []:
         if not isinstance(v, dict):
             continue
-        if v.get("pruned") or v.get("deleted"):
+        if v.get("pruned") or v.get("deleted") or v.get("publish_pruned") or v.get("terminal"):
+            continue
+        vid = str(v.get("video_id") or "")
+        if vid and vid in pruned_ids:
             continue
         if v.get("format", "short") != fmt:
             continue
@@ -1253,8 +1257,17 @@ def _repair_undefined_colors(code: str, valid_colors: frozenset[str]) -> str:
     return out
 
 
+def _replace_bare_undefined_outside_strings(code: str) -> str:
+    """Replace bare `undefined` identifiers outside JS comments/strings without breaking `'undefined'`."""
+    token_re = re.compile(
+        r"//[^\n]*|/\*[\s\S]*?\*/|'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"|`(?:\\.|[^`\\])*`"
+        r"|(?<![.\w$])undefined\b"
+    )
+    return token_re.sub(lambda m: "''" if m.group(0) == "undefined" else m.group(0), code)
+
+
 def _clamp_call_scales(code: str) -> str:
-    """Clamp literal numeric scale arguments on K.<fn>(...) calls & K.man/zoom options."""
+    """Clamp literal numeric scale arguments on K.<fn>(...) calls & K.man/zoom options (code tokens only)."""
     for fn_name, (arg_idx, lo, hi) in SCALE_LIMITS.items():
         pat = re.compile(rf"(?<![.\w$])K\.{fn_name}\s*\(")
         edits: list[tuple[int, int, str]] = []
@@ -1282,44 +1295,44 @@ def _clamp_call_scales(code: str) -> str:
         for start, end, repl in reversed(edits):
             code = code[:start] + repl + code[end:]
 
-    def _clamp_man_s(m: re.Match[str]) -> str:
-        body = m.group(1)
-
-        def _fix_s(sm: re.Match[str]) -> str:
+    scrubbed = strip_js_comments_and_strings(code)
+    man_edits: list[tuple[int, int, str]] = []
+    for m in re.finditer(r"(?<![.\w$])K\.man\s*\(\s*\{([^}]*)\}", scrubbed):
+        body_start = m.start(1)
+        body_scrubbed = m.group(1)
+        for sm in re.finditer(r"\bs\s*:\s*(-?\d+(?:\.\d+)?|NaN|Infinity|-Infinity)", body_scrubbed):
             tok = sm.group(1)
+            abs_s, abs_e = body_start + sm.start(1), body_start + sm.end(1)
             if tok in ("NaN", "Infinity", "-Infinity"):
-                return "s: 1"
-            sv = float(tok)
-            if sv <= 0 or sv > 4.0:
-                clamped = max(0.3, min(4.0, sv))
-                print(f"[shots-autofix] clamped K.man s: {tok} -> {clamped:g}", flush=True)
-                return f"s: {clamped:g}"
-            return sm.group(0)
+                man_edits.append((abs_s, abs_e, "1"))
+            else:
+                sv = float(tok)
+                if sv <= 0 or sv > 4.0:
+                    clamped = max(0.3, min(4.0, sv))
+                    print(f"[shots-autofix] clamped K.man s: {tok} -> {clamped:g}", flush=True)
+                    man_edits.append((abs_s, abs_e, f"{clamped:g}"))
+    for start, end, repl in reversed(man_edits):
+        code = code[:start] + repl + code[end:]
 
-        return m.group(0)[: m.start(1) - m.start(0)] + re.sub(
-            r"\bs\s*:\s*(-?\d+(?:\.\d+)?|NaN|Infinity|-Infinity)",
-            _fix_s,
-            body,
-        ) + m.group(0)[m.end(1) - m.start(0) :]
-
-    code = re.sub(r"\bK\.man\s*\(\s*\{([^}]*)\}", _clamp_man_s, code)
-
-    def _clamp_zoom(m: re.Match[str]) -> str:
+    scrubbed = strip_js_comments_and_strings(code)
+    zoom_edits: list[tuple[int, int, str]] = []
+    for m in re.finditer(r"\b(zoomFrom|zoomTo|zoom)\s*:\s*(-?\d+(?:\.\d+)?|NaN|Infinity|-Infinity)", scrubbed):
         key, tok = m.group(1), m.group(2)
+        abs_s, abs_e = m.start(2), m.end(2)
         if tok in ("NaN", "Infinity", "-Infinity"):
-            return f"{key}: 1"
-        zv = float(tok)
-        if key in ("zoomFrom", "zoomTo") and (zv <= 0.1 or zv > 3.5):
-            clamped = max(0.5, min(2.5, zv))
-            print(f"[shots-autofix] clamped {key}: {tok} -> {clamped:g}", flush=True)
-            return f"{key}: {clamped:g}"
-        if key == "zoom" and (zv < -0.5 or zv > 3.5):
-            clamped = max(-0.5, min(2.5, zv))
-            print(f"[shots-autofix] clamped {key}: {tok} -> {clamped:g}", flush=True)
-            return f"{key}: {clamped:g}"
-        return m.group(0)
-
-    code = re.sub(r"\b(zoomFrom|zoomTo|zoom)\s*:\s*(-?\d+(?:\.\d+)?|NaN|Infinity|-Infinity)", _clamp_zoom, code)
+            zoom_edits.append((abs_s, abs_e, "1"))
+        else:
+            zv = float(tok)
+            if key in ("zoomFrom", "zoomTo") and (zv <= 0.1 or zv > 3.5):
+                clamped = max(0.5, min(2.5, zv))
+                print(f"[shots-autofix] clamped {key}: {tok} -> {clamped:g}", flush=True)
+                zoom_edits.append((abs_s, abs_e, f"{clamped:g}"))
+            elif key == "zoom" and (zv < -0.5 or zv > 3.5):
+                clamped = max(-0.5, min(2.5, zv))
+                print(f"[shots-autofix] clamped {key}: {tok} -> {clamped:g}", flush=True)
+                zoom_edits.append((abs_s, abs_e, f"{clamped:g}"))
+    for start, end, repl in reversed(zoom_edits):
+        code = code[:start] + repl + code[end:]
     return code
 
 
@@ -1434,7 +1447,7 @@ def _autofix_shots_js(proj: Path, topic_text: str = "") -> None:
 
     code = re.sub(r"\b(Le|L|cut)\(\s*(-?\d+)\s*\)", _fix_line_ref, code)
     code = _clamp_call_scales(code)
-    code = re.sub(r"\bundefined\b", "''", code)
+    code = _replace_bare_undefined_outside_strings(code)
     code = re.sub(r"t\.toFixed\(", "(Number(t) || 0).toFixed(", code)
     code = re.sub(r"\bcue\(\s*([^,'\"\)]+)\s*,\s*(['\"][^'\"]+['\"])", r"cue(\2, \1", code)
 
