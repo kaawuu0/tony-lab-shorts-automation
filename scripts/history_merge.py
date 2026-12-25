@@ -19,6 +19,7 @@ REPLIED_COMMENTS_PATH = ROOT / "data" / "replied_comments.json"
 
 TERMINAL_PRIVACIES = frozenset({"pruned", "deleted", "failed_terminal"})
 MAX_PRUNED_IDS = 2000
+MAX_ARCHIVED_TOPICS = 2000
 MAX_HISTORY_FULL_VIDEOS = 500
 MAX_HISTORY_TOTAL_VIDEOS = 5000
 MAX_REPLIED_IDS = 2000
@@ -169,9 +170,19 @@ def _merge_video_record(base: dict[str, Any], incoming: dict[str, Any]) -> dict[
         if base.get("publish_at"):
             cur["publish_at"] = base["publish_at"]
 
-    # If explicitly restored to public/scheduled without terminal flag, clear stale pruned fields.
+    # If explicitly restored to public/scheduled without terminal flag, clear stale pruned/retry fields.
     if inc_priv in ("public", "scheduled") and not inc_term:
-        for tk in ("publish_pruned", "terminal", "publish_error_code", "publish_error_reason", "publish_error", "publish_pruned_at"):
+        for tk in (
+            "publish_pruned",
+            "terminal",
+            "publish_error_code",
+            "publish_error_reason",
+            "publish_error",
+            "publish_pruned_at",
+            "publish_retry_count",
+            "last_publish_error",
+            "last_publish_error_at",
+        ):
             if tk not in incoming:
                 cur.pop(tk, None)
 
@@ -225,13 +236,25 @@ def merge_histories(
         key=lambda v: str(v.get("published_at") or ""),
     )
 
+    archived_union: list[Any] = []
+    for src_doc in (base_safe, inc_safe):
+        if isinstance(src_doc.get("archived_topics"), list):
+            archived_union.extend(src_doc["archived_topics"])
+
     if len(videos) > max_videos:
+        evicted = videos[:-max_videos]
+        for ev in evicted:
+            if ev.get("topic"):
+                archived_union.append(ev["topic"])
         videos = videos[-max_videos:]
     if compact_after >= 0 and len(videos) > compact_after:
         cutoff = len(videos) - compact_after
         videos = [_compact_video_record(v) for v in videos[:cutoff]] + videos[cutoff:]
 
     merged["videos"] = videos
+
+    if archived_union or "archived_topics" in merged:
+        merged["archived_topics"] = _bounded_unique_list(archived_union, MAX_ARCHIVED_TOPICS)
 
     pruned_union: list[Any] = []
     for src_doc in (base_safe, inc_safe):

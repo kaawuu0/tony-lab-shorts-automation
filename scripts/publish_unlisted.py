@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import urllib.error
 from datetime import datetime, timezone
 from typing import Any
@@ -167,23 +168,89 @@ def publish_unlisted_videos(
     return stats
 
 
+def _apply_publish_deltas(
+    latest: dict[str, Any],
+    before_by_vid: dict[str, dict[str, Any]],
+    after_history: dict[str, Any],
+) -> None:
+    """Apply only scheduled/pruned/retry changes onto the latest locked history snapshot."""
+    latest_videos = latest.setdefault("videos", [])
+    if not isinstance(latest_videos, list):
+        latest_videos = []
+        latest["videos"] = latest_videos
+    latest_by_vid = {
+        str(v.get("video_id") or "").strip(): v
+        for v in latest_videos
+        if isinstance(v, dict) and str(v.get("video_id") or "").strip()
+    }
+    for v in after_history.get("videos") or []:
+        if not isinstance(v, dict):
+            continue
+        vid = str(v.get("video_id") or "").strip()
+        if not vid or vid not in before_by_vid or v == before_by_vid[vid]:
+            continue
+        target = latest_by_vid.get(vid)
+        if target is None:
+            continue
+        if v.get("privacy") == "scheduled":
+            if target.get("privacy") != "public":
+                target["privacy"] = "scheduled"
+                target["publish_at"] = v.get("publish_at")
+            _clear_retry_state(target)
+        elif is_terminal_video(v):
+            for k in (
+                "privacy",
+                "publish_pruned",
+                "publish_error_code",
+                "publish_error_reason",
+                "publish_error",
+                "publish_pruned_at",
+            ):
+                if k in v:
+                    target[k] = v[k]
+        elif target.get("privacy") == "unlisted":
+            for k in ("publish_retry_count", "last_publish_error", "last_publish_error_at"):
+                if k in v:
+                    target[k] = v[k]
+
+    after_pruned = [str(x).strip() for x in (after_history.get("pruned_video_ids") or []) if str(x).strip()]
+    if after_pruned:
+        merged_pruned = [str(x).strip() for x in (latest.get("pruned_video_ids") or []) if str(x).strip()]
+        seen = set(merged_pruned)
+        for pid in after_pruned:
+            if pid not in seen:
+                merged_pruned.append(pid)
+                seen.add(pid)
+        latest["pruned_video_ids"] = merged_pruned[-MAX_PRUNED_IDS:]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Schedule unlisted videos and prune dead terminal IDs")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
     _load_env_file(ROOT / ".env")
+    # Read snapshot under lock, release immediately so long HTTP retries never exceed lock stale_after.
     with file_lock(HISTORY_PATH):
-        history = load_history()
-        stats = publish_unlisted_videos(history, dry_run=args.dry_run)
-        changed = (stats["scheduled"] + stats["pruned"] + stats["deferred"]) > 0
-        if changed and not args.dry_run:
-            atomic_write_json(HISTORY_PATH, history)
-            print(
-                f"[publish-unlisted] Saved {HISTORY_PATH} "
-                f"(scheduled={stats['scheduled']}, pruned={stats['pruned']}, deferred={stats['deferred']}).",
-                flush=True,
-            )
+        working = load_history()
+    before_by_vid = {
+        str(v.get("video_id") or "").strip(): copy.deepcopy(v)
+        for v in (working.get("videos") or [])
+        if isinstance(v, dict) and str(v.get("video_id") or "").strip()
+    }
+
+    stats = publish_unlisted_videos(working, dry_run=args.dry_run)
+    changed = (stats["scheduled"] + stats["pruned"] + stats["deferred"]) > 0
+    if changed and not args.dry_run:
+        with file_lock(HISTORY_PATH):
+            latest = load_history()
+            _apply_publish_deltas(latest, before_by_vid, working)
+            atomic_write_json(HISTORY_PATH, latest)
+        print(
+            f"[publish-unlisted] Saved {HISTORY_PATH} "
+            f"(scheduled={stats['scheduled']}, pruned={stats['pruned']}, deferred={stats['deferred']}).",
+            flush=True,
+        )
 
 
 if __name__ == "__main__":

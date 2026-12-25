@@ -339,8 +339,40 @@ class TestPublishUnlistedHardening(unittest.TestCase):
                 self.assertEqual(st["deferred"], 1)
                 self.assertEqual(hist_t["videos"][0]["privacy"], "unlisted")
             st3 = publish_unlisted.publish_unlisted_videos(hist_t, max_consecutive_failures=3)
-            self.assertEqual(st3["pruned"], 1)
-            self.assertEqual(hist_t["videos"][0]["privacy"], "pruned")
+        self.assertEqual(st3["pruned"], 1)
+        self.assertEqual(hist_t["videos"][0]["privacy"], "pruned")
+
+    def test_apply_publish_deltas_preserves_concurrent_uploads_and_public(self) -> None:
+        before = {
+            "v1": {"video_id": "v1", "privacy": "unlisted"},
+            "v2": {"video_id": "v2", "privacy": "unlisted"},
+            "v3": {"video_id": "v3", "privacy": "unlisted"},
+        }
+        after = {
+            "videos": [
+                {"video_id": "v1", "privacy": "scheduled", "publish_at": "2026-12-26T20:00:00Z"},
+                {"video_id": "v2", "privacy": "pruned", "publish_pruned": True, "publish_error_code": 404},
+                {"video_id": "v3", "privacy": "unlisted", "publish_retry_count": 1, "last_publish_error": "503"},
+            ],
+            "pruned_video_ids": ["v2"],
+        }
+        latest = {
+            "videos": [
+                {"video_id": "v1", "privacy": "public", "publish_retry_count": 2, "last_publish_error": "old"},
+                {"video_id": "v2", "privacy": "unlisted"},
+                {"video_id": "v3", "privacy": "scheduled"},
+                {"video_id": "concurrent_new", "privacy": "scheduled"},
+            ]
+        }
+        publish_unlisted._apply_publish_deltas(latest, before, after)
+        by_id = {v["video_id"]: v for v in latest["videos"]}
+        self.assertEqual(by_id["v1"]["privacy"], "public")
+        self.assertNotIn("publish_retry_count", by_id["v1"])
+        self.assertEqual(by_id["v2"]["privacy"], "pruned")
+        self.assertEqual(by_id["v3"]["privacy"], "scheduled")
+        self.assertNotIn("publish_retry_count", by_id["v3"])
+        self.assertIn("concurrent_new", by_id)
+        self.assertEqual(latest["pruned_video_ids"], ["v2"])
 
 
 class TestHistoryMergeHardening(unittest.TestCase):
@@ -388,6 +420,53 @@ class TestHistoryMergeHardening(unittest.TestCase):
         self.assertIn("dead1", merged["pruned_video_ids"])
         # Oldest compacted when > compact_after=2 (new1 stays full)
         self.assertIn("ai_calls", by_id["new1"]["metrics"])
+
+    def test_merge_histories_clears_retry_fields_and_preserves_archived_topics(self) -> None:
+        base = {
+            "videos": [
+                {
+                    "video_id": "u1",
+                    "topic": "Topic One",
+                    "privacy": "unlisted",
+                    "publish_retry_count": 4,
+                    "last_publish_error": "503",
+                    "last_publish_error_at": "2026-12-20T00:00:00Z",
+                    "published_at": "2026-12-01T00:00:00Z",
+                },
+                {
+                    "video_id": "old1",
+                    "topic": "Evicted Topic",
+                    "privacy": "public",
+                    "published_at": "2025-01-01T00:00:00Z",
+                },
+            ],
+            "archived_topics": ["Archived Base"],
+        }
+        inc = {
+            "videos": [
+                {
+                    "video_id": "u1",
+                    "topic": "Topic One",
+                    "privacy": "scheduled",
+                    "publish_at": "2026-12-26T20:00:00Z",
+                    "published_at": "2026-12-01T00:00:00Z",
+                },
+                {
+                    "video_id": "new2",
+                    "topic": "Newer Topic",
+                    "privacy": "public",
+                    "published_at": "2026-12-24T00:00:00Z",
+                },
+            ],
+            "archived_topics": ["Archived Inc", "Archived Base"],
+        }
+        merged = history_merge.merge_histories(base, inc, max_videos=2)
+        by_id = {v["video_id"]: v for v in merged["videos"]}
+        self.assertEqual(by_id["u1"]["privacy"], "scheduled")
+        self.assertNotIn("publish_retry_count", by_id["u1"])
+        self.assertNotIn("last_publish_error", by_id["u1"])
+        self.assertNotIn("last_publish_error_at", by_id["u1"])
+        self.assertEqual(merged["archived_topics"], ["Archived Base", "Archived Inc", "Evicted Topic"])
 
     def test_merge_replied_comments_bounds_and_prefers_real_replies(self) -> None:
         base = {
@@ -504,6 +583,28 @@ class TestReplyCommentsHardening(unittest.TestCase):
         with mock.patch.object(reply_comments, "_api_get", side_effect=RuntimeError("boom")):
             self.assertIsNone(reply_comments._channel_already_replied(thread, "MINE", "tok"))
 
+    def test_main_stops_cleanly_on_quota_inside_already_replied_and_skips_clean_rewrite(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            replied_p = Path(td) / "replied_comments.json"
+            replied_p.write_text(json.dumps({"replied_ids": {}, "question_ideas": []}), encoding="utf-8")
+            thread = {
+                "id": "th_q",
+                "snippet": {
+                    "canReply": True,
+                    "videoId": "v1",
+                    "topLevelComment": {"snippet": {"authorChannelId": {"value": "VIEWER"}, "textDisplay": "hi"}},
+                },
+            }
+            with mock.patch.object(reply_comments, "REPLIED_FILE", replied_p), \
+                 mock.patch.object(reply_comments, "_get_access_token", return_value="tok"), \
+                 mock.patch.object(reply_comments, "fetch_channel_info", return_value={"items": [{"id": "MINE", "snippet": {"title": "Lab"}}]}), \
+                 mock.patch.object(reply_comments, "fetch_comment_threads", return_value=[thread]), \
+                 mock.patch.object(reply_comments, "_channel_already_replied", side_effect=reply_comments.YouTubeQuotaExceededError("quota")), \
+                 mock.patch.object(reply_comments, "_save_replied") as m_save, \
+                 mock.patch("sys.argv", ["reply_comments.py"]):
+                reply_comments.main()
+            self.assertEqual(m_save.call_count, 0)
+
 
 class TestOpenArchiveHardening(unittest.TestCase):
     def test_rejects_bad_url_schemes_and_enforces_byte_cap(self) -> None:
@@ -566,6 +667,35 @@ class TestOpenArchiveHardening(unittest.TestCase):
             self.assertNotIn("missing_obj", added)
             self.assertEqual(m_search.call_count, 1)
             self.assertTrue((d / "manifest.json").exists())
+
+            # Full cache (max_cache_files=1) must LRU-touch hit & never return evicted key in `added`.
+            (d / "older_hit.jpg").write_bytes(buf.getvalue())
+            old_ts = time.time() - 3600
+            os.utime(d / "older_hit.jpg", (old_ts, old_ts))
+            (d / "manifest.json").write_text(json.dumps({
+                "schema_version": 1,
+                "media": {
+                    "cached_star": {"file": "cached_star.jpg", "credit": "NASA"},
+                    "older_hit": {"file": "older_hit.jpg", "credit": "NASA"},
+                },
+                "credits": {"cached_star": "NASA", "older_hit": "NASA"},
+            }), encoding="utf-8")
+            # Re-downloading a brand-new image with max_cache_files=1 should evict older entry and filter `added`.
+            png_buf = io.BytesIO()
+            Image.new("RGB", (800, 600), (20, 160, 90)).save(png_buf, format="PNG")
+            with mock.patch.object(open_archive, "search_open_archive", return_value=[{"url": "https://img.test/new.png", "source": "nasa", "license": "PD", "credit": "NASA", "title": "New", "score": 0.9}]), \
+                 mock.patch.object(open_archive, "_download_bytes", return_value=png_buf.getvalue()):
+                added2 = open_archive.fetch_media_for_queries(
+                    [{"name": "older_hit", "query": "old"}, {"name": "fresh_item", "query": "fresh"}],
+                    d,
+                    max_items=2,
+                    max_cache_files=1,
+                )
+            man2 = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
+            self.assertTrue(set(added2.keys()).issubset(set(man2["media"].keys())))
+            self.assertEqual(len(man2["media"]), 1)
+            self.assertIn("fresh_item", added2)
+            self.assertNotIn("older_hit", added2)
 
 
 class TestPropBankManagerHardening(unittest.TestCase):

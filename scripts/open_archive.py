@@ -452,6 +452,10 @@ def fetch_media_for_queries(
         if isinstance(cached_entry, dict):
             cached_file = target_dir / Path(str(cached_entry.get("file") or "")).name
             if _is_valid_cached_image(cached_file):
+                try:
+                    os.utime(cached_file, None)
+                except OSError:
+                    pass
                 added[name] = cached_entry
                 continue
 
@@ -488,6 +492,7 @@ def fetch_media_for_queries(
             break
 
     cleanup_corrupt_or_stale_media(target_dir, manifest, max_files=max_cache_files, max_bytes=max_cache_bytes)
+    added = {k: v for k, v in added.items() if k in manifest["media"]}
     atomic_write_json(target_dir / "manifest.json", manifest)
     return added
 

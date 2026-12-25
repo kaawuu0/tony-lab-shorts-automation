@@ -430,7 +430,9 @@ def main() -> None:
     print(f"[comments] fetched {len(threads)} thread(s)", flush=True)
 
     video_ctx = _load_video_context()
+    raw_existing = load_json_safe(REPLIED_FILE, None)
     replied_doc = _load_replied()
+    pruned_on_load = isinstance(raw_existing, dict) and raw_existing != replied_doc
     replied_map: dict[str, Any] = replied_doc.setdefault("replied_ids", {})
     question_ideas: list[dict[str, Any]] = replied_doc.setdefault("question_ideas", [])
     existing_q_ids = {str(q.get("thread_id") or "") for q in question_ideas if isinstance(q, dict)}
@@ -455,7 +457,11 @@ def main() -> None:
             author_cid = (top.get("authorChannelId") or {}).get("value", "")
             if author_cid == channel_id:
                 continue
-            already = _channel_already_replied(th, channel_id, token_box["token"], token_refresher=_refresh)
+            try:
+                already = _channel_already_replied(th, channel_id, token_box["token"], token_refresher=_refresh)
+            except YouTubeQuotaExceededError as exc:
+                print(f"[quota] {exc}; stopping cleanly and saving progress.", flush=True)
+                break
             if already is None:
                 continue
             if already:
@@ -544,7 +550,7 @@ def main() -> None:
             posted += 1
             _save_replied(replied_doc)
     finally:
-        if not args.dry_run and (dirty or REPLIED_FILE.exists()):
+        if not args.dry_run and (dirty or pruned_on_load):
             _save_replied(replied_doc)
 
     print(f"[done] {'would post' if args.dry_run else 'posted'} {posted} reply(s), skipped={skipped_bait} bait/noise.", flush=True)
