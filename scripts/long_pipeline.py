@@ -19,6 +19,7 @@ from ai_clients import GEMINI_PRO_MODELS, call_gemini, call_nvidia, extract_json
 from pipeline import (
     ALLOWED_MUSIC,
     CURATED_SVG_ASSETS,
+    EVERGREEN_FALLBACK_TOPICS,
     MIN_PUBLISH_QA_SCORE,
     ROOT,
     SKILL_DIR,
@@ -26,9 +27,12 @@ from pipeline import (
     _is_duplicate_topic,
     _load_env_file,
     _slugify,
+    all_history_topics,
     load_history,
+    occupied_dates,
     produce_segment,
     prune_old_work,
+    resolve_publish_at,
     save_history,
 )
 from qa_gate import enforce_fatal_qa_gate, validate_render
@@ -91,15 +95,50 @@ def _fmt_ts(seconds: float) -> str:
     return f"{sec // 60:02d}:{sec % 60:02d}"
 
 
+def _build_fallback_long_episode(all_past: list[str], num_chapters: int = 4, forced_topic: str = "") -> dict[str, Any]:
+    """Deterministic multi-chapter fallback episode if discovery APIs fail."""
+    picked: list[dict[str, Any]] = []
+    for item in EVERGREEN_FALLBACK_TOPICS:
+        if not _is_duplicate_topic(item["topic"], all_past):
+            picked.append(dict(item))
+        if len(picked) >= max(1, num_chapters):
+            break
+    while len(picked) < max(1, num_chapters):
+        picked.append(dict(EVERGREEN_FALLBACK_TOPICS[len(picked) % len(EVERGREEN_FALLBACK_TOPICS)]))
+    ep_topic = forced_topic or f"Extreme Science Myths: {len(picked)} Things Physics Breaks"
+    chapters = []
+    for idx, item in enumerate(picked, start=1):
+        chapters.append({
+            "chapter_title": item["topic"][:34],
+            "style": "inside-out",
+            "topic": item["topic"],
+            "hook_question": item["hook_question"],
+            "key_twist": item["key_twist"][:95],
+            "visual_anchor": item["visual_anchor"],
+            "music_mood": item["music_mood"] if item["music_mood"] in ALLOWED_MUSIC else "wonder",
+            "sources": list(item.get("sources") or ["NASA", "Smithsonian"]),
+        })
+    return {
+        "episode_topic": ep_topic,
+        "youtube_title": ep_topic[:60],
+        "thumbnail_hook": "SCIENCE BREAKS IT",
+        "thumbnail_prop": "atom",
+        "thumbnail_mood": "shocked",
+        "music_mood": "wonder",
+        "summary": "A fast-paced widescreen breakdown of surprising real-world science phenomena.",
+        "sources": ["NASA", "Smithsonian", "Britannica"],
+        "chapters": chapters,
+    }
+
+
 def discover_long_episode(
     history: dict[str, Any],
     *,
     num_chapters: int = 4,
     forced_topic: str = "",
 ) -> dict[str, Any]:
-    """Design a cohesive multi-chapter 16:9 Deep Dive episode with full history dedup."""
-    videos = history.get("videos", [])
-    all_past = [str(v.get("topic", "")).strip() for v in videos if v.get("topic")]
+    """Design a cohesive multi-chapter 16:9 Deep Dive episode with full history dedup & fallback."""
+    all_past = all_history_topics(history)
     past_text = "\n".join(f"- {t}" for t in all_past[-60:]) or "(none yet)"
     live_trends = _fetch_live_science_trends()
     trends_text = "\n".join(f"- {t}" for t in live_trends) or "(none fetched)"
@@ -155,16 +194,30 @@ Return ONLY valid JSON:
   ]
 }}"""
 
-    draft_raw = call_gemini(prompt, models=GEMINI_PRO_MODELS, json_mode=True, temperature=0.65, max_tokens=8192)
+    episode: dict[str, Any] | None = None
     try:
+        draft_raw = call_gemini(prompt, models=GEMINI_PRO_MODELS, json_mode=True, temperature=0.65, max_tokens=8192)
         episode = extract_json(draft_raw)
-    except Exception:
-        draft_raw = call_nvidia(prompt + "\n\nReturn ONLY strict valid JSON.", temperature=0.3, max_tokens=8192)
-        episode = extract_json(draft_raw)
+    except Exception as exc:
+        print(f"[long-discover] Gemini draft failed ({exc}); trying NVIDIA...", flush=True)
+        try:
+            draft_raw = call_nvidia(prompt + "\n\nReturn ONLY strict valid JSON.", temperature=0.3, max_tokens=8192)
+            episode = extract_json(draft_raw)
+        except Exception as exc2:
+            print(f"[long-discover] NVIDIA draft failed ({exc2}); using evergreen fallback episode.", flush=True)
+            return _build_fallback_long_episode(all_past, num_chapters=num_chapters, forced_topic=forced_topic)
+
+    if not isinstance(episode, dict) or not (episode.get("chapters") or []):
+        return _build_fallback_long_episode(all_past, num_chapters=num_chapters, forced_topic=forced_topic)
 
     if not forced_topic and _is_duplicate_topic(str(episode.get("episode_topic", "")), all_past):
         retry_prompt = prompt + f"\n\nIMPORTANT: {episode.get('episode_topic')!r} overlaps past videos. Pick a completely different subject!"
-        episode = extract_json(call_gemini(retry_prompt, models=GEMINI_PRO_MODELS, json_mode=True, temperature=0.8, max_tokens=8192))
+        try:
+            retry_ep = extract_json(call_gemini(retry_prompt, models=GEMINI_PRO_MODELS, json_mode=True, temperature=0.8, max_tokens=8192))
+            if isinstance(retry_ep, dict) and (retry_ep.get("chapters") or []):
+                episode = retry_ep
+        except Exception:
+            pass
 
     audit_prompt = f"""Audit and tighten this {num_chapters}-chapter YouTube Deep Dive plan for maximum retention and scientific accuracy:
 {json.dumps(episode, indent=2)}
@@ -196,7 +249,9 @@ Return ONLY valid JSON matching the exact schema."""
         except Exception:
             polished = episode
 
-    chapters = polished.get("chapters") or episode.get("chapters") or []
+    chapters = [c for c in (polished.get("chapters") or episode.get("chapters") or []) if isinstance(c, dict)]
+    if not chapters:
+        return _build_fallback_long_episode(all_past, num_chapters=num_chapters, forced_topic=forced_topic)
     mood = polished.get("music_mood") if polished.get("music_mood") in ALLOWED_MUSIC else "bed"
     for ch in chapters:
         ch["style"] = "inside-out"
@@ -306,7 +361,7 @@ def _render_chapter_bumper(
 
 
 def render_thumbnail(out_png: Path, *, hook_text: str, badge_text: str = "FULL BREAKDOWN", prop_type: str = "brain", mood: str = "shocked") -> Path:
-    """Render a 1280x720 Studio 16:9 thumbnail via Chromium Canvas."""
+    """Render a 1280x720 Studio 16:9 thumbnail via Chromium Canvas with Pillow fallback."""
     thumb_js = ROOT / "tools" / "thumb_render.mjs"
     if thumb_js.exists():
         res = subprocess.run(
@@ -318,7 +373,39 @@ def render_thumbnail(out_png: Path, *, hook_text: str, badge_text: str = "FULL B
         )
         if res.returncode == 0 and out_png.exists() and out_png.stat().st_size > 10_000:
             return out_png
-    raise RuntimeError(f"Thumbnail renderer failed: {res.stderr if thumb_js.exists() else 'missing thumb_render.mjs'}")
+        print(f"[thumb] Canvas thumbnail fell back to Pillow ({res.stderr[:160]})", flush=True)
+
+    W, H = 1280, 720
+    img = Image.new("RGB", (W, H), "#0C1422")
+    draw = ImageDraw.Draw(img)
+    for x in range(0, W, 64):
+        draw.line([(x, 0), (x, H)], fill="#142236", width=2)
+    for y in range(0, H, 64):
+        draw.line([(0, y), (W, y)], fill="#142236", width=2)
+    draw.rounded_rectangle((72, 64, 420, 126), radius=24, fill="#FFD43B", outline="#1A1A1E", width=4)
+    draw.text((246, 95), badge_text[:20].upper(), font=_font(FONT_BLACK, 26), fill="#141C28", anchor="mm")
+    lines = textwrap.wrap(str(hook_text or "THE TONY LAB").upper(), width=14)[:3]
+    ty = 260
+    for ln in lines:
+        draw.text((76, ty), ln, font=_font(FONT_BLACK, 92), fill="#FFFFFF")
+        ty += 108
+    draw.ellipse((830, 150, 1210, 530), fill="#16253A", outline="#4FD1E8", width=10)
+    draw.text((1020, 340), prop_type[:10].upper(), font=_font(FONT_BLACK, 44), fill="#4FD1E8", anchor="mm")
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    img.save(out_png)
+    return out_png
+
+
+def _write_silent_wav(out_wav: Path, dur: float = 1.4, sr: int = 48000) -> None:
+    import wave
+
+    out_wav.parent.mkdir(parents=True, exist_ok=True)
+    n_frames = max(1, int(dur * sr))
+    with wave.open(str(out_wav), "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(b"\x00\x00\x00\x00" * n_frames)
 
 
 def _render_canvas_or_pillow_bumper(
@@ -333,7 +420,10 @@ def _render_canvas_or_pillow_bumper(
     bumper_spec = stage_dir / f"bumper_{active_idx + 1:02d}.json"
     bumper_png = stage_dir / f"bumper_{active_idx + 1:02d}.png"
     mix_py = SKILL_DIR / "styles" / "inside-out" / "example" / "tools" / "mix.py"
-    subprocess.run([sys.executable, str(mix_py), "--bumper-sting", str(bumper_wav)], check=True)
+    sting = subprocess.run([sys.executable, str(mix_py), "--bumper-sting", str(bumper_wav)], capture_output=True, text=True, check=False)
+    if sting.returncode != 0 or not bumper_wav.exists() or bumper_wav.stat().st_size < 1000:
+        print(f"[bumper] sting synth failed ({sting.stderr[:120]}); using silent transition bed.", flush=True)
+        _write_silent_wav(bumper_wav, dur=1.4)
     bumper_spec.write_text(
         json.dumps({"episode_title": episode_title, "chapters": chapters, "active_idx": active_idx}),
         encoding="utf-8",
@@ -528,6 +618,7 @@ def main() -> None:
         print(f"[long-matrix] Saved {dst_mp4} (qa_ok={qa_ok}, qa_score={ch_qa_score}/10)", flush=True)
         return
 
+    failed_chapters: list[dict[str, Any]] = []
     if args.assemble_from:
         asm_dir = Path(args.assemble_from)
         plan_p = Path(args.plan_file) if args.plan_file else (asm_dir / "episode_plan.json")
@@ -540,19 +631,27 @@ def main() -> None:
             meta_p = next(asm_dir.rglob(f"chapter_{idx:02d}.json"), None)
             mp4_p = next(asm_dir.rglob(f"chapter_{idx:02d}.mp4"), None)
             sheet_p = next(asm_dir.rglob(f"chapter_{idx:02d}-sheet.jpg"), None)
-            if not mp4_p:
-                raise FileNotFoundError(f"Missing rendered chapter_{idx:02d}.mp4 inside {asm_dir}")
+            if not mp4_p or not mp4_p.exists() or mp4_p.stat().st_size < 10_000:
+                print(f"[long-assemble] WARNING: missing/empty chapter_{idx:02d}.mp4 inside {asm_dir}; skipping chapter.", flush=True)
+                failed_chapters.append({"index": idx, "title": ch.get("chapter_title", f"Ch {idx}"), "error": "missing artifact"})
+                continue
             rec_qa = True
             rec_score = 0
             sc_data: dict[str, Any] = {}
             if meta_p:
-                m = json.loads(meta_p.read_text(encoding="utf-8"))
-                rec_qa = bool(m.get("qa_ok", True))
-                rec_score = int(m.get("qa_score", 8 if rec_qa else 0))
-                sc_data = m.get("script") or {}
+                try:
+                    m = json.loads(meta_p.read_text(encoding="utf-8"))
+                    rec_qa = bool(m.get("qa_ok", True))
+                    rec_score = int(m.get("qa_score", 8 if rec_qa else 0))
+                    sc_data = m.get("script") or {}
+                except Exception as exc:
+                    print(f"[long-assemble] WARNING: unreadable {meta_p.name} ({exc}); using defaults.", flush=True)
             all_qa_ok = all_qa_ok and rec_qa
             chapter_qa_scores.append(rec_score)
             chapter_records.append({"chapter": ch, "proj": sheet_p.parent.parent if sheet_p else asm_dir, "script": sc_data, "mp4": mp4_p, "sheet": sheet_p, "qa_score": rec_score})
+        min_needed = max(1, min(2, len(ep.get("chapters") or [])))
+        if len(chapter_records) < min_needed:
+            raise RuntimeError(f"Only {len(chapter_records)}/{len(ep.get('chapters') or [])} chapters available in {asm_dir}; need >= {min_needed}.")
     else:
         print("[long 1/5] Designing cohesive multi-chapter 16:9 US episode...", flush=True)
         ep = discover_long_episode(history, num_chapters=args.chapters, forced_topic=args.topic)
@@ -569,19 +668,33 @@ def main() -> None:
         chapter_records = []
         chapter_qa_scores = []
         all_qa_ok = True
+        total_ch = len(ep["chapters"])
         for idx, ch in enumerate(ep["chapters"], start=1):
-            print(f"\n[long 2/5] Producing Full-Screen 16:9 Chapter {idx}/{len(ep['chapters'])}: {ch['chapter_title']}", flush=True)
-            proj, script_data, out_mp4, qa_ok = produce_segment(
-                ch,
-                no_voice=args.no_voice,
-                slug_prefix=f"ch{idx:02d}-",
-                draft=args.draft,
-                aspect="16x9",
-                use_kaggle=args.use_kaggle,
-                fetch_media=args.fetch_media,
-                chapter_idx=idx,
-                chapter_total=len(ep["chapters"]),
-            )
+            print(f"\n[long 2/5] Producing Full-Screen 16:9 Chapter {idx}/{total_ch}: {ch['chapter_title']}", flush=True)
+            ch_result = None
+            last_ch_err: Exception | None = None
+            for ch_try in range(1, 3):
+                try:
+                    ch_result = produce_segment(
+                        ch,
+                        no_voice=args.no_voice,
+                        slug_prefix=f"ch{idx:02d}-",
+                        draft=args.draft,
+                        aspect="16x9",
+                        use_kaggle=args.use_kaggle,
+                        fetch_media=args.fetch_media,
+                        chapter_idx=idx,
+                        chapter_total=total_ch,
+                    )
+                    break
+                except Exception as exc:
+                    last_ch_err = exc
+                    print(f"[long-chapter] Chapter {idx} attempt {ch_try} failed: {exc}", flush=True)
+            if ch_result is None:
+                failed_chapters.append({"index": idx, "title": ch.get("chapter_title", f"Ch {idx}"), "error": str(last_ch_err)[:240]})
+                print(f"[long-chapter] Skipping failed Chapter {idx}/{total_ch}; continuing assembly.", flush=True)
+                continue
+            proj, script_data, out_mp4, qa_ok = ch_result
             ch_score = 0
             vqa_p = proj / "review" / "vision_qa.json"
             if vqa_p.exists():
@@ -592,6 +705,9 @@ def main() -> None:
             all_qa_ok = all_qa_ok and qa_ok
             chapter_qa_scores.append(ch_score)
             chapter_records.append({"chapter": ch, "proj": proj, "script": script_data, "mp4": out_mp4, "qa_score": ch_score})
+        min_needed = max(1, min(2, total_ch))
+        if len(chapter_records) < min_needed:
+            raise RuntimeError(f"Only {len(chapter_records)}/{total_ch} chapters rendered successfully; aborting assembly.")
 
     ts = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M")
     ep_slug = f"{ts}-long-{_slugify(ep.get('episode_topic', ep_title))}"
@@ -667,13 +783,16 @@ def main() -> None:
     privacy = args.privacy
     publish_at: str | None = None
     if privacy == "public" and args.publish_mode == "schedule":
-        occupied_dates = {
-            str(v.get("publish_at") or v.get("published_at") or "")[:10]
-            for v in history.get("videos", [])
-            if v.get("format") == "long" and v.get("privacy") in ("public", "scheduled")
-        }
-        publish_at = next_peak_publish_at(hour_utc=15, minute_utc=0, min_lead_minutes=30, occupied_dates=occupied_dates, weekday_only=5)
-        print(f"[schedule] Scheduling 16:9 episode to go PUBLIC at {publish_at} (Saturday 10:00 AM EST)", flush=True)
+        taken = occupied_dates(history, fmt="long")
+        publish_at = resolve_publish_at(
+            hour_utc=15,
+            minute_utc=0,
+            min_lead_minutes=30,
+            occupied_dates=taken,
+            weekday_only=5,
+            recover_same_day=True,
+        )
+        print(f"[schedule] Scheduling 16:9 episode to go PUBLIC at {publish_at} (Saturday 10:00 AM EST / recovery)", flush=True)
 
     print(f"[long 5/5] Uploading 16:9 episode to YouTube ({'scheduled:' + publish_at if publish_at else privacy})...", flush=True)
     try:
@@ -691,7 +810,10 @@ def main() -> None:
         print(f"[upload-quota] {exc}; rendered MP4 preserved without crash.", flush=True)
         return
     vid = res.get("id", "")
-    set_thumbnail(vid, thumb_png)
+    try:
+        set_thumbnail(vid, thumb_png)
+    except Exception as exc:
+        print(f"[thumbnail] non-fatal error skipped: {exc}", flush=True)
     yt_url = f"https://www.youtube.com/watch?v={vid}" if vid else ""
     print(f"[long uploaded] {yt_url}", flush=True)
 
@@ -719,6 +841,7 @@ def main() -> None:
                 "min_qa_score": min_qa_score,
                 "render_wall_sec": round(time.time() - t_wall0, 1),
                 "chapters": len(chapter_records),
+                "failed_chapters": failed_chapters,
                 "ai_calls": get_ai_telemetry(),
             },
             "sources": ep.get("sources", []),

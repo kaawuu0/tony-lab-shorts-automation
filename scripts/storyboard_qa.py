@@ -43,10 +43,228 @@ ANATOMY_KEYWORDS = frozenset({
     "organ", "liver", "kidney", "skin", "eye", "ear", "tongue", "tooth", "teeth", "digest",
     "digestion", "breathe", "breath", "oxygen", "immune", "cell", "cells", "dna", "tick", "meat",
     "allergy", "alpha-gal", "hormone", "adrenaline", "sleep", "dream", "pain", "reflex", "pulse",
-    "human", "body", "throat", "esophagus", "skeleton", "spine", "rib", "ribs", "fever", "sweat",
+    "human", "throat", "esophagus", "skeleton", "spine", "rib", "ribs", "fever", "sweat",
 })
 
 STATIC_MOTION_WORDS = ("static", "still", "none", "n/a", "frozen", "unchanged", "no motion")
+
+DEFAULT_PALETTE_KEYS = frozenset({
+    "skin", "pink", "red", "cyan", "yellow", "bg",
+    "pinkLight", "pinkDark", "skinShade", "skinHi", "navy", "xnavy",
+    "hair", "hairHi", "hairRim", "shirt", "shirtShade", "pants", "pantsShade",
+    "ink", "mouth", "gum", "gumEdge", "white",
+    "stomachBg", "stomachBgDark", "stomachFold", "floor", "sky",
+    "leaf", "pot", "watch",
+    "rimCyan", "rimGold", "rimWarm", "cardBg", "cardBorder", "inkSoft",
+})
+
+COLOR_ALIASES: dict[str, str] = {
+    "orange": "rimWarm",
+    "amber": "rimGold",
+    "gold": "yellow",
+    "yellowBright": "rimGold",
+    "blue": "cyan",
+    "lightBlue": "sky",
+    "skyBlue": "sky",
+    "ice": "rimCyan",
+    "teal": "cyan",
+    "aqua": "cyan",
+    "navyBlue": "navy",
+    "darkBlue": "navy",
+    "green": "leaf",
+    "emerald": "leaf",
+    "lime": "leaf",
+    "purple": "pinkDark",
+    "violet": "pinkDark",
+    "magenta": "pink",
+    "crimson": "red",
+    "scarlet": "red",
+    "maroon": "stomachBgDark",
+    "coral": "rimWarm",
+    "salmon": "pinkLight",
+    "peach": "skinHi",
+    "tan": "skinShade",
+    "brown": "hair",
+    "bronze": "pot",
+    "copper": "pot",
+    "gray": "cardBorder",
+    "grey": "cardBorder",
+    "silver": "gumEdge",
+    "slate": "shirt",
+    "charcoal": "inkSoft",
+    "black": "ink",
+    "dark": "navy",
+    "cream": "bg",
+    "beige": "floor",
+    "offWhite": "gum",
+    "warm": "rimWarm",
+    "undefined": "cyan",
+    "null": "cyan",
+}
+
+SCALE_LIMITS: dict[str, tuple[int, float, float]] = {
+    "warning": (2, 0.0, 4.0),
+    "redX": (2, 0.0, 4.0),
+    "gum": (2, 0.0, 8.0),
+    "stomach": (2, 0.0, 6.0),
+    "heart": (2, 0.0, 6.0),
+    "brain": (2, 0.0, 6.0),
+    "lungs": (2, 0.0, 6.0),
+    "stopwatch": (2, 0.0, 6.0),
+    "calendar": (2, 0.0, 6.0),
+}
+
+
+def split_top_level_args(arg_str: str) -> list[str]:
+    """Split a JS call's argument list on top-level commas (respecting nested parens/brackets/braces)."""
+    args: list[str] = []
+    buf: list[str] = []
+    depth = 0
+    for ch in arg_str:
+        if ch in "([{":
+            depth += 1
+            buf.append(ch)
+        elif ch in ")]}":
+            depth = max(0, depth - 1)
+            buf.append(ch)
+        elif ch == "," and depth == 0:
+            args.append("".join(buf).strip())
+            buf = []
+        else:
+            buf.append(ch)
+    tail = "".join(buf).strip()
+    if tail or args:
+        args.append(tail)
+    return args
+
+
+def _find_call_args_span(text: str, open_paren_idx: int) -> tuple[int, int] | None:
+    """Given index of '(', return (open_paren_idx + 1, matching_close_paren_idx) or None."""
+    depth = 0
+    for i in range(open_paren_idx, len(text)):
+        ch = text[i]
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return (open_paren_idx + 1, i)
+    return None
+
+
+def strip_js_comments_and_strings(code: str) -> str:
+    """Replace JS comments and quoted string literals with spaces while preserving line structure."""
+    pattern = re.compile(
+        r"//[^\n]*|/\*[\s\S]*?\*/|'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"|`(?:\\.|[^`\\])*`"
+    )
+    return pattern.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), code)
+
+
+def extract_palette_keys(lib_js_path: Path | None = None) -> frozenset[str]:
+    """Parse `export const C = { ... }` (including Proxy wrappers) from `lib.js` with safe defaults."""
+    if lib_js_path is None or not lib_js_path.exists():
+        return DEFAULT_PALETTE_KEYS
+    try:
+        raw = lib_js_path.read_text(encoding="utf-8")
+        cleaned = re.sub(r"//[^\n]*|/\*[\s\S]*?\*/", "", raw)
+        m = re.search(r"export\s+const\s+C\s*=\s*(?:new\s+Proxy\s*\(\s*)?\{([^}]*)\}", cleaned)
+        if not m:
+            return DEFAULT_PALETTE_KEYS
+        keys = set(re.findall(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*:", m.group(1)))
+        return frozenset(keys) if keys else DEFAULT_PALETTE_KEYS
+    except Exception:
+        return DEFAULT_PALETTE_KEYS
+
+
+def lint_shots_code(
+    code: str,
+    *,
+    n_lines: int | None = None,
+    valid_colors: Iterable[str] | None = None,
+    valid_kit_exports: Iterable[str] | None = None,
+) -> dict[str, list[str]]:
+    """Static pre-Chrome validator for undefined C.<color>, invalid scales, bad indices, and addColorStop bugs."""
+    errors: list[str] = []
+    warnings: list[str] = []
+    scrubbed = strip_js_comments_and_strings(code)
+    palette = frozenset(valid_colors) if valid_colors is not None else DEFAULT_PALETTE_KEYS
+
+    bad_colors = sorted({
+        m.group(1)
+        for m in re.finditer(r"(?<![.\w$])C\.([A-Za-z_][A-Za-z0-9_]*)\b", scrubbed)
+        if m.group(1) not in palette
+    })
+    if bad_colors:
+        errors.append(f"Undefined palette colors: {', '.join('C.' + c for c in bad_colors)}")
+
+    if re.search(r"addColorStop\([^,]+,\s*(?:undefined|null|NaN|''|\"\")\s*\)", code):
+        errors.append("addColorStop() contains undefined/null/NaN/empty color stop")
+
+    if valid_kit_exports is not None:
+        valid_kit = frozenset(valid_kit_exports)
+        bad_kit = sorted({
+            m.group(1)
+            for m in re.finditer(r"(?<![.\w$])K\.([A-Za-z_][A-Za-z0-9_]*)\b", scrubbed)
+            if m.group(1) not in valid_kit
+        })
+        if bad_kit:
+            errors.append(f"Unknown kit.js exports: {', '.join('K.' + k for k in bad_kit)}")
+
+    # Check literal scales on key K.<fn>(x, y, s, ...) calls using paren-aware arg splitting
+    for fn_name, (arg_idx, lo, hi) in SCALE_LIMITS.items():
+        pat = re.compile(rf"(?<![.\w$])K\.{fn_name}\s*\(")
+        for m in pat.finditer(scrubbed):
+            span = _find_call_args_span(scrubbed, m.end() - 1)
+            if span is None:
+                continue
+            args = split_top_level_args(scrubbed[span[0]:span[1]])
+            if len(args) <= arg_idx:
+                continue
+            val_tok = args[arg_idx]
+            if re.fullmatch(r"-?\d+(?:\.\d+)?", val_tok):
+                val = float(val_tok)
+                if val < lo or val > hi:
+                    errors.append(f"Invalid scale in K.{fn_name}(..., {val_tok}) (allowed [{lo:g}, {hi:g}])")
+            elif val_tok in ("NaN", "Infinity", "-Infinity", "undefined"):
+                errors.append(f"Invalid non-finite scale in K.{fn_name}(..., {val_tok})")
+
+    # Check literal K.man({ ... s: <num> ... }) scale values
+    for m in re.finditer(r"\bK\.man\s*\(\s*\{([^}]*)\}", scrubbed):
+        sm = re.search(r"\bs\s*:\s*(-?\d+(?:\.\d+)?|NaN|Infinity|-Infinity)", m.group(1))
+        if not sm:
+            continue
+        tok = sm.group(1)
+        if tok in ("NaN", "Infinity", "-Infinity"):
+            errors.append(f"Invalid K.man scale s: {tok}")
+        else:
+            sv = float(tok)
+            if sv <= 0 or sv > 4.0:
+                errors.append(f"Invalid K.man scale s: {tok} (allowed (0, 4])")
+
+    # Check literal zoom values on shot objects
+    for m in re.finditer(r"\b(zoomFrom|zoomTo|zoom)\s*:\s*(-?\d+(?:\.\d+)?|NaN|Infinity|-Infinity)", scrubbed):
+        key, tok = m.group(1), m.group(2)
+        if tok in ("NaN", "Infinity", "-Infinity"):
+            errors.append(f"Invalid shot {key}: {tok}")
+        else:
+            zv = float(tok)
+            if key in ("zoomFrom", "zoomTo") and (zv <= 0.1 or zv > 3.5):
+                errors.append(f"Invalid shot {key}: {tok} (allowed (0.1, 3.5])")
+            elif key == "zoom" and (zv < -0.5 or zv > 3.5):
+                errors.append(f"Invalid shot {key}: {tok} (allowed [-0.5, 3.5])")
+
+    # Check L / Le / cut / Wd line index bounds
+    if n_lines is not None and n_lines > 0:
+        for m in re.finditer(r"(?<![.\w$])(L|Le|cut)\(\s*(-?\d+)\s*\)", scrubbed):
+            fn, idx = m.group(1), int(m.group(2))
+            if idx < 0 or idx >= n_lines:
+                errors.append(f"{fn}({idx}) out of bounds for {n_lines} lines (0..{n_lines - 1})")
+        for m in re.finditer(r"(?<![.\w$])Wd\(\s*(['\"])([^'\"]+)\1\s*,\s*(-?\d+)", code):
+            word_lit, idx = m.group(2), int(m.group(3))
+            if idx < 0 or idx >= n_lines:
+                errors.append(f"Wd({word_lit!r}, {idx}) out of bounds for {n_lines} lines (0..{n_lines - 1})")
+
+    return {"errors": errors, "warnings": warnings}
 
 
 def _is_anatomy_topic(text: str) -> bool:
@@ -90,6 +308,7 @@ def lint_storyboard(
     aspect: str = "9x16",
     available_sprites: Iterable[str] = (),
     curated_assets: Iterable[str] = (),
+    expected_lines: int | None = None,
 ) -> dict[str, Any]:
     """Score a planned storyboard across 6 anti-slideshow dimensions (0-5, lower is better)."""
     if not board:
@@ -98,6 +317,15 @@ def lint_storyboard(
             "verdict": "fail",
             "dimensions": {},
             "violations": ["Storyboard is empty — no shots planned."],
+            "suggestions": ["Generate one shot per narration line with distinct environments and hero props."],
+        }
+    board = [s for s in board if isinstance(s, dict)]
+    if not board:
+        return {
+            "score": 5.0,
+            "verdict": "fail",
+            "dimensions": {},
+            "violations": ["Storyboard contains no valid shot objects."],
             "suggestions": ["Generate one shot per narration line with distinct environments and hero props."],
         }
 
@@ -220,6 +448,35 @@ def lint_storyboard(
             pill_issues.append(f"{sid}: repeats header_pill {pill!r} from {seen_pills[up]}.")
         else:
             seen_pills[up] = sid
+
+    # 7. Macro-shot line coverage check when `lines: [start, end]` ranges are used
+    if expected_lines and expected_lines > 0 and any(isinstance(s, dict) and isinstance(s.get("lines"), list) for s in board):
+        covered: set[int] = set()
+        for i, s in enumerate(board):
+            if not isinstance(s, dict):
+                continue
+            lr = s.get("lines")
+            if isinstance(lr, list) and len(lr) == 2:
+                try:
+                    a, b = int(lr[0]), int(lr[1])
+                    if a < 0 or b >= expected_lines or a > b:
+                        pill_issues.append(f"S{i + 1:02d}: invalid lines range {lr} (expected 0..{expected_lines - 1})")
+                    else:
+                        covered.update(range(a, b + 1))
+                except Exception:
+                    pill_issues.append(f"S{i + 1:02d}: non-integer lines range {lr}")
+            elif s.get("line") is not None:
+                try:
+                    li = int(s["line"])
+                    if 0 <= li < expected_lines:
+                        covered.add(li)
+                    else:
+                        pill_issues.append(f"S{i + 1:02d}: line index {li} out of range 0..{expected_lines - 1}")
+                except Exception:
+                    pill_issues.append(f"S{i + 1:02d}: non-integer line index {s.get('line')!r}")
+        missing_lines = [li for li in range(expected_lines) if li not in covered]
+        if missing_lines:
+            pill_issues.append(f"Macro storyboard leaves narration lines uncovered: {missing_lines}")
     var_score = min(5.0, len(pill_issues) * 1.2)
     violations.extend(pill_issues[:4])
 
@@ -273,7 +530,11 @@ def validate_composition_inputs(
         errors.append("Missing data/lines.json")
         return {"valid": False, "errors": errors, "warnings": warnings, "info": info}
 
-    lines_doc = json.loads(lines_path.read_text(encoding="utf-8-sig"))
+    try:
+        lines_doc = json.loads(lines_path.read_text(encoding="utf-8-sig"))
+    except Exception as exc:
+        errors.append(f"Invalid data/lines.json: {exc}")
+        return {"valid": False, "errors": errors, "warnings": warnings, "info": info}
     lines = lines_doc.get("lines") or []
     if not lines:
         errors.append("data/lines.json has no lines")
@@ -282,9 +543,13 @@ def validate_composition_inputs(
     # Check monotonic line timings and overlaps
     prev_end = 0.0
     max_line_end = 0.0
+    def _line_span(ln: dict[str, Any]) -> tuple[float, float]:
+        s_val = ln["s"] if ln.get("s") is not None else ln.get("start", 0.0)
+        e_val = ln["e"] if ln.get("e") is not None else ln.get("end", 0.0)
+        return float(s_val), float(e_val)
+
     for idx, ln in enumerate(lines):
-        s = float(ln.get("s", 0.0))
-        e = float(ln.get("e", 0.0))
+        s, e = _line_span(ln)
         if not (math.isfinite(s) and math.isfinite(e)):
             errors.append(f"L{idx}: non-finite timestamp (s={s}, e={e})")
             continue
@@ -299,18 +564,29 @@ def validate_composition_inputs(
     # Check word alignment table
     words_by_line: dict[int, list[str]] = {}
     if words_path.exists():
-        words = json.loads(words_path.read_text(encoding="utf-8-sig"))
-        for w in words:
-            li = int(w.get("line", -1))
-            nw = re.sub(r"[^a-z0-9']+", "", str(w.get("w", "")).lower())
-            if nw:
-                words_by_line.setdefault(li, []).append(nw)
+        try:
+            words = json.loads(words_path.read_text(encoding="utf-8-sig"))
+            for w in words:
+                li = int(w.get("line", -1))
+                nw = re.sub(r"[^a-z0-9']+", "", str(w.get("w", "")).lower())
+                if nw:
+                    words_by_line.setdefault(li, []).append(nw)
+        except Exception as exc:
+            errors.append(f"Invalid data/words.json: {exc}")
     else:
         warnings.append("Missing data/words.json")
 
     # Check cues/duration sync (clean-room pacing alignment)
     if cues_path.exists():
-        cues_doc = json.loads(cues_path.read_text(encoding="utf-8-sig"))
+        try:
+            cues_doc = json.loads(cues_path.read_text(encoding="utf-8-sig"))
+        except Exception as exc:
+            errors.append(f"Invalid data/cues.json: {exc}")
+            cues_doc = None
+    else:
+        warnings.append("Missing data/cues.json")
+        cues_doc = None
+    if isinstance(cues_doc, dict):
         dur = float(cues_doc.get("duration", 0.0))
         cues = cues_doc.get("cues") or []
         transitions = cues_doc.get("transitions") or []
@@ -329,13 +605,11 @@ def validate_composition_inputs(
         if not any(float(c.get("t", 99.0)) <= 0.35 for c in cues):
             warnings.append("No early SFX cue within 0.35s of Frame 0.")
         for idx, ln in enumerate(lines):
-            ls, le = float(ln.get("s", 0.0)), float(ln.get("e", 0.0))
+            ls, le = _line_span(ln)
             if le - ls > 5.2:
                 has_mid_cue = any(ls + 0.4 <= float(c.get("t", -1.0)) <= le - 0.3 for c in cues)
                 if not has_mid_cue:
                     warnings.append(f"L{idx} lasts {le - ls:.1f}s with no mid-line pacing cue.")
-    else:
-        warnings.append("Missing data/cues.json")
 
     # Check K.sprite references resolve to real raster sprites, media, or curated SVGs
     if shots_path.exists():
@@ -363,15 +637,50 @@ def validate_composition_inputs(
 
         # Verify Wd('word', lineIdx) references
         n_lines = len(lines)
-        for m in re.finditer(r"Wd\(\s*(['\"])([^'\"]+)\1\s*,\s*(\d+)", code):
+        for m in re.finditer(r"Wd\(\s*(['\"])([^'\"]+)\1\s*,\s*(-?\d+)", code):
             word_lit, line_idx = m.group(2), int(m.group(3))
-            if line_idx >= n_lines:
-                errors.append(f"Wd({word_lit!r}, {line_idx}) exceeds line count ({n_lines})")
-                continue
+            if line_idx < 0 or line_idx >= n_lines:
+                continue  # Reported cleanly by lint_shots_code below
             nw = re.sub(r"[^a-z0-9']+", "", word_lit.lower())
             lw_list = words_by_line.get(line_idx) or []
             if lw_list and nw and not any(lw.startswith(nw) or nw in lw for lw in lw_list):
                 warnings.append(f"Wd({word_lit!r}, {line_idx}) not found in line words")
+
+        # Static pre-Chrome checks for undefined C.<color>, bad scales, and bad L/Le/cut/Wd indices
+        valid_colors = extract_palette_keys(proj / "src" / "core" / "lib.js")
+        code_lint = lint_shots_code(code, n_lines=n_lines, valid_colors=valid_colors)
+        errors.extend(code_lint["errors"])
+        warnings.extend(code_lint["warnings"])
+
+    # Validate optional declarative overlays.json
+    overlays_path = proj / "data" / "overlays.json"
+    if overlays_path.exists():
+        try:
+            ov_doc = json.loads(overlays_path.read_text(encoding="utf-8-sig"))
+            ov_list = ov_doc.get("overlays") if isinstance(ov_doc, dict) else []
+            valid_types = {"arrow", "x", "question", "pin", "label", "title", "circle", "card"}
+            cap_limit = 785 if aspect == "16x9" else 1210
+            known_all = {_norm_asset(x) for x in curated_assets}
+            for d in (proj / "data" / "props", proj / "data" / "media", *extra_props_dirs):
+                known_all |= _load_manifest_keys(Path(d))
+            for idx, ov in enumerate(ov_list or []):
+                otype = str(ov.get("type") or "")
+                if otype not in valid_types:
+                    errors.append(f"overlays[{idx}]: unknown type {otype!r}")
+                at = ov.get("at")
+                if isinstance(at, dict) and at.get("line") is not None:
+                    li = int(at["line"])
+                    if li < 0 or li >= len(lines):
+                        errors.append(f"overlays[{idx}]: line {li} out of range 0..{len(lines) - 1}")
+                oy = ov.get("y")
+                if oy is not None and not ov.get("allowCaptionBand") and float(oy) > cap_limit:
+                    warnings.append(f"overlays[{idx}] ({otype}): y={oy} collides with caption band (>{cap_limit})")
+                if otype in ("card", "circle") and ov.get("img"):
+                    if _norm_asset(ov["img"]) not in known_all:
+                        warnings.append(f"overlays[{idx}] ({otype}): image {ov['img']!r} not in media/props/curated assets")
+            info.append(f"overlays={len(ov_list or [])}")
+        except Exception as exc:
+            errors.append(f"Invalid data/overlays.json: {exc}")
 
     return {
         "valid": len(errors) == 0,
@@ -411,7 +720,15 @@ def check_contact_sheet_frames(
             "metrics": {},
         }
 
-    img = np.array(Image.open(sheet_path).convert("RGB"))
+    try:
+        img = np.array(Image.open(sheet_path).convert("RGB"))
+    except Exception as exc:
+        return {
+            "passed": False,
+            "flagged_shots": [],
+            "issues": [f"Corrupt or unreadable contact sheet {sheet_path}: {exc}"],
+            "metrics": {},
+        }
     h_img, w_img = img.shape[:2]
     is_wide = aspect == "16x9"
     cols = 2 if is_wide else 4
@@ -453,6 +770,8 @@ def check_contact_sheet_frames(
         body_y1 = int(gray.shape[0] * (0.76 if is_wide else 0.66))
         body = gray[body_y0:body_y1, :]
         body_rgb = tile[body_y0:body_y1, :, :]
+        if body.size == 0 or body.shape[0] < 4 or body.shape[1] < 4:
+            continue
 
         mean_luma = float(body.mean())
         std_luma = float(body.std())
@@ -504,7 +823,8 @@ def check_contact_sheet_frames(
             r"K\.(?:sprite|asset|planet|satellite|circuitBoard|explosion|bowlingBall|"
             r"dna|atom|thermometer|brain|heart|stomach|lungs|earth|loupe|compareCard|"
             r"barChart|barCompare|explodedLayers|gauge|calendar|stopwatch|dotGrid|"
-            r"progressRing|timelinePill|mediaCard|gum|bolt|flame|drop|warning|redX|arrow)\s*\("
+            r"progressRing|timelinePill|mediaCard|circleInset|gum|bolt|flame|drop|"
+            r"warning|redX|listX|arrow|arrow3d|pin3d|label3d)\s*\("
         )
         for i, m in enumerate(shot_matches):
             sid = m.group(1)

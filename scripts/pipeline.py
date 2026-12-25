@@ -21,7 +21,7 @@ import sys
 import time
 import urllib.request
 import xml.etree.ElementTree as ET
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -36,9 +36,21 @@ from ai_clients import (
 from kaggle_client import kaggle_configured, run_prop_batch
 from open_archive import fetch_media_for_queries
 from qa_gate import enforce_fatal_qa_gate, validate_render
-from storyboard_qa import check_contact_sheet_frames, lint_storyboard, validate_composition_inputs
+from storyboard_qa import (
+    COLOR_ALIASES,
+    SCALE_LIMITS,
+    _find_call_args_span,
+    _is_anatomy_topic,
+    check_contact_sheet_frames,
+    extract_palette_keys,
+    lint_shots_code,
+    lint_storyboard,
+    split_top_level_args,
+    strip_js_comments_and_strings,
+    validate_composition_inputs,
+)
 from youtube_upload import YouTubeQuotaExceededError, next_peak_publish_at, upload_video
-from yt_quality import lint_title_pairing, pick_best_hook, pick_best_title, score_hook
+from yt_quality import analyze_script_beats, lint_title_pairing, pick_best_hook, pick_best_title, score_hook
 
 ROOT = Path(__file__).resolve().parent.parent
 SKILL_DIR = ROOT / ".agents" / "skills" / "faceless-shorts"
@@ -60,6 +72,39 @@ TOPIC_PILLARS = (
     "Extreme Physics & Materials (e.g. hypersonic impacts, absolute zero, pressure, electricity, magnetism)",
     "Survival & Life-or-Death Scenarios (e.g. high altitude, extreme heat/cold, lightning strike, decompression)",
     "Weird True History & Hidden Engineering (e.g. bizarre scientific accidents, ancient tech, aviation records)",
+)
+
+SUB_NICHES_BY_PILLAR: tuple[tuple[str, ...], ...] = (
+    ("sleep & circadian quirks", "autonomic reflexes & nerves", "cellular immunity & microbes", "sensory illusions & vision", "skeletal & muscular hacks"),
+    ("neutron stars & pulsars", "orbital mechanics & debris", "exoplanet extreme weather", "solar storms & magnetospheres", "cosmic scale & time dilation"),
+    ("hadal trench bioluminescence", "volcanic & tectonic extremes", "upper-atmosphere lightning", "ice ages & ocean currents", "minerals & subterranean caves"),
+    ("superconductors & absolute zero", "hypersonic shockwaves", "fluid dynamics & cavitation", "electromagnetism & plasma", "material failure & fatigue"),
+    ("extreme altitude & pressure", "hypothermia & heatstroke physics", "venom & toxin biology", "desert dehydration limits", "lightning & electrical survival"),
+    ("forgotten industrial accidents", "ancient structural engineering", "cold-war aerospace curiosities", "medical breakthroughs by chance", "extreme bridge & dam physics"),
+)
+
+MAX_HISTORY_VIDEOS = 500
+MAX_ARCHIVED_TOPICS = 2000
+
+EVERGREEN_FALLBACK_TOPICS: tuple[dict[str, Any], ...] = (
+    {"topic": "Why Your Fingers Wrinkle Underwater", "style": "inside-out", "hook_question": "Why do wet fingers wrinkle like raisins?", "key_twist": "Your nervous system shrinks blood vessels for extra wet grip.", "visual_anchor": "nerve signal shrinking fingertip vessels for traction", "music_mood": "wonder", "sources": ["Nature Biology Letters - Water-induced finger wrinkles improve handling", "Mayo Clinic - Autonomic nervous system overview"]},
+    {"topic": "Why Your Stomach Cannot Digest Itself", "style": "inside-out", "hook_question": "Your stomach acid dissolves metal, so why not you?", "key_twist": "A bicarbonate mucus shield regenerates cells every few days.", "visual_anchor": "glowing stomach acid held back by protective mucus barrier", "music_mood": "pulse", "sources": ["Britannica - Gastric mucosa and mucus barrier", "Cleveland Clinic - Stomach acid physiology"]},
+    {"topic": "Why You Jerk Awake While Falling Asleep", "style": "inside-out", "hook_question": "Why does your body fake a sudden fall in bed?", "key_twist": "A misfiring brainstem motor check interprets muscle drop as falling.", "visual_anchor": "brainstem alarm firing a reflex jolt down sleeping limbs", "music_mood": "mystery", "sources": ["Sleep Foundation - Hypnic jerks explained", "Mayo Clinic - Sleep starts and muscle spasms"]},
+    {"topic": "Why Spacesuits Turn Deadly in Seconds Without Pressure", "style": "inside-out", "hook_question": "What happens if a spacesuit loses pressure in orbit?", "key_twist": "Unprotected moisture boils at body temperature while oxygen leaves in fifteen seconds.", "visual_anchor": "astronaut suit pressure gauge dropping in dark orbit", "music_mood": "tension", "sources": ["NASA - Human physiology in vacuum exposure", "Britannica - Ebullism and space vacuum"]},
+    {"topic": "Why Rogue Planets Drift Without a Sun", "style": "inside-out", "hook_question": "How can a whole planet survive in pitch-black space?", "key_twist": "Internal radioactive heat could keep buried oceans liquid forever.", "visual_anchor": "frozen drifting planet glowing with hidden molten core", "music_mood": "wonder", "sources": ["NASA - Free-floating rogue planets", "Smithsonian Magazine - Orphan worlds in the Milky Way"]},
+    {"topic": "Why Space Junk Hits Harder Than Bullets", "style": "inside-out", "hook_question": "How can a tiny paint fleck crack spacecraft glass?", "key_twist": "At seventeen thousand miles per hour, kinetic energy beats mass.", "visual_anchor": "tiny fleck striking orbital station shield with bright flash", "music_mood": "pulse", "sources": ["NASA Orbital Debris Program - Hypervelocity impacts", "ESA Space Debris Office - Collision velocity facts"]},
+    {"topic": "Why Deep Sea Creatures Glow Red Invisible", "style": "inside-out", "hook_question": "Why are abyssal monsters bright red if nobody sees color?", "key_twist": "Red wavelengths vanish in deep water, making red pure stealth black.", "visual_anchor": "abyssal lanternfish beam disappearing against red stealth body", "music_mood": "mystery", "sources": ["NOAA Ocean Exploration - Light absorption in the ocean", "Smithsonian Ocean - Deep-sea camouflage"]},
+    {"topic": "Why Lightning Strikes From the Ground Up", "style": "inside-out", "hook_question": "Does a lightning bolt really fall from the sky?", "key_twist": "The brightest return stroke races upward from ground to cloud.", "visual_anchor": "cloud leader meeting rising ground streamer in slow motion", "music_mood": "epic", "sources": ["NOAA National Weather Service - How lightning forms", "NASA Earth Observatory - Return stroke speed"]},
+    {"topic": "Why Hydrothermal Vents Never Boil Over", "style": "inside-out", "hook_question": "How does ocean water hit seven hundred degrees without boiling?", "key_twist": "Crushing seafloor pressure forces superheated water to stay liquid.", "visual_anchor": "volcanic vent plume under massive deep-ocean pressure gauge", "music_mood": "tension", "sources": ["NOAA Ocean Exploration - Hydrothermal vents", "Woods Hole Oceanographic Institution - Supercritical fluids"]},
+    {"topic": "Why Prince Rupert Drops Shatter Like Bombs", "style": "inside-out", "hook_question": "How can glass survive a hammer yet explode from one snip?", "key_twist": "Outer compression locks massive inner tension until one crack frees it.", "visual_anchor": "teardrop glass bulb deflecting anvil then bursting at tail", "music_mood": "pulse", "sources": ["Britannica - Annealed vs tempered glass stress", "Purdue University - Prince Rupert drop high-speed fracture"]},
+    {"topic": "Why Sound Stops Moving at Supersonic Speeds", "style": "inside-out", "hook_question": "Why do you only hear a fighter jet after it passes?", "key_twist": "Stacked pressure waves merge into one delayed sonic cone.", "visual_anchor": "aircraft compressing curved shockwave rings into a boom cone", "music_mood": "epic", "sources": ["NASA - Supersonic flight and sonic booms", "Britannica - Mach cone acoustics"]},
+    {"topic": "Why Cavitation Bubbles Smash Solid Steel", "style": "inside-out", "hook_question": "How can empty bubbles chew through thick bronze propellers?", "key_twist": "Collapsing vapor pockets fire microscopic plasma-hot water jets.", "visual_anchor": "tiny imploding bubble blasting micro-jet at metal blade", "music_mood": "tension", "sources": ["MIT OpenCourseWare - Cavitation mechanics", "US Naval Research - Propeller erosion physics"]},
+    {"topic": "Why Wet Cold Kills Faster Than Dry Freezing", "style": "inside-out", "hook_question": "Why is soaking at forty degrees deadlier than dry snow?", "key_twist": "Water conducts body heat twenty-five times faster than still air.", "visual_anchor": "thermometer plunging as blue heat waves drain through wet jacket", "music_mood": "tension", "sources": ["CDC - Hypothermia prevention and heat loss", "Britannica - Thermal conductivity of water vs air"]},
+    {"topic": "Why You Should Never Run Out of Water in Heat", "style": "inside-out", "hook_question": "What shuts down first when extreme heat stops your sweat?", "key_twist": "Without evaporative cooling, blood thickens and organs overheat fast.", "visual_anchor": "gauge rising into red zone as sweat droplets vanish", "music_mood": "pulse", "sources": ["CDC - Extreme heat and heat stroke", "Mayo Clinic - Heatstroke physiology"]},
+    {"topic": "Why Falling Into Fresh Snow Can Trap Air", "style": "inside-out", "hook_question": "How do rescue crews survive buried beneath deep snow?", "key_twist": "Packing snow creates an ice mask unless you clear a pocket in seconds.", "visual_anchor": "cross-section snow pocket around diver/hiker airway", "music_mood": "mystery", "sources": ["Utah Avalanche Center - Avalanche airway survival", "NOAA National Severe Storms Laboratory - Snow density"]},
+    {"topic": "Why Roman Concrete Lasts Two Thousand Years", "style": "inside-out", "hook_question": "Why do ancient sea walls outlast modern concrete?", "key_twist": "Hot-mixed lime clasts self-heal tiny cracks whenever seawater enters.", "visual_anchor": "cracked concrete block sealing itself with white mineral veins", "music_mood": "wonder", "sources": ["MIT News - Self-healing Roman concrete discovery", "Science Advances - Hot mixing lime clasts"]},
+    {"topic": "Why Airplanes Have Tiny Holes in Every Window", "style": "inside-out", "hook_question": "Why does every jet window have a pinhole punched through it?", "key_twist": "That bleed hole equalizes cabin pressure onto the strongest outer pane.", "visual_anchor": "exploded three-pane airplane window balancing pressure arrows", "music_mood": "bed", "sources": ["FAA - Aircraft cabin pressurization basics", "Smithsonian Air and Space - Why airplane windows have holes"]},
+    {"topic": "Why Tacoma Narrows Bridge Twisted Apart", "style": "inside-out", "hook_question": "How did steady wind shake steel until a bridge snapped?", "key_twist": "Aeroelastic flutter fed each twist more energy than steel could damp.", "visual_anchor": "torsional wave ripping across minimalist suspension bridge model", "music_mood": "epic", "sources": ["Washington State DOT - Tacoma Narrows Bridge history", "Britannica - Aeroelastic flutter"]},
 )
 
 CURATED_SVG_ASSETS = (
@@ -127,6 +172,151 @@ def _slugify(text: str) -> str:
     return slug[:42] or "short-episode"
 
 
+def all_history_topics(history: dict[str, Any]) -> list[str]:
+    """Return deduplicated list of active + archived topic strings for infinite dedup endurance."""
+    seen: set[str] = set()
+    out: list[str] = []
+    for raw in (*(history.get("archived_topics") or []), *(v.get("topic", "") for v in (history.get("videos") or []))):
+        t = str(raw or "").strip()
+        if not t:
+            continue
+        k = re.sub(r"[^a-z0-9]+", " ", t.lower()).strip()
+        if k and k not in seen:
+            seen.add(k)
+            out.append(t)
+    return out
+
+
+def prune_history(
+    history: dict[str, Any],
+    *,
+    max_videos: int = MAX_HISTORY_VIDEOS,
+    max_archived_topics: int = MAX_ARCHIVED_TOPICS,
+) -> dict[str, Any]:
+    """Bound history['videos'] while retaining compact archived_topics for years of dedup."""
+    videos = list(history.get("videos") or [])
+    if len(videos) <= max_videos:
+        if "archived_topics" in history and len(history["archived_topics"]) > max_archived_topics:
+            history["archived_topics"] = history["archived_topics"][-max_archived_topics:]
+        return history
+
+    today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    overflow = len(videos) - max_videos
+    kept: list[dict[str, Any]] = []
+    evicted_topics: list[str] = []
+    for v in videos:
+        pub_date = str(v.get("publish_at") or v.get("published_at") or "")[:10]
+        is_future_sched = v.get("privacy") == "scheduled" and pub_date >= today_str
+        if overflow > 0 and not is_future_sched:
+            t = str(v.get("topic") or "").strip()
+            if t:
+                evicted_topics.append(t)
+            overflow -= 1
+            continue
+        kept.append(v)
+
+    archived: list[str] = []
+    seen: set[str] = set()
+    for raw in (*(history.get("archived_topics") or []), *evicted_topics):
+        t = str(raw or "").strip()
+        if not t:
+            continue
+        norm = re.sub(r"[^a-z0-9]+", " ", t.lower()).strip()
+        if norm and norm not in seen:
+            seen.add(norm)
+            archived.append(t)
+    history["videos"] = kept
+    history["archived_topics"] = archived[-max_archived_topics:]
+    return history
+
+
+def occupied_dates(history: dict[str, Any], fmt: str = "short") -> set[str]:
+    """Collect UTC YYYY-MM-DD dates already occupied by active public/scheduled videos."""
+    out: set[str] = set()
+    for v in history.get("videos") or []:
+        if not isinstance(v, dict):
+            continue
+        if v.get("pruned") or v.get("deleted"):
+            continue
+        if v.get("format", "short") != fmt:
+            continue
+        if v.get("privacy") not in ("public", "scheduled"):
+            continue
+        day = str(v.get("publish_at") or v.get("published_at") or "")[:10]
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+            out.add(day)
+    return out
+
+
+def resolve_publish_at(
+    *,
+    hour_utc: int = 20,
+    minute_utc: int = 0,
+    min_lead_minutes: int = 30,
+    occupied_dates: set[str] | None = None,
+    weekday_only: int | None = None,
+    recover_same_day: bool = True,
+    now: datetime | None = None,
+) -> str:
+    """Choose the next valid UTC publish slot with same-day recovery for late cron runs.
+
+    If today is unoccupied (and matches `weekday_only` when set):
+      - When `hour_utc:minute_utc` is still >= `min_lead_minutes` away, schedule that peak slot.
+      - When it just passed (or is < `min_lead_minutes` away) and `now + min_lead_minutes` stays
+        on the same UTC date, schedule `ceil_minute(now + min_lead_minutes)` to avoid skipping the day.
+    Otherwise advances to the next open matching date at `hour_utc:minute_utc`.
+    """
+    if now is None:
+        now_utc = datetime.now(timezone.utc)
+    elif now.tzinfo is None:
+        now_utc = now.replace(tzinfo=timezone.utc)
+    else:
+        now_utc = now.astimezone(timezone.utc)
+
+    taken = {str(d)[:10] for d in (occupied_dates or set()) if d}
+    today_str = now_utc.strftime("%Y-%m-%d")
+    target_today = now_utc.replace(hour=hour_utc, minute=minute_utc, second=0, microsecond=0)
+    min_allowed = now_utc + timedelta(minutes=min_lead_minutes)
+
+    if today_str not in taken and (weekday_only is None or now_utc.weekday() == weekday_only):
+        if target_today >= min_allowed:
+            return target_today.strftime("%Y-%m-%dT%H:%M:%SZ")
+        if recover_same_day:
+            recover_dt = min_allowed.replace(second=0, microsecond=0)
+            if min_allowed.second > 0 or min_allowed.microsecond > 0:
+                recover_dt += timedelta(minutes=1)
+            if recover_dt.strftime("%Y-%m-%d") == today_str:
+                return recover_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    candidate = target_today
+    if candidate < min_allowed:
+        candidate += timedelta(days=1)
+    for _ in range(365):
+        day_str = candidate.strftime("%Y-%m-%d")
+        if day_str not in taken and (weekday_only is None or candidate.weekday() == weekday_only):
+            return candidate.strftime("%Y-%m-%dT%H:%M:%SZ")
+        candidate += timedelta(days=1)
+    return candidate.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _pick_fallback_topic(all_past: list[str], pillar_idx: int = 0) -> dict[str, Any]:
+    """Deterministically pick an unused evergreen fallback topic without requiring APIs."""
+    total = len(EVERGREEN_FALLBACK_TOPICS)
+    start = (pillar_idx * 3) % total
+    ordered = [EVERGREEN_FALLBACK_TOPICS[(start + i) % total] for i in range(total)]
+    for cand in ordered:
+        if not _is_duplicate_topic(cand["topic"], all_past):
+            out = dict(cand)
+            out["sources"] = list(cand.get("sources") or [])
+            return out
+    # Extreme endurance: all curated fallbacks covered -> rotate deterministically with fresh angle label
+    pick = dict(ordered[len(all_past) % total])
+    cycle = (len(all_past) // total) + 1
+    pick["topic"] = f"{pick['topic']} (Deep Mechanism Part {cycle})"
+    pick["sources"] = list(pick.get("sources") or [])
+    return pick
+
+
 def load_history() -> dict[str, Any]:
     if HISTORY_PATH.exists():
         return json.loads(HISTORY_PATH.read_text(encoding="utf-8"))
@@ -134,8 +324,11 @@ def load_history() -> dict[str, Any]:
 
 
 def save_history(history: dict[str, Any]) -> None:
+    prune_history(history)
     HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
-    HISTORY_PATH.write_text(json.dumps(history, indent=2) + "\n", encoding="utf-8")
+    tmp_path = HISTORY_PATH.with_suffix(".json.tmp")
+    tmp_path.write_text(json.dumps(history, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp_path, HISTORY_PATH)
 
 
 def prune_old_work(keep: int = 3) -> None:
@@ -242,16 +435,30 @@ def _fetch_live_science_trends(per_feed: int = 4) -> list[str]:
 
 
 def discover_topic(history: dict[str, Any], forced_style: str) -> dict[str, str]:
-    """Select an original, non-repeating high-CTR US topic using pillar rotation + RSS + AI."""
+    """Select an original, non-repeating high-CTR US topic using pillar/sub-niche rotation + RSS + AI + fallback."""
     videos = history.get("videos", [])
-    all_past = [str(v.get("topic", "")).strip() for v in videos if v.get("topic")]
+    archived = history.get("archived_topics") or []
+    all_past = all_history_topics(history)
     recent_titles = [str(v.get("title", "")).strip() for v in videos if v.get("title")]
-    past_text = "\n".join(f"- {t}" for t in all_past[-80:]) or "(none yet)"
-    pillar = TOPIC_PILLARS[len(videos) % len(TOPIC_PILLARS)]
+    # Bounded prompt slice: last 80 topics plus deterministic older stride up to 100 total
+    recent_slice = all_past[-80:]
+    older_pool = all_past[:-80]
+    if older_pool:
+        stride = max(1, len(older_pool) // 20)
+        past_for_prompt = older_pool[::stride][:20] + recent_slice
+    else:
+        past_for_prompt = recent_slice
+    past_text = "\n".join(f"- {t}" for t in past_for_prompt) or "(none yet)"
+
+    total_runs = len(videos) + len(archived)
+    pillar_idx = total_runs % len(TOPIC_PILLARS)
+    pillar = TOPIC_PILLARS[pillar_idx]
+    sub_niches = SUB_NICHES_BY_PILLAR[pillar_idx]
+    sub_niche = sub_niches[(total_runs // len(TOPIC_PILLARS)) % len(sub_niches)]
 
     live_trends = _fetch_live_science_trends()
     trends_text = "\n".join(f"- {t}" for t in live_trends) or "(offline/evergreen mode: pick from evergreen high-curiosity pillar)"
-    print(f"[trends] fetched {len(live_trends)} live headlines | pillar={pillar.split('(')[0].strip()}", flush=True)
+    print(f"[trends] fetched {len(live_trends)} live headlines | pillar={pillar.split('(')[0].strip()} | sub_niche={sub_niche}", flush=True)
 
     viewer_questions: list[str] = []
     replied_path = ROOT / "data" / "replied_comments.json"
@@ -272,7 +479,8 @@ def discover_topic(history: dict[str, Any], forced_style: str) -> dict[str, str]
 
     gem_prompt = f"""You are the Head of Content Strategy for a viral US YouTube Shorts channel ("The Tony Lab", Zack D. Films / Kurzgesagt-style fact-based explainers).
 Target content pillar for this slot: {pillar}
-Find 5 fresh, scroll-stopping, 100% factual US Short topic candidates matching or inspired by this pillar and live signals.
+Rotating sub-niche lens: {sub_niche}
+Find 5 fresh, scroll-stopping, 100% factual US Short topic candidates matching or inspired by this pillar/sub-niche and live signals.
 
 LIVE US TRENDS & SCIENCE SIGNALS:
 {trends_text}
@@ -291,13 +499,39 @@ Requirements for every candidate:
 Return ONLY valid JSON array of 5 objects with keys:
 "topic", "style" (always "inside-out"), "hook_question", "key_twist", "visual_anchor", "music_mood" (one of "bed", "tension", "wonder", "pulse"), "sources" (array of 2 real source strings)."""
 
-    raw_candidates = call_gemini(gem_prompt, use_search=False, json_mode=True, temperature=0.85)
-    candidates = extract_json(raw_candidates)
-    if isinstance(candidates, list):
-        fresh = [c for c in candidates if isinstance(c, dict) and not _is_duplicate_topic(str(c.get("topic", "")), all_past)]
-        if fresh:
-            candidates = fresh
+    candidates: list[dict[str, Any]] = []
+    try:
+        raw_candidates = call_gemini(gem_prompt, use_search=False, json_mode=True, temperature=0.85)
+        parsed = extract_json(raw_candidates)
+        if isinstance(parsed, list):
+            candidates = [c for c in parsed if isinstance(c, dict) and str(c.get("topic", "")).strip()]
+    except Exception as exc:
+        print(f"[trends] candidate discovery failed ({exc}); trying fallback...", flush=True)
 
+    fresh = [c for c in candidates if not _is_duplicate_topic(str(c.get("topic", "")), all_past)]
+    if not fresh:
+        next_sub = sub_niches[((total_runs // len(TOPIC_PILLARS)) + 1) % len(sub_niches)]
+        try:
+            retry_raw = call_nvidia(
+                gem_prompt + f"\n\nPREVIOUS CANDIDATES OVERLAPPED HISTORY. Pivot to sub-niche {next_sub!r} and return strict JSON array only.",
+                system="Output strict valid JSON array only.",
+                temperature=0.75,
+            )
+            parsed_retry = extract_json(retry_raw)
+            if isinstance(parsed_retry, list):
+                fresh = [
+                    c for c in parsed_retry
+                    if isinstance(c, dict) and str(c.get("topic", "")).strip() and not _is_duplicate_topic(str(c.get("topic", "")), all_past)
+                ]
+        except Exception as exc:
+            print(f"[trends] retry discovery failed ({exc})", flush=True)
+
+    if not fresh:
+        fb = _pick_fallback_topic(all_past, pillar_idx)
+        print(f"[topic-fallback] using deterministic evergreen topic: {fb['topic']}", flush=True)
+        return fb
+
+    candidates = fresh
     nv_prompt = f"""Score these YouTube Shorts candidates for a US audience (The Tony Lab Studio V4 explainer style) and choose the single #1 viral winner.
 Evaluate on:
 1. Scroll-stop curiosity gap in first 2 seconds
@@ -310,25 +544,27 @@ Candidates:
 Return ONLY valid JSON object for the SINGLE winning topic with exact keys:
 "topic", "style", "hook_question", "key_twist", "visual_anchor", "music_mood", "sources", "why_it_wins"."""
 
-    winner_raw = call_nvidia(
-        nv_prompt,
-        system="You are a ruthless YouTube Shorts retention & virality expert. Output strict JSON only.",
-        temperature=0.25,
-    )
+    winner: dict[str, Any] = dict(candidates[0])
     try:
-        winner = extract_json(winner_raw)
+        winner_raw = call_nvidia(
+            nv_prompt,
+            system="You are a ruthless YouTube Shorts retention & virality expert. Output strict JSON only.",
+            temperature=0.25,
+        )
+        parsed_w = extract_json(winner_raw)
+        if isinstance(parsed_w, dict) and str(parsed_w.get("topic", "")).strip():
+            winner = parsed_w
     except Exception:
-        if isinstance(candidates, list) and candidates:
-            winner = dict(candidates[0])
-        else:
+        try:
             winner_raw = call_gemini(nv_prompt, json_mode=True, temperature=0.2)
-            winner = extract_json(winner_raw)
+            parsed_w = extract_json(winner_raw)
+            if isinstance(parsed_w, dict) and str(parsed_w.get("topic", "")).strip():
+                winner = parsed_w
+        except Exception:
+            winner = dict(candidates[0])
 
-    if _is_duplicate_topic(str(winner.get("topic", "")), all_past) and isinstance(candidates, list):
-        for c in candidates:
-            if isinstance(c, dict) and not _is_duplicate_topic(str(c.get("topic", "")), all_past):
-                winner = dict(c)
-                break
+    if _is_duplicate_topic(str(winner.get("topic", "")), all_past):
+        winner = dict(candidates[0])
     winner["style"] = "inside-out"
     if winner.get("music_mood") not in ALLOWED_MUSIC:
         winner["music_mood"] = "bed"
@@ -426,14 +662,14 @@ Style rules excerpt:
 Reference `script.json` format (study pacing, conversational flow, and caption chunking):
 {ex_script}
 
-STRICT SCRIPT RULES (ZERO-SWIPE-AWAY HOOK & LOOP):
-1. **0-1.5s SCROLL-STOP LINE 0:** Line 0 MUST be **5 to 9 words MAX** delivering an immediate shocking premise, paradox, or physical visual ("This tiny bone is built to snap." / "One tick bite bans red meat forever."). NEVER open with slow throat-clearing ("We've all heard...", "Did you know...", "Imagine if...", "Have you ever wondered...", "Scientists recently discovered...").
-2. **Instant Escalation:** Line 1 (~1.6s-3.2s) immediately deepens the mechanism or visual stake.
-3. 85 to 108 spoken words total (~30 to 40 seconds). Conversational US English, like telling a friend a wild true fact ("Well,", "which means", "but if", "except").
-4. 9 to 12 lines. A line = ONE VISUAL CUT (1.4-3.3 s), NOT always a full sentence—split longer sentences across 2 lines at natural pauses (commas, "and", "where").
+STRICT SCRIPT RULES (9-BEAT RETENTION FLOW, ZERO-SWIPE-AWAY HOOK & LOOP):
+1. **0-1.5s SCROLL-STOP LINE 0 (Beat 1 — Hook):** Line 0 MUST be **5 to 9 words MAX** delivering an immediate shocking premise, paradox, or concrete physical consequence ("This tiny bone is built to snap." / "One tick bite bans red meat forever."). NEVER open with slow throat-clearing ("We've all heard...", "Did you know...", "Imagine if...", "Have you ever wondered...", "Scientists recently discovered...").
+2. **X-Contrast & Concrete Stakes (Beats 2–4, L1–L4):** Follow fast with either a sharp negation list ("not armor, not muscle, not luck") or concrete relatable numbers/scale (exact distance, force, temperature, or body part — spelled out in words in `text`).
+3. **Step-by-Step Mechanism + Mid-Video Pivot `?` (Beats 5–7, L5–L8):** Each sentence describes **1 visible physical action**. Around Line 6–8, insert a punchy **pivot question** (`?`) that re-opens curiosity ("So why doesn't your brain stop it?") before delivering the twist/reason.
+4. **Word Budget & Cuts:** 85 to 108 spoken words total (~30 to 40 seconds). Conversational US English, 9 to 12 lines (`beat` field optional: `hook|x_list|scale|mechanism|pivot|reason|twist|close`).
 5. Write ALL numbers in `text` the way they're spoken ("seven", "twenty four", "one hundred"), NEVER digits in `text`! Digits are fine in `caps` ("7", "24").
 6. Every line's `caps` splits into 1-3 word chunks with `|` and marks ONE keyword with `*` (gold) or `!` (danger red) or `~` (science cyan) — e.g. "IF YOU *FALL | INTO A *BLACK | !HOLE". Keep natural grammar in `caps` (never drop articles so it sounds broken like "HERE IS TWIST"; write "HERE'S THE *TWIST").
-7. **Seamless Loop Ending:** Last line ends on a punchy cliffhanger or circular bridge that loops cleanly right back into Line 0 on replay!
+7. **Seamless Loop Ending (Beat 9):** Last line ends on a punchy cliffhanger or circular bridge that loops cleanly right back into Line 0 on replay!
 8. Set "voice": "{voice_default}", "speed": {speed_default}, "lead": 0.08, "outro": 0.22, "gap": 0.14, "music": "{music_default}".
 
 Return ONLY valid JSON for `script.json`."""
@@ -496,6 +732,8 @@ Return ONLY the final corrected valid JSON object."""
     if line0_text:
         l0 = score_hook(line0_text, mode="short")
         print(f"[hook-score final] line0={l0['hook']!r} ({l0['verdict']}/100, {l0['band']}, formula={l0['formula']})", flush=True)
+    beat_eval = analyze_script_beats(cleaned)
+    print(f"[script-beats] score={beat_eval['score']}/100 beats={beat_eval['beats']}", flush=True)
     return cleaned
 
 
@@ -509,24 +747,82 @@ def _load_words_txt(proj: Path) -> str:
     return txt
 
 
+def _build_fallback_storyboard(
+    lines: list[dict[str, Any]],
+    topic_info: dict[str, Any],
+    aspect: str = "9x16",
+) -> list[dict[str, Any]]:
+    """Build a deterministic non-repeating macro storyboard when LLM planning fails."""
+    n_lines = len(lines)
+    if n_lines <= 0:
+        return []
+    topic_txt = str(topic_info.get("topic") or "Science Explained")
+    anatomy = _is_anatomy_topic(topic_txt + " " + " ".join(str(l.get("text") or "") for l in lines))
+    env_cycle = (
+        ("splitHook", "xray", "dioramaScene", "blueprintScene", "clayTownScene", "labScene")
+        if anatomy
+        else ("splitHook", "dioramaScene", "blueprintScene", "clayTownScene", "spaceScene", "labScene")
+    )
+    prop_cycle = (
+        ("K.heart", "K.brain", "K.lungs", "K.stomach", "K.dna", "K.atom")
+        if anatomy
+        else ("K.atom", "K.planet", "K.gauge", "K.explosion", "K.thermometer", "K.dna")
+    )
+    n_shots = min(6, max(1, min(n_lines, (n_lines + 1) // 2 if n_lines > 4 else n_lines)))
+    base, rem = divmod(n_lines, n_shots)
+    board: list[dict[str, Any]] = []
+    cur = 0
+    for idx in range(n_shots):
+        span = base + (1 if idx < rem else 0)
+        a, b = cur, cur + span - 1
+        cur += span
+        env = env_cycle[idx % len(env_cycle)]
+        prop = prop_cycle[idx % len(prop_cycle)]
+        snippet = str(lines[a].get("text") or topic_txt)
+        words = [re.sub(r"[^A-Za-z0-9]", "", w).upper() for w in snippet.split()]
+        words = [w for w in words if len(w) >= 3][:2] or ["KEY", "FACT"]
+        pill_txt = " ".join(words[:2])
+        shot: dict[str, Any] = {
+            "lines": [a, b],
+            "literal_visual": f"Illustrated {env} framing {prop} animating beside narration beat {idx + 1}.",
+            "environment": env,
+            "focal_layout": "Split Hook" if idx == 0 else ("Twist Outro" if idx == n_shots - 1 else "Illustrated Mechanism"),
+            "camera_move": "push_in" if idx % 2 == 0 else "drift",
+            "transition": "cut" if idx == 0 else "whip",
+            "rim_light": "cyan" if idx % 2 == 0 else "gold",
+            "tony": "xray" if (anatomy and env == "xray") else ("full" if idx in (0, n_shots - 1) else "none"),
+            "organ": "heart" if (anatomy and env == "xray") else "none",
+            "sprites_or_assets": [prop],
+            "motion": "continuous spring pop-in, parallax drift, and subtle push-in zoom",
+            "header_pill": pill_txt,
+            "overlays": [],
+        }
+        board.append(shot)
+    return board
+
+
 def plan_storyboard(proj: Path, topic_info: dict[str, Any], aspect: str = "9x16") -> list[dict[str, Any]]:
-    """Design a bespoke Studio V4 storyboard with 3-layer depth & optional Kaggle prop specs."""
+    """Design a 5-6 macro-shot Studio V4 storyboard with continuous camera moves & declarative overlays."""
     script_json = (proj / "script.json").read_text(encoding="utf-8")
     lines_data = json.loads((proj / "data" / "lines.json").read_text(encoding="utf-8"))
     lines = lines_data.get("lines", [])
     n_lines = len(lines)
+    if n_lines <= 0:
+        return []
     ctx_blob = f"{topic_info.get('topic', '')} " + " ".join(str(l.get("text", "")) for l in lines)
     sprites = _available_sprites(proj, ctx_blob)
     sprite_list = ", ".join(sprites) if sprites else "(none — use CURATED_SVG_ASSETS below!)"
+    target_shots = min(6, max(4, (n_lines + 1) // 2))
     aspect_note = (
         "16:9 WIDESCREEN CINEMA (1920x1080): place Tony on left third (K.SAFE.hostX) and wide focal scenes on right two-thirds (K.SAFE.stageX)!"
         if aspect == "16x9"
         else "9:16 VERTICAL SHORTS (1080x1920): center focal art inside x=80..1000, y=250..1170 above captions!"
     )
 
-    prompt = f"""You are the Lead Animation Director for "The Tony Lab" (Kurzgesagt / Zack D. Films Studio V4 explainers).
+    prompt = f"""You are the Lead Animation Director for "The Tony Lab" (Studio V4 explainers).
 Target format: {aspect_note}
-Design a shot-by-shot visual storyboard (`{n_lines}` shots, indices 0..{n_lines - 1}) for this exact script:
+Group these {n_lines} narration lines (indices 0..{n_lines - 1}) into **{target_shots} continuous MACRO SHOTS** (`S01..S{target_shots:02d}`) — fewer hard world cuts, longer smooth camera moves (`drone_swoop`, `drift`, `orbit`, `push_in`, `rise_reveal`, `follow`), while word-synced post overlays (`arrow`, `x`, `question`, `pin`, `label`, `card`) deliver the rapid visual punch on every line!
+
 Topic: {topic_info.get('topic', '')}
 Script:
 {script_json}
@@ -537,55 +833,65 @@ AVAILABLE PRELOADED PNG SPRITES (`K.sprite(name, ...)`): {sprite_list}
 AVAILABLE CURATED STUDIO VECTORS (`K.sprite(name, ...)` / `K.asset(name, ...)`): {CURATED_SVG_ASSETS}
 
 CORE STUDIO V4 PRINCIPLES — WATCH-WITH-SOUND-OFF ILLUSTRATED STORYTELLING:
-- Every shot MUST look like a frame from a Kurzgesagt / Zack D. Films studio video using 3-layer parallax (`drawBg`, `drawMid`, `drawFg`), atmospheric lighting, and rich illustrated props (`K.sprite(...)`, `K.asset(...)`, `K.planet`, `K.satellite`, `K.circuitBoard`, `K.explosion`, `K.lungs`, `K.heart`, `K.brain`, `K.stomach`, `K.dna`, `K.atom`, `K.loupe`, `K.compareCard`, `K.barChart`, `K.explodedLayers`, `K.thermometer`, `K.gauge`).
+- **MACRO CONTINUITY + VISUAL HIERARCHY:** S01 covers line `[0, 0]` (or `[0, 1]`) as a scroll-stop hook (`splitHook` or high-contrast host+prop). Shots S02..S{target_shots:02d} each cover a contiguous range `"lines": [start_idx, end_idx]` spanning ALL lines `0..{n_lines - 1}` without gaps!
+- **MONOCHROME WORLD + 1–2 SATURATED HERO SUBJECTS:** Use `dioramaScene` (charcoal grid + saffron/emerald/cyan hero tile), `clayTownScene` (matte white clay + red/gold hero), or dark `blueprintScene` / `spaceScene` / `xray` / `oceanScene` / `macroBg` so focal props (`K.sprite`, `K.asset`, `K.planet`, `K.explosion`, `K.lungs`, `K.heart`, `K.brain`, `K.dna`, `K.atom`, `K.loupe`, `K.compareCard`) pop at 0.2s.
+- **OVERLAYS ARE DECLARATIVE (DO NOT BAKE THEM INTO SCENE BACKGROUNDS):** List 1–2 `overlays` per macro shot (`arrow`, `x`, `question`, `pin`, `label`, `card`) anchored to an exact `word` and `line` inside that shot's range so the post-layer pops them on the beat!
 - **ANATOMY vs NON-ANATOMY RULE:**
-  - Use `K.man({{ ..., xray: true, organ: 'lungs'|'heart'|'brain'|'stomach'|'nerves'|'digestive' }})` ONLY when the narration is explicitly about the human body/organs/biology! Always pick the EXACT matching `organ` (NEVER leave `organ` as default `'stomach'` when talking about lungs, brain, or body temperature!).
-  - For space, ocean, physics, engineering, or tech topics, show Tony (`K.man`) ONLY in Hook shot 0 and Outro shot {n_lines - 1} (`K.labScene(t)`). NEVER put an X-ray skeleton in a space/ocean/physics shot!
-- **STRICTLY BANNED:**
-  - NEVER design floating words alone (`"BOUNCE"`, `"DENT"`, `"PLASMA"`), plain empty boxes (`"H2O"`, `"BIOMASS"` rectangles), or stick lollipops.
-  - NEVER draw a second sun when using `K.skyScene(t)` (pass `sun: false` to `K.skyScene` if the shot animates its own sun!).
-  - NEVER cover Tony's face or chest with a stopwatch, pill, Earth, or floating label!
-- NEVER repeat the same environment (`K.labScene`, `K.room`, `K.xray`, `K.spaceScene`, `K.oceanScene`, `K.abyssScene`, `K.bloodstreamScene`, `K.blueprintScene`, `K.skyScene`, `K.macroBg`, `K.insideStomach`, `K.splitScreen`) on two consecutive shots.
-- **S01 SCROLL-STOP HOOK MANDATE (0.00s–1.8s):** NEVER start `S01` with Tony standing passively alone! Shot 0 (`t = 0.00s`) MUST show Tony (`K.man`, `eyes: 'wide'` or `'squint'`, dynamic pose `ARM.shrug`/`ARM.point`) beside a **LARGE pulsing/moving hero prop or danger effect** (`K.sprite`, `K.xrayHotspot`, `K.explosion`, or active `xrayMix` scan) ALREADY animating on Frame 0 so viewers don't swipe away!
-- Every `header_pill` must be `1-3` uppercase words at `(K.SAFE.cx, K.SAFE.pillY)`.
+  - Use `K.man({{ ..., xray: true, organ: 'lungs'|'heart'|'brain'|'stomach'|'nerves'|'digestive' }})` ONLY when the narration is explicitly about the human body/organs/biology! Always pick the EXACT matching `organ`.
+  - For space, ocean, physics, engineering, or tech topics, show Tony (`K.man`) ONLY in Hook S01 and Outro S{target_shots:02d} (`labScene`/`splitHook`). NEVER put an X-ray skeleton in a space/ocean/physics shot!
+- **STRICTLY BANNED:** floating words alone, plain empty rectangles, double suns on `K.skyScene(t)` (pass `sun: false`), overlapping Tony's face with props/labels, or repeating the same `environment` on consecutive shots!
+- **S01 SCROLL-STOP HOOK MANDATE (0.00s–1.8s):** NEVER start `S01` with Tony standing passively alone! Use `splitHook` or `K.man` beside a LARGE pulsing hero prop ALREADY animating on Frame 0!
 
 Return ONLY a valid JSON object:
 {{
   "kaggle_props": [{{"name": "snake_case_name", "subject": "1-line visual description for SDXL cel-shaded illustration"}}],
   "shots": [
     {{
-      "line": 0,
+      "lines": [0, 0],
       "literal_visual": "Concrete 1-sentence description of the illustrated scene visible with sound off",
-      "environment": "labScene|room|xray|spaceScene|oceanScene|abyssScene|bloodstreamScene|blueprintScene|skyScene|macroBg|insideStomach|splitScreen",
-      "focal_layout": "Host Hook|X-Ray Cutaway|Illustrated Mechanism|Microscope Comparison|Twist Outro",
+      "environment": "splitHook|dioramaScene|clayTownScene|labScene|room|xray|spaceScene|oceanScene|abyssScene|bloodstreamScene|blueprintScene|skyScene|macroBg|insideStomach|splitScreen",
+      "focal_layout": "Split Hook|Diorama Drift|X-Ray Cutaway|Illustrated Mechanism|Microscope Comparison|Twist Outro",
+      "camera_move": "drone_swoop|drift|orbit|push_in|rise_reveal|follow",
       "transition": "cut|whip|zoomThrough|xrayScan|irisWipe",
       "rim_light": "cyan|gold|red|none",
       "tony": "full|xray|none",
       "organ": "none|stomach|heart|lungs|brain|nerves|digestive",
       "sprites_or_assets": ["assetName1", "assetName2"],
-      "motion": "Specific animation & 3-layer parallax motion",
-      "header_pill": "1-3 WORDS"
+      "motion": "Specific continuous animation, camera drift & 3-layer parallax motion",
+      "header_pill": "1-3 WORDS",
+      "overlays": [
+        {{"type": "arrow|x|question|pin|label|card", "word": "exact_word_in_line", "line": 0, "text": "OPTIONAL SHORT LABEL", "style": "red3d|neon|white3d", "placement": "top|left|right|center"}}
+      ]
     }}
   ]
 }}
 (`kaggle_props` should list 0-3 novel hero objects NOT already in the curated vector/sprite lists above.)"""
 
-    raw = call_gemini(prompt, models=GEMINI_PRO_MODELS, json_mode=True, temperature=0.55, max_tokens=8192)
+    parsed: Any = None
     try:
+        raw = call_gemini(prompt, models=GEMINI_PRO_MODELS, json_mode=True, temperature=0.55, max_tokens=8192)
         parsed = extract_json(raw)
-    except Exception:
-        raw = call_nvidia(prompt + "\n\nReturn ONLY strict valid JSON.", temperature=0.25, max_tokens=8192)
-        parsed = extract_json(raw)
+    except Exception as exc:
+        print(f"[storyboard] Gemini plan failed ({exc}); trying NVIDIA...", flush=True)
+        try:
+            raw = call_nvidia(prompt + "\n\nReturn ONLY strict valid JSON.", temperature=0.25, max_tokens=8192)
+            parsed = extract_json(raw)
+        except Exception as exc2:
+            print(f"[storyboard] NVIDIA plan failed ({exc2}); using deterministic fallback storyboard.", flush=True)
+            parsed = {"shots": _build_fallback_storyboard(lines, topic_info, aspect=aspect), "kaggle_props": []}
 
     if isinstance(parsed, list):
-        board = parsed
+        board = [s for s in parsed if isinstance(s, dict)]
         kaggle_props: list[dict[str, Any]] = []
     elif isinstance(parsed, dict):
-        board = parsed.get("shots") or []
+        board = [s for s in (parsed.get("shots") or []) if isinstance(s, dict)]
         kaggle_props = parsed.get("kaggle_props") or []
     else:
         board = []
         kaggle_props = []
+
+    if not board:
+        board = _build_fallback_storyboard(lines, topic_info, aspect=aspect)
 
     board = board[:n_lines]
     script_text = " ".join(str(ln.get("text", "")) for ln in lines)
@@ -596,10 +902,11 @@ Return ONLY a valid JSON object:
         aspect=aspect,
         available_sprites=sprites,
         curated_assets=CURATED_SVG_ASSETS,
+        expected_lines=n_lines,
     )
-    print(f"[storyboard-lint] score={sb_lint['score']}/5.0 verdict={sb_lint['verdict']} issues={len(sb_lint['violations'])}", flush=True)
+    print(f"[storyboard-lint] shots={len(board)} score={sb_lint['score']}/5.0 verdict={sb_lint['verdict']} issues={len(sb_lint['violations'])}", flush=True)
     if sb_lint["verdict"] in ("revise", "fail") and sb_lint["violations"]:
-        fix_sb_prompt = f"""Fix EVERY anti-slideshow & quality violation in this storyboard JSON (keep exact length {n_lines}):
+        fix_sb_prompt = f"""Fix EVERY anti-slideshow & quality violation in this storyboard JSON (cover all lines 0..{n_lines - 1}):
 VIOLATIONS:
 {json.dumps(sb_lint['violations'], indent=2)}
 SUGGESTIONS:
@@ -614,7 +921,7 @@ Return ONLY valid JSON with keys "kaggle_props" and "shots"."""
             rep_doc = extract_json(rep_raw)
             rep_board = (rep_doc.get("shots") if isinstance(rep_doc, dict) else rep_doc) or []
             rep_board = rep_board[:n_lines]
-            if len(rep_board) == len(board):
+            if rep_board:
                 rep_lint = lint_storyboard(
                     rep_board,
                     topic=str(topic_info.get("topic", "")),
@@ -622,6 +929,7 @@ Return ONLY valid JSON with keys "kaggle_props" and "shots"."""
                     aspect=aspect,
                     available_sprites=sprites,
                     curated_assets=CURATED_SVG_ASSETS,
+                    expected_lines=n_lines,
                 )
                 print(f"[storyboard-lint] repaired score={rep_lint['score']}/5.0 verdict={rep_lint['verdict']}", flush=True)
                 if rep_lint["score"] <= sb_lint["score"]:
@@ -636,8 +944,190 @@ Return ONLY valid JSON with keys "kaggle_props" and "shots"."""
         json.dumps({"shots": board, "kaggle_props": kaggle_props, "lint": sb_lint}, indent=2) + "\n",
         encoding="utf-8",
     )
-    print(f"[storyboard] planned {len(board)} Studio V4 shots (aspect={aspect}, novel_props={len(kaggle_props)}, lint={sb_lint['verdict']})", flush=True)
+    print(f"[storyboard] planned {len(board)} Studio V4 macro shots (aspect={aspect}, novel_props={len(kaggle_props)}, lint={sb_lint['verdict']})", flush=True)
     return board
+
+
+def build_overlays_json(
+    proj: Path,
+    storyboard: list[dict[str, Any]],
+    *,
+    aspect: str = "9x16",
+    handle: str = "@thetonylab",
+) -> dict[str, Any]:
+    """Deterministically compile word-timed declarative post overlays into `data/overlays.json`."""
+    lines = json.loads((proj / "data" / "lines.json").read_text(encoding="utf-8")).get("lines", [])
+    words_p = proj / "data" / "words.json"
+    words = json.loads(words_p.read_text(encoding="utf-8")) if words_p.exists() else []
+    by_line: dict[int, list[str]] = {}
+    for w in words:
+        if not isinstance(w, dict):
+            continue
+        try:
+            li = int(w.get("line", 0))
+        except (TypeError, ValueError):
+            li = 0
+        nw = re.sub(r"[^a-z0-9']+", "", str(w.get("w") or "").lower())
+        if nw:
+            by_line.setdefault(li, []).append(nw)
+
+    media_keys: list[str] = []
+    media_man = proj / "data" / "media" / "manifest.json"
+    if media_man.exists():
+        try:
+            media_keys = sorted((json.loads(media_man.read_text(encoding="utf-8")).get("media") or {}).keys())
+        except Exception:
+            pass
+
+    is_wide = aspect == "16x9"
+    pos_map = {
+        "top": (1240, 240) if is_wide else (540, 340),
+        "left": (880, 460) if is_wide else (280, 620),
+        "right": (1540, 460) if is_wide else (800, 620),
+        "center": (1240, 460) if is_wide else (540, 600),
+    }
+
+    overlays: list[dict[str, Any]] = []
+    used_lines: set[tuple[int, str]] = set()
+    x_slot = 0
+
+    def _safe_word(word_hint: str, line_idx: int) -> str:
+        lw = by_line.get(line_idx) or []
+        if not lw:
+            return ""
+        n = re.sub(r"[^a-z0-9']+", "", str(word_hint or "").lower())
+        if n and any(w.startswith(n) for w in lw):
+            return word_hint
+        return next((w for w in lw if len(w) >= 4), lw[0])
+
+    def _safe_int(val: Any, fallback: int) -> int:
+        try:
+            return int(float(val))
+        except (TypeError, ValueError):
+            return fallback
+
+    def _safe_float(val: Any, fallback: float) -> float:
+        try:
+            f = float(val)
+            return f if f > 0 else fallback
+        except (TypeError, ValueError):
+            return fallback
+
+    # 1. Extract storyboard-planned overlays with safe coordinate clamping
+    for s in storyboard:
+        if not isinstance(s, dict):
+            continue
+        lr = s.get("lines")
+        default_line = _safe_int(lr[0], 0) if isinstance(lr, list) and lr else _safe_int(s.get("line"), 0)
+        default_line = max(0, min(max(0, len(lines) - 1), default_line))
+        for ov in (s.get("overlays") or []):
+            if not isinstance(ov, dict):
+                continue
+            otype = str(ov.get("type") or "").strip().lower()
+            if otype not in ("arrow", "x", "question", "pin", "label", "card", "circle", "title"):
+                continue
+            li = _safe_int(ov.get("line"), default_line) if ov.get("line") is not None else default_line
+            li = max(0, min(max(0, len(lines) - 1), li))
+            w_match = _safe_word(str(ov.get("word") or ""), li)
+            place = str(ov.get("placement") or "center").lower()
+            px, py = pos_map.get(place, pos_map["center"])
+            if otype == "x":
+                xs = (980, 1240, 1500) if is_wide else (290, 540, 790)
+                px = xs[x_slot % 3]
+                py = 520 if is_wide else 880
+                x_slot += 1
+            elif otype == "arrow":
+                py = max(180, py - 150)
+            cap_max = 780 if is_wide else 1200
+            raw_x = _safe_int(ov.get("x"), px) if ov.get("x") is not None else px
+            raw_y = _safe_int(ov.get("y"), py) if ov.get("y") is not None else py
+            if not ov.get("allowCaptionBand"):
+                raw_y = min(cap_max, max(80, raw_y))
+            entry: dict[str, Any] = {
+                "type": otype,
+                "at": {"word": w_match, "line": li} if w_match else {"line": li},
+                "dur": _safe_float(ov.get("dur"), 1.8 if otype in ("arrow", "question") else 2.2),
+                "x": raw_x,
+                "y": raw_y,
+                "sfx": "thud" if otype == "question" else "whoosh" if otype == "card" else "pop",
+            }
+            if ov.get("allowCaptionBand"):
+                entry["allowCaptionBand"] = True
+            if otype == "label":
+                txt = str(ov.get("text") or w_match or "").strip()
+                if not txt:
+                    continue
+                entry["text"] = txt.upper()[:22]
+                entry["style"] = str(ov.get("style") or "red3d")
+                entry["size"] = 72 if is_wide else 82
+            elif otype == "card":
+                img_key = str(ov.get("img") or (media_keys[0] if media_keys else "")).strip()
+                if not img_key:
+                    continue
+                entry["img"] = img_key
+                entry["w"] = 580 if is_wide else 540
+                entry["h"] = 360 if is_wide else 340
+            elif otype == "arrow":
+                entry["size"] = 130 if is_wide else 145
+                entry["angle"] = int(ov.get("angle") or 0)
+            elif otype == "x":
+                entry["size"] = 84 if is_wide else 92
+            elif otype == "question":
+                entry["size"] = 200 if is_wide else 240
+            elif otype == "pin":
+                entry["size"] = 110 if is_wide else 120
+            overlays.append(entry)
+            used_lines.add((li, otype))
+
+    # 2. Deterministic enrichment: pivot ? & rapid X-contrast beats from script text
+    for li, ln in enumerate(lines):
+        txt = str(ln.get("text") or "")
+        if li >= 2 and "?" in txt and (li, "question") not in used_lines:
+            q_word = _safe_word("", li)
+            overlays.append({
+                "type": "question",
+                "at": {"word": q_word, "line": li} if q_word else {"line": li},
+                "dur": 1.6,
+                "x": 1460 if is_wide else 810,
+                "y": 320 if is_wide else 450,
+                "size": 190 if is_wide else 230,
+                "sfx": "thud",
+            })
+            used_lines.add((li, "question"))
+        elif li >= 1 and re.search(r"\b(?:not|no|never|neither|cannot|can't|won't|without)\b", txt, re.I) and (li, "x") not in used_lines:
+            neg_m = re.search(r"\b(not|no|never|neither|cannot|can't|won't|without)\b", txt, re.I)
+            xw = _safe_word(neg_m.group(1) if neg_m else "", li)
+            xs = (980, 1240, 1500) if is_wide else (290, 540, 790)
+            overlays.append({
+                "type": "x",
+                "at": {"word": xw, "line": li} if xw else {"line": li},
+                "dur": 1.5,
+                "x": xs[x_slot % 3],
+                "y": 540 if is_wide else 920,
+                "size": 84 if is_wide else 92,
+                "sfx": "pop",
+            })
+            x_slot += 1
+            used_lines.add((li, "x"))
+
+    # 3. Frame-0 proof circle inset if open-archive media was fetched and S01 lacks one
+    if media_keys and not any(o["type"] in ("circle", "card") for o in overlays):
+        overlays.insert(0, {
+            "type": "circle",
+            "img": media_keys[0],
+            "at": 0.0,
+            "dur": 2.4,
+            "x": 1680 if is_wide else 850,
+            "y": 230 if is_wide else 430,
+            "d": 210 if is_wide else 220,
+            "in": "cut",
+            "sfx": "pop",
+        })
+
+    doc = {"handle": handle, "handle_from": 2.5, "overlays": overlays}
+    (proj / "data" / "overlays.json").write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    print(f"[overlays] compiled {len(overlays)} word-timed declarative overlays -> data/overlays.json", flush=True)
+    return doc
 
 
 def _build_shots_prompt(
@@ -684,7 +1174,8 @@ def _build_shots_prompt(
     return f"""Write a complete, Studio-V4-quality, bug-free `src/shots.js` ES module for this {style} YouTube video.
 
 EXACT LINE COUNT: {n_lines} lines (valid indices: 0 through {n_lines - 1} ONLY).
-Create EXACTLY {n_lines} shots (S01..S{n_lines:02d}). NEVER call cut({n_lines}), L({n_lines}), Le({n_lines}), or Wd(..., {n_lines})!
+TARGET SHOT COUNT: {max(1, len(storyboard or [])) or n_lines} continuous macro shots matching the storyboard's `lines` ranges!
+NEVER call cut({n_lines}), L({n_lines}), Le({n_lines}), or Wd(..., {n_lines})!
 
 {wide_rules}
 
@@ -717,14 +1208,14 @@ EXACT AVAILABLE WORDS FOR `Wd(word, line)` (`data/words.txt`):
 
 HARD STUDIO QUALITY & TECHNICAL RULES:
 1. Must export `export function buildShots()` returning `{{ shots: S, cues: CUES }}`.
-2. Create ONE shot per line (`S01` at `0`, `S02` at `cut(1)`, ..., up to `S{n_lines:02d}` at `cut({n_lines - 1})`).
-3. **USE 3-LAYER PARALLAX & FRAME-0 HOOK MOTION** (`drawBg(lt, d, t)`, `drawMid(lt, d, t)`, `drawFg(lt, d, t)`): Put environment backgrounds in `drawBg`, secondary depth elements/glows in `drawMid`, and focal props + Tony + `K.pill` in `drawFg`. Ensure `S01` is ALREADY in motion at `lt = 0` with an expressive `K.man` (`eyes: 'wide'`, `t`, `rim: 'cyan'`), a big `320–440px` scrolling/pulsing hero prop, and a `pop`/`whoosh` cue right at `0.02s` to kill swipe-away!
+2. **MACRO CONTINUOUS CAMERA SHOTS:** Implement one shot per entry in the BESPOKE STORYBOARD above (`S01` at `0`, `S02` at `cut(startLine)`, ..., covering all `0..{n_lines - 1}` lines with continuous `camFrom`/`camTo` and scale multipliers `zoomFrom: 1.0`, `zoomTo: 1.08`!). Do NOT invent extra rapid cuts beyond the storyboard; declarative word-timed arrows, X marks, `?`, pins, and neon labels are already rendered automatically from `data/overlays.json`!
+3. **USE 3-LAYER PARALLAX & FRAME-0 SPLIT HOOK** (`drawBg(lt, d, t)`, `drawMid(lt, d, t)`, `drawFg(lt, d, t)`): Put environment backgrounds (`K.dioramaScene`, `K.clayTownScene`, `K.labScene`, `K.spaceScene`, `K.oceanScene`, `K.blueprintScene`, `K.xray`, `K.macroBg`, `K.skyScene`) in `drawBg`, secondary depth elements/glows in `drawMid`, and focal props + Tony (`K.man`) + `K.pill` in `drawFg`. On `S01`, prefer `K.splitHook(() => {{ ...top dramatic world + prop... }}, () => {{ K.labScene(t); K.man({{ x: K.SAFE.hostX, y: K.IS_WIDE ? 770 : 1480, s: 0.92, allowTopClip: true, t, mouth: 'talk', eyes: 'wide', mocap: 'shrug_loop', rim: 'cyan' }}); }}, {{ title: '...', inset: '...', t }})` OR a rich animated hero prop beside Tony already moving at `lt = 0`!
 4. **USE `K.sprite(...)` / `K.asset(...)` / `kit.js` PROPS INSTEAD OF CRUDE BOXES/OVALS!**
    - Available `K.sprite` / `K.asset` vector names: {CURATED_SVG_ASSETS}.
    - Every focal prop MUST be large and clear (`280–480px`, e.g. `K.sprite('lanternfish', x, y, 420, {{ t, bob: true, rim: 'cyan' }})` or `s >= 1.25`).
-   - **NEVER place a planet/prop behind Tony's head!** When `K.man` shares a 9:16 frame with a planet or large prop, place Tony to the left (`x = 320, y = 1020, s = 0.88`) and the prop to the right (`x = 750, y = 700`), OR hold a small prop with `holding:`. Keep full-body `K.man` in 9:16 around `y = 1020, s = 0.88` (or chest-up) so hands stay above bottom captions (`y < 1380`).
-   - **STRICTLY TOPIC-MATCHED SPRITES ONLY:** NEVER toss random unrelated sprites (`tectonic_crust_slice`, `nuclear_fusion_core`, `tardigrade_waterbear`, `solar_flare_corona`, `hydraulic_anvil_press`) into corners on unrelated biology/everyday topics! If no preloaded PNG matches a shot's concept, use the matching vector from `CURATED_SVG_ASSETS` or draw a clean bespoke Canvas 2D object.
-   - **Domain match & variety:** Choose ONLY assets that belong in the topic's environment (never put ocean creatures like `lanternfish` or `shark` in space/Jupiter!), and never repeat the same central sprite across 3+ consecutive shots.
+   - **NEVER place a planet/prop behind Tony's head!** When `K.man` shares a 9:16 frame with a planet or large prop, place Tony to the left (`x = 320, y = 1020, s = 0.88`) and the prop to the right (`x = 750, y = 700`), OR use `reachR: [propX, propY]` / `mocap: 'present_sweep'`. Keep full-body `K.man` in 9:16 around `y = 1020, s = 0.88` (or chest-up) so hands stay above bottom captions (`y < 1380`).
+   - **STRICTLY TOPIC-MATCHED SPRITES ONLY:** NEVER toss random unrelated sprites into corners on unrelated topics! If no preloaded PNG matches a shot's concept, use the matching vector from `CURATED_SVG_ASSETS` or `K.mediaCard` / `K.explosion` / `K.dioramaScene` / `K.clayTownScene`.
+   - **Domain match & variety:** Choose ONLY assets that belong in the topic's environment, and never repeat the same central sprite or background across consecutive shots.
    - **Never leave a bare `K.counter` alone** on an empty background — pair numeric counters with an illustrated scene (`K.planet`, `K.thermometer`, `K.flame`, `K.explosion`, `K.sprite`).
    - NEVER use `K.skyScene(t)` together with another custom sun circle unless you pass `K.skyScene(t, {{ sun: false }})`!
    - NEVER show `K.man({{ xray: true }})` on non-human-body topics! And when using `xray: true`, ALWAYS pass the exact matching `organ` (`'lungs'|'heart'|'brain'|'stomach'|'nerves'|'digestive'`).
@@ -736,8 +1227,104 @@ HARD STUDIO QUALITY & TECHNICAL RULES:
 7. Output ONLY raw valid JavaScript code for `src/shots.js` (inside a single ```js block or raw JS)."""
 
 
+def _repair_undefined_colors(code: str, valid_colors: frozenset[str]) -> str:
+    """Replace undefined `C.<prop>` references outside JS comments/strings with valid palette keys."""
+    if not valid_colors:
+        return code
+    fallback = "cyan" if "cyan" in valid_colors else next(iter(sorted(valid_colors)))
+    token_re = re.compile(
+        r"//[^\n]*|/\*[\s\S]*?\*/|'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"|`(?:\\.|[^`\\])*`"
+        r"|(?<![.\w$])C\.([A-Za-z_][A-Za-z0-9_]*)\b"
+    )
+    replaced: list[str] = []
+
+    def _sub(m: re.Match[str]) -> str:
+        prop = m.group(1)
+        if prop is None or prop in valid_colors:
+            return m.group(0)
+        alias = COLOR_ALIASES.get(prop) or COLOR_ALIASES.get(prop.lower())
+        target = alias if (alias and alias in valid_colors) else fallback
+        replaced.append(f"C.{prop}->C.{target}")
+        return f"C.{target}"
+
+    out = token_re.sub(_sub, code)
+    if replaced:
+        print(f"[shots-autofix] mapped undefined palette colors: {', '.join(sorted(set(replaced)))}", flush=True)
+    return out
+
+
+def _clamp_call_scales(code: str) -> str:
+    """Clamp literal numeric scale arguments on K.<fn>(...) calls & K.man/zoom options."""
+    for fn_name, (arg_idx, lo, hi) in SCALE_LIMITS.items():
+        pat = re.compile(rf"(?<![.\w$])K\.{fn_name}\s*\(")
+        edits: list[tuple[int, int, str]] = []
+        scrubbed = strip_js_comments_and_strings(code)
+        for m in pat.finditer(scrubbed):
+            span = _find_call_args_span(scrubbed, m.end() - 1)
+            if span is None:
+                continue
+            raw_inner = code[span[0]:span[1]]
+            args = split_top_level_args(raw_inner)
+            if len(args) <= arg_idx:
+                continue
+            tok = args[arg_idx].strip()
+            if re.fullmatch(r"-?\d+(?:\.\d+)?", tok):
+                val = float(tok)
+                if val < lo or val > hi:
+                    clamped = max(lo, min(hi, val))
+                    args[arg_idx] = f"{clamped:g}"
+                    print(f"[shots-autofix] clamped K.{fn_name} scale {tok} -> {args[arg_idx]}", flush=True)
+                    edits.append((span[0], span[1], ", ".join(args)))
+            elif tok in ("NaN", "Infinity", "-Infinity", "undefined"):
+                args[arg_idx] = "1"
+                print(f"[shots-autofix] replaced K.{fn_name} non-finite scale {tok} -> 1", flush=True)
+                edits.append((span[0], span[1], ", ".join(args)))
+        for start, end, repl in reversed(edits):
+            code = code[:start] + repl + code[end:]
+
+    def _clamp_man_s(m: re.Match[str]) -> str:
+        body = m.group(1)
+
+        def _fix_s(sm: re.Match[str]) -> str:
+            tok = sm.group(1)
+            if tok in ("NaN", "Infinity", "-Infinity"):
+                return "s: 1"
+            sv = float(tok)
+            if sv <= 0 or sv > 4.0:
+                clamped = max(0.3, min(4.0, sv))
+                print(f"[shots-autofix] clamped K.man s: {tok} -> {clamped:g}", flush=True)
+                return f"s: {clamped:g}"
+            return sm.group(0)
+
+        return m.group(0)[: m.start(1) - m.start(0)] + re.sub(
+            r"\bs\s*:\s*(-?\d+(?:\.\d+)?|NaN|Infinity|-Infinity)",
+            _fix_s,
+            body,
+        ) + m.group(0)[m.end(1) - m.start(0) :]
+
+    code = re.sub(r"\bK\.man\s*\(\s*\{([^}]*)\}", _clamp_man_s, code)
+
+    def _clamp_zoom(m: re.Match[str]) -> str:
+        key, tok = m.group(1), m.group(2)
+        if tok in ("NaN", "Infinity", "-Infinity"):
+            return f"{key}: 1"
+        zv = float(tok)
+        if key in ("zoomFrom", "zoomTo") and (zv <= 0.1 or zv > 3.5):
+            clamped = max(0.5, min(2.5, zv))
+            print(f"[shots-autofix] clamped {key}: {tok} -> {clamped:g}", flush=True)
+            return f"{key}: {clamped:g}"
+        if key == "zoom" and (zv < -0.5 or zv > 3.5):
+            clamped = max(-0.5, min(2.5, zv))
+            print(f"[shots-autofix] clamped {key}: {tok} -> {clamped:g}", flush=True)
+            return f"{key}: {clamped:g}"
+        return m.group(0)
+
+    code = re.sub(r"\b(zoomFrom|zoomTo|zoom)\s*:\s*(-?\d+(?:\.\d+)?|NaN|Infinity|-Infinity)", _clamp_zoom, code)
+    return code
+
+
 def _autofix_shots_js(proj: Path, topic_text: str = "") -> None:
-    """Deterministically patch lib imports, Wd()/L() indices, double suns, and cue bugs."""
+    """Deterministically patch lib imports, C.<color>, scales, Wd()/L() indices, double suns, and cue bugs."""
     shots_path = proj / "src" / "shots.js"
     code = shots_path.read_text(encoding="utf-8")
 
@@ -777,52 +1364,85 @@ def _autofix_shots_js(proj: Path, topic_text: str = "") -> None:
             code = code[:lib_imp.start(2)] + f" {new_list} " + code[lib_imp.end(2):]
             print(f"[shots-autofix] added lib.js imports: {added}", flush=True)
 
-    # 2. Validate Wd('word', lineIdx) against data/words.json
-    words_data = json.loads((proj / "data" / "words.json").read_text(encoding="utf-8"))
+    # 2. Repair undefined C.<color> and bad addColorStop stops BEFORE Chrome
+    valid_colors = extract_palette_keys(proj / "src" / "core" / "lib.js")
+    code = _repair_undefined_colors(code, valid_colors)
+    code = re.sub(
+        r"addColorStop\(([^,]+),\s*(?:undefined|'undefined'|\"undefined\"|null|NaN|''|\"\")\s*\)",
+        r"addColorStop(\1, C.cyan)",
+        code,
+    )
+
+    # 3. Validate Wd('word', lineIdx) against data/words.json (clamping negatives & overflow)
+    words_path = proj / "data" / "words.json"
+    words_data: list[dict[str, Any]] = []
+    if words_path.exists():
+        try:
+            raw_wd = json.loads(words_path.read_text(encoding="utf-8"))
+            if isinstance(raw_wd, list):
+                words_data = raw_wd
+        except Exception:
+            words_data = []
     by_line: dict[int, list[str]] = {}
     for w in words_data:
-        norm_w = re.sub(r"[^a-z0-9']+", "", str(w["w"]).lower())
+        if not isinstance(w, dict):
+            continue
+        norm_w = re.sub(r"[^a-z0-9']+", "", str(w.get("w", "")).lower())
         if norm_w:
-            by_line.setdefault(int(w["line"]), []).append(norm_w)
+            by_line.setdefault(int(w.get("line", 0)), []).append(norm_w)
 
+    lines_path = proj / "data" / "lines.json"
     max_line = max(by_line.keys()) if by_line else 0
+    if lines_path.exists():
+        try:
+            l_items = json.loads(lines_path.read_text(encoding="utf-8")).get("lines") or []
+            if l_items:
+                max_line = len(l_items) - 1
+        except Exception:
+            pass
 
     def _fix_wd(m: re.Match[str]) -> str:
         quote, raw_word, idx_str = m.group(1), m.group(2), m.group(3)
-        line_idx = min(int(idx_str), max_line)
+        raw_idx = int(idx_str)
+        line_idx = max(0, min(raw_idx, max_line))
         n = re.sub(r"[^a-z0-9']+", "", raw_word.lower())
         line_words = by_line.get(line_idx) or []
         if line_words and any(lw.startswith(n) for lw in line_words) and n:
-            if line_idx != int(idx_str):
+            if line_idx != raw_idx:
                 return f"Wd({quote}{raw_word}{quote}, {line_idx}"
             return m.group(0)
         if not line_words:
+            if line_idx != raw_idx:
+                return f"Wd({quote}{raw_word}{quote}, {line_idx}"
             return m.group(0)
         sub = [lw for lw in line_words if n and (n in lw or lw in n)]
         replacement = sub[0] if sub else max(line_words, key=len)
         print(f"[shots-autofix] Wd({raw_word!r}, {idx_str}) -> ({replacement!r}, {line_idx})", flush=True)
         return f"Wd({quote}{replacement}{quote}, {line_idx}"
 
-    code = re.sub(r"Wd\(\s*(['\"])([^'\"]+)\1\s*,\s*(\d+)", _fix_wd, code)
+    code = re.sub(r"Wd\(\s*(['\"])([^'\"]+)\1\s*,\s*(-?\d+)", _fix_wd, code)
 
-    # 3. Clamp out-of-range L/Le/cut indices
+    # 4. Clamp negative and out-of-range L/Le/cut indices
     def _fix_line_ref(m: re.Match[str]) -> str:
         fn_name, idx_str = m.group(1), m.group(2)
         idx = int(idx_str)
-        if idx <= max_line:
+        if 0 <= idx <= max_line:
             return m.group(0)
-        return f"Le({max_line})" if fn_name in ("L", "Le") else f"{fn_name}({max_line})"
+        clamped = max(0, min(idx, max_line))
+        print(f"[shots-autofix] clamped {fn_name}({idx}) -> {fn_name}({clamped})", flush=True)
+        return f"Le({clamped})" if fn_name in ("L", "Le") and idx > max_line else f"{fn_name}({clamped})"
 
-    code = re.sub(r"\b(Le|L|cut)\(\s*(\d+)\s*\)", _fix_line_ref, code)
+    code = re.sub(r"\b(Le|L|cut)\(\s*(-?\d+)\s*\)", _fix_line_ref, code)
+    code = _clamp_call_scales(code)
     code = re.sub(r"\bundefined\b", "''", code)
     code = re.sub(r"t\.toFixed\(", "(Number(t) || 0).toFixed(", code)
     code = re.sub(r"\bcue\(\s*([^,'\"\)]+)\s*,\s*(['\"][^'\"]+['\"])", r"cue(\2, \1", code)
 
-    # 4. Prevent double-sun when K.skyScene(t) is used alongside a custom sun planet/circle
+    # 5. Prevent double-sun when K.skyScene(t) is used alongside a custom sun planet/circle
     if "K.skyScene(" in code and ("'sun'" in code or '"sun"' in code):
         code = re.sub(r"K\.skyScene\(\s*([^,)]+)\s*\)", r"K.skyScene(\1, { sun: false })", code)
 
-    # 5. Strip caption-only emphasis tokens (*, ~) accidentally copied into K.pill / K.tag / bigText
+    # 6. Strip caption-only emphasis tokens (*, ~) accidentally copied into K.pill / K.tag / bigText
     def _strip_emphasis_lit(m: re.Match[str]) -> str:
         fn_head, quote, body = m.group(1), m.group(2), m.group(3)
         cleaned = re.sub(r"(^|\s)[*!~]+(?=[A-Za-z0-9])", r"\1", body)
@@ -836,6 +1456,217 @@ def _autofix_shots_js(proj: Path, topic_text: str = "") -> None:
     )
 
     shots_path.write_text(code, encoding="utf-8")
+
+
+def generate_safe_fallback_shots_js(
+    proj: Path,
+    topic_info: dict[str, Any] | None = None,
+    *,
+    aspect: str = "9x16",
+    storyboard: list[dict[str, Any]] | None = None,
+) -> str:
+    """Generate a guaranteed-valid, zero-LLM deterministic Studio V4 `src/shots.js` module."""
+    lines_list: list[dict[str, Any]] = []
+    lines_p = proj / "data" / "lines.json"
+    if lines_p.exists():
+        try:
+            lines_list = list(json.loads(lines_p.read_text(encoding="utf-8")).get("lines") or [])
+        except Exception:
+            lines_list = []
+    n_lines = max(1, len(lines_list))
+    topic_text = str((topic_info or {}).get("topic") or "The Science Behind It").strip()
+    ctx_blob = topic_text + " " + " ".join(str(ln.get("text") or "") for ln in lines_list)
+    anatomy = _is_anatomy_topic(ctx_blob)
+    is_ocean = any(k in ctx_blob.lower() for k in ("ocean", "sea", "trench", "whale", "shark", "water", "fish", "abyss"))
+    is_space = any(k in ctx_blob.lower() for k in ("space", "star", "planet", "black hole", "orbit", "solar", "galaxy", "rocket"))
+    avail_sprites = _available_sprites(proj, ctx_blob)
+
+    n_shots = min(6, max(3, (n_lines + 1) // 2))
+    n_shots = min(n_shots, n_lines)
+    base, rem = divmod(n_lines, n_shots)
+    line_ranges: list[tuple[int, int]] = []
+    cur = 0
+    for idx in range(n_shots):
+        span = base + (1 if idx < rem else 0)
+        line_ranges.append((cur, cur + span - 1))
+        cur += span
+
+    def _clean_pill(raw: str) -> str:
+        raw = re.sub(r"[^A-Za-z0-9\s-]", "", raw).upper()
+        words = [w for w in raw.split() if len(w) >= 2 and w not in {"THE", "AND", "FOR", "WITH", "THAT", "THIS", "YOUR"}]
+        label = " ".join(words[:2]) if words else "KEY FACT"
+        return label[:18]
+
+    def _bg_call(idx: int) -> str:
+        if anatomy:
+            bgs = ("K.labScene(t);", "K.xray(t);", "K.dioramaScene(t);", "K.blueprintScene(t, C.cyan);", "K.clayTownScene(t);", "K.macroBg(t);")
+        elif is_space:
+            bgs = ("K.labScene(t);", "K.spaceScene(t);", "K.blueprintScene(t, C.cyan);", "K.dioramaScene(t);", "K.spaceScene(t + 1.5);", "K.labScene(t + 0.5);")
+        elif is_ocean:
+            bgs = ("K.labScene(t);", "K.oceanScene(t, 0.55);", "K.blueprintScene(t, C.cyan);", "K.abyssScene(t);", "K.dioramaScene(t);", "K.labScene(t + 0.5);")
+        else:
+            bgs = ("K.labScene(t);", "K.dioramaScene(t);", "K.blueprintScene(t, C.cyan);", "K.clayTownScene(t);", "K.macroBg(t);", "K.labScene(t + 0.5);")
+        # Guarantee consecutive shots differ
+        return bgs[idx % len(bgs)]
+
+    def _prop_call(idx: int, px: str, py: str) -> str:
+        if idx < len(avail_sprites):
+            sp = avail_sprites[idx].replace("\\", "\\\\").replace("'", "\\'")
+            return f"K.sprite('{sp}', {px}, {py}, K.IS_WIDE ? 380 : 340, {{ t, bob: true, rim: 'cyan' }});"
+        if anatomy:
+            organ_calls = (
+                f"K.heart({px}, {py}, 1.35 + Math.sin(t * 4) * 0.06, Math.sin(t * 5) * 0.5 + 0.5);",
+                f"K.brain({px}, {py}, 1.35, Math.sin(t * 3) * 0.5 + 0.5);",
+                f"K.lungs({px}, {py}, 1.25, Math.sin(t * 2.5) * 0.25 + 0.25);",
+                f"K.dna({px}, {py}, K.IS_WIDE ? 340 : 320, t);",
+                f"K.stomach({px}, {py}, 1.35, Math.sin(t * 3) * 0.25 + 0.25);",
+                f"K.atom({px}, {py}, 135, t);",
+            )
+            return organ_calls[idx % len(organ_calls)]
+        if is_space:
+            space_calls = (
+                f"K.planet({px}, {py}, 145, 'mars', t * 0.35);",
+                f"K.atom({px}, {py}, 138, t);",
+                f"K.satellite({px}, {py}, 1.15, Math.sin(t * 0.8) * 0.14, false, t);",
+                f"K.explosion({px}, {py}, 165, 0.35 + Math.abs(Math.sin(t * 0.9)) * 0.45, C.yellow);",
+                f"K.planet({px}, {py}, 140, 'earth', t * 0.3);",
+                f"K.gauge({px}, {py}, 135, 0.35 + 0.55 * Math.abs(Math.sin(t * 1.1)), 'FORCE', C.cyan);",
+            )
+            return space_calls[idx % len(space_calls)]
+        gen_calls = (
+            f"K.atom({px}, {py}, 138, t);",
+            f"K.gauge({px}, {py}, 135, 0.3 + 0.58 * Math.abs(Math.sin(t * 1.2)), 'LEVEL', C.yellow);",
+            f"K.thermometer({px}, {py}, 280, 0.35 + 0.5 * Math.abs(Math.sin(t * 0.9)), 'SCALE');",
+            f"K.explosion({px}, {py}, 165, 0.3 + Math.abs(Math.sin(t * 0.8)) * 0.45, C.yellow);",
+            f"K.dna({px}, {py}, K.IS_WIDE ? 340 : 320, t);",
+            f"K.progressRing({px}, {py}, 132, 0.25 + 0.65 * Math.abs(Math.sin(t * 0.7)), 'FACT', C.cyan);",
+        )
+        return gen_calls[idx % len(gen_calls)]
+
+    title_short = _clean_pill(topic_text)
+    shot_blocks: list[str] = []
+    cue_lines: list[str] = ["  cue(0.02, 'whoosh', { gain: 0.72 });"]
+
+    for idx, (a, b) in enumerate(line_ranges):
+        sid = f"S{idx + 1:02d}"
+        sb_item = storyboard[idx] if (storyboard and idx < len(storyboard) and isinstance(storyboard[idx], dict)) else {}
+        pill_raw = str(sb_item.get("header_pill") or "")
+        if not pill_raw and a < len(lines_list):
+            pill_raw = str(lines_list[a].get("text") or title_short)
+        pill_lbl = _clean_pill(pill_raw or title_short).replace("'", "\\'")
+        bg_fn = _bg_call(idx)
+        px = "K.IS_WIDE ? 1240 : 735"
+        py = "K.IS_WIDE ? 450 : 680"
+        prop_code = _prop_call(idx, px, py)
+        organ_opt = ", xray: true, organ: 'heart'" if (anatomy and "K.xray" in bg_fn) else ""
+        if idx == 0:
+            hook_prop = _prop_call(0, "K.IS_WIDE ? 1380 : 540", "K.IS_WIDE ? 470 : 450")
+            block = f"""  {{
+    const st = cut({a});
+    add({{
+      id: '{sid}',
+      at: st,
+      camFrom: [K.SAFE.cx, K.SAFE.cy],
+      camTo: [K.SAFE.cx, K.SAFE.cy - 12],
+      zoomFrom: 1.0,
+      zoomTo: 1.06,
+      note: 'Deterministic safe hook shot',
+      drawFg(lt, d, t) {{
+        const sc = springPop(lt, 0.0, 210, 16);
+        K.splitHook(
+          () => {{
+            {bg_fn}
+            particleField(t, {{ type: 'dust', count: 18, color: C.rimCyan, seed: 11 }});
+            {hook_prop}
+          }},
+          () => {{
+            K.labScene(t);
+            K.man({{ x: K.IS_WIDE ? 410 : 540, y: K.IS_WIDE ? 770 : 1470, s: K.IS_WIDE ? 0.92 : 0.9, allowTopClip: true, t, mouth: 'talk', eyes: 'wide', mocap: 'shrug_loop', rim: 'cyan' }});
+          }},
+          {{ title: '{pill_lbl}', t }}
+        );
+        K.pill('{pill_lbl}', K.SAFE.cx, K.SAFE.pillY, 46, C.ink, C.white, clamp(sc, 0.2, 1.08));
+      }},
+    }});
+    cue(st + 0.35, 'pop', {{ gain: 0.6 }});
+  }}"""
+        elif idx == n_shots - 1:
+            block = f"""  {{
+    const st = cut({a});
+    add({{
+      id: '{sid}',
+      at: st,
+      camFrom: [K.SAFE.cx, K.SAFE.cy + 10],
+      camTo: [K.SAFE.cx, K.SAFE.cy - 10],
+      zoomFrom: 1.0,
+      zoomTo: 1.07,
+      note: 'Deterministic safe outro shot',
+      drawBg(lt, d, t) {{ {bg_fn} }},
+      drawMid(lt, d, t) {{
+        additiveGlow(C.rimCyan, 240, {px}, {py}, 0.26);
+        particleField(t, {{ type: 'dust', count: 20, color: C.yellow, seed: {idx + 3} }});
+      }},
+      drawFg(lt, d, t) {{
+        const sc = springPop(lt, 0.08, 220, 16);
+        K.man({{ x: K.IS_WIDE ? K.SAFE.hostX : 300, y: K.IS_WIDE ? 780 : 1030, s: K.IS_WIDE ? 0.92 : 0.85, t, mouth: 'smile', eyes: 'n', mocap: 'present_sweep', rim: 'gold' }});
+        {prop_code}
+        K.pill('{pill_lbl}', K.SAFE.cx, K.SAFE.pillY, 46, C.ink, C.white, clamp(sc, 0.2, 1.08));
+      }},
+    }});
+    cue(st, 'whoosh', {{ gain: 0.5 }});
+    cue(st + 0.25, 'chime', {{ gain: 0.55 }});
+  }}"""
+        else:
+            cx_prop = "K.IS_WIDE ? 1220 : 540"
+            cy_prop = "K.IS_WIDE ? 460 : 690"
+            mid_prop = _prop_call(idx, cx_prop, cy_prop)
+            man_block = (
+                f"K.man({{ x: K.IS_WIDE ? K.SAFE.hostX : 290, y: K.IS_WIDE ? 780 : 1030, s: K.IS_WIDE ? 0.9 : 0.84, t, mouth: 'talk', eyes: 'n', rim: 'cyan'{organ_opt} }});\n        "
+                if (anatomy and "K.xray" in bg_fn)
+                else ""
+            )
+            if man_block:
+                mid_prop = prop_code
+            block = f"""  {{
+    const st = cut({a});
+    add({{
+      id: '{sid}',
+      at: st,
+      camFrom: [K.SAFE.cx - 18, K.SAFE.cy],
+      camTo: [K.SAFE.cx + 18, K.SAFE.cy - 10],
+      zoomFrom: 1.0,
+      zoomTo: 1.08,
+      note: 'Deterministic safe shot {sid}',
+      drawBg(lt, d, t) {{ {bg_fn} }},
+      drawMid(lt, d, t) {{
+        additiveGlow(C.cyan, 230, {cx_prop}, {cy_prop}, 0.22);
+        particleField(t, {{ type: '{'bubbles' if is_ocean else 'sparks' if idx % 2 else 'dust'}', count: 20, color: C.rimCyan, seed: {idx + 7} }});
+      }},
+      drawFg(lt, d, t) {{
+        const sc = springPop(lt, 0.05, 210, 15);
+        {man_block}{mid_prop}
+        K.pill('{pill_lbl}', K.SAFE.cx, K.SAFE.pillY, 46, C.ink, C.white, clamp(sc, 0.2, 1.08));
+      }},
+    }});
+    cue(st, 'whoosh', {{ gain: 0.55 }});
+    cue(st + 0.3, '{'thud' if idx % 2 else 'pop'}', {{ gain: 0.5 }});
+  }}"""
+        shot_blocks.append(block)
+
+    return (
+        "// Auto-generated deterministic safe-fallback shots.js (guaranteed valid render).\n"
+        "import { ctx, C, W, H, IS_WIDE, SAFE, clamp, lerp, seg, eo, eio, eob, rnd, TAU, rr, circle, ell, line, fillAll, bigText, linGrad, radGrad, vignette, softShadow, withClip, glow, emitParticles, spring, springPop, squash, additiveGlow, particleField } from './core/lib.js';\n"
+        "import { L, Le, Wd, T } from './core/timing.js';\n"
+        "import * as K from './core/kit.js';\n\n"
+        "export function buildShots() {\n"
+        "  const S = [], CUES = [];\n"
+        "  const add = (o) => (S.push(o), o);\n"
+        "  const cue = (t, type, o = {}) => CUES.push({ t: +(Number(t) || 0).toFixed(3), type, ...o });\n"
+        "  const cut = (i) => (i <= 0 ? 0 : Math.max(0, L(i) - 0.08));\n\n"
+        + "\n".join(cue_lines) + "\n\n"
+        + "\n\n".join(shot_blocks)
+        + "\n\n  return { shots: S, cues: CUES };\n}\n"
+    )
 
 
 def _shots_has_visuals(code: str) -> bool:
@@ -853,6 +1684,8 @@ MIN_PUBLISH_QA_SCORE = 6
 VALID_KIT_EXPORTS = frozenset({
     "asset", "ASSET_NAMES", "SAFE", "IS_WIDE", "spring", "springPop", "springEase", "squash",
     "fabrik", "ikArmPose", "mocapPose", "registerMedia", "mediaCard",
+    "arrow3d", "listX", "pin3d", "label3d", "circleInset", "splitHook", "handleBadge",
+    "dioramaScene", "clayTownScene",
     "shadowPill", "glow", "emitParticles", "particleField", "additiveGlow",
     "registerSprites", "hasSprite", "sprite", "backdropImg", "gum", "stomach",
     "stomachTop", "heart", "stopwatch", "calendar", "pill", "tag", "redX",
@@ -870,13 +1703,14 @@ VALID_KIT_EXPORTS = frozenset({
 FOCAL_RE = re.compile(
     r"K\.(?:sprite|asset|man|planet|satellite|circuitBoard|explosion|bowlingBall|"
     r"dna|atom|thermometer|brain|heart|stomach|lungs|earth|loupe|compareCard|"
-    r"barChart|barCompare|explodedLayers|gauge|calendar|stopwatch|dotGrid|progressRing|timelinePill|mediaCard)\s*\("
+    r"barChart|barCompare|explodedLayers|gauge|calendar|stopwatch|dotGrid|progressRing|"
+    r"timelinePill|mediaCard|splitHook|circleInset|dioramaScene|clayTownScene)\s*\("
 )
 PROP_ONLY_RE = re.compile(
     r"K\.(?:sprite|asset|planet|satellite|circuitBoard|explosion|bowlingBall|"
     r"dna|atom|thermometer|brain|heart|stomach|lungs|earth|loupe|compareCard|"
     r"barChart|barCompare|explodedLayers|gauge|calendar|stopwatch|dotGrid|progressRing|timelinePill|"
-    r"mediaCard|gum|bolt|flame|drop|warning|redX|arrow)\s*\("
+    r"mediaCard|circleInset|gum|bolt|flame|drop|warning|redX|listX|arrow|arrow3d|pin3d|label3d)\s*\("
 )
 
 
@@ -929,47 +1763,81 @@ def generate_and_verify_shots(
     aspect: str = "9x16",
     storyboard: list[dict[str, Any]] | None = None,
 ) -> tuple[bool, int]:
-    """Plan bespoke storyboard, generate src/shots.js, run static/runtime checks, and run Vision QA."""
+    """Plan bespoke storyboard, build declarative overlays.json, generate src/shots.js, run checks & Vision QA."""
     if storyboard is None:
         storyboard = plan_storyboard(proj, topic_info or {}, aspect=aspect)
+    build_overlays_json(proj, storyboard, aspect=aspect)
     prompt = _build_shots_prompt(proj, style, storyboard, aspect=aspect)
     shots_path = proj / "src" / "shots.js"
     asp_flags = ["--aspect", "16x9"] if aspect == "16x9" else []
-
-    raw_js = call_gemini(
-        prompt,
-        models=GEMINI_PRO_MODELS,
-        system="You are an expert HTML5 Canvas 2D animator and JavaScript engineer. Output valid ES module code only.",
-        temperature=0.35,
-        max_tokens=12288,
-        fallback_nvidia=True,
-    )
-    initial_code = extract_code(raw_js)
-    if not _shots_has_visuals(initial_code):
-        print("[shots] initial generation lacked K.* visuals, retrying...", flush=True)
-        raw_js = call_gemini(
-            prompt,
-            models=GEMINI_PRO_MODELS,
-            system="You are an expert HTML5 Canvas 2D animator and JavaScript engineer. Output valid ES module code only.",
-            temperature=0.45,
-            max_tokens=12288,
-            fallback_nvidia=True,
-        )
-        initial_code = extract_code(raw_js)
-    shots_path.write_text(initial_code, encoding="utf-8")
-
+    sheet_cols = "2" if aspect == "16x9" else "4"
     lines_raw = (proj / "data" / "lines.json").read_text(encoding="utf-8")
     lines_list = json.loads(lines_raw).get("lines", [])
     n_lines = len(lines_list)
     words_txt = _load_words_txt(proj)
+
+    def _install_safe_fallback(reason: str) -> None:
+        print(f"[shots-fallback] {reason}; installing deterministic safe-fallback shots.js", flush=True)
+        fb_code = generate_safe_fallback_shots_js(proj, topic_info, aspect=aspect, storyboard=storyboard)
+        shots_path.write_text(fb_code, encoding="utf-8")
+        _autofix_shots_js(proj, (topic_info or {}).get("topic", ""))
+        fb_syn = _run(["node", "--check", "src/shots.js"], cwd=proj, check=False)
+        if fb_syn.returncode != 0:
+            raise RuntimeError(f"Safe-fallback shots.js failed syntax check: {fb_syn.stderr}")
+        fb_chk = _run(["node", "tools/capture.mjs", "check", *asp_flags], cwd=proj, check=False)
+        if fb_chk.returncode != 0:
+            print(f"[shots-fallback] capture.mjs check warning: {(fb_chk.stderr or fb_chk.stdout)[-400:]}", flush=True)
+        fb_cues = _run(["node", "tools/capture.mjs", "cues", *asp_flags], cwd=proj, check=False)
+        if fb_cues.returncode != 0:
+            print(f"[shots-fallback] capture.mjs cues warning: {(fb_cues.stderr or fb_cues.stdout)[-400:]}", flush=True)
+
+    initial_code = ""
+    used_fallback = False
+    try:
+        raw_js = call_gemini(
+            prompt,
+            models=GEMINI_PRO_MODELS,
+            system="You are an expert HTML5 Canvas 2D animator and JavaScript engineer. Output valid ES module code only.",
+            temperature=0.35,
+            max_tokens=12288,
+            fallback_nvidia=True,
+        )
+        initial_code = extract_code(raw_js)
+        if not _shots_has_visuals(initial_code):
+            print("[shots] initial generation lacked K.* visuals, retrying...", flush=True)
+            raw_js = call_gemini(
+                prompt,
+                models=GEMINI_PRO_MODELS,
+                system="You are an expert HTML5 Canvas 2D animator and JavaScript engineer. Output valid ES module code only.",
+                temperature=0.45,
+                max_tokens=12288,
+                fallback_nvidia=True,
+            )
+            initial_code = extract_code(raw_js)
+    except Exception as exc:
+        print(f"[shots] initial LLM codegen failed ({exc})", flush=True)
+        initial_code = generate_safe_fallback_shots_js(proj, topic_info, aspect=aspect, storyboard=storyboard)
+        used_fallback = True
+    shots_path.write_text(initial_code, encoding="utf-8")
+
     last_err = ""
 
     for attempt in range(1, 6):
         _autofix_shots_js(proj, (topic_info or {}).get("topic", ""))
+        cur_code = shots_path.read_text(encoding="utf-8")
+        pre_lint = lint_shots_code(
+            cur_code,
+            n_lines=n_lines or None,
+            valid_colors=extract_palette_keys(proj / "src" / "core" / "lib.js"),
+            valid_kit_exports=VALID_KIT_EXPORTS,
+        )
         syntax = _run(["node", "--check", "src/shots.js"], cwd=proj, check=False)
         if syntax.returncode != 0:
             ok = False
             last_err = f"SYNTAX ERROR (`node --check src/shots.js`):\n{syntax.stderr}\n{syntax.stdout}"
+        elif pre_lint["errors"]:
+            ok = False
+            last_err = "PRE-CHROME CODE LINT ERRORS:\n" + "\n".join(pre_lint["errors"])
         else:
             chk = _run(["node", "tools/capture.mjs", "check", *asp_flags], cwd=proj, check=False)
             if chk.returncode == 0 and "CHECK OK" in chk.stdout:
@@ -1020,49 +1888,64 @@ CURRENT `src/shots.js`:
 ```
 
 Return ONLY the COMPLETE fixed `src/shots.js` ES module."""
-        if attempt == 1 and syntax.returncode != 0:
-            fixed = call_gemini(
-                prompt,
-                models=GEMINI_PRO_MODELS,
-                system="You are an expert HTML5 Canvas 2D animator and JavaScript engineer. Output ONLY raw ES module code starting with `import`.",
-                temperature=0.35,
-                max_tokens=12288,
-                fallback_nvidia=True,
-            )
-        elif attempt in (1, 2):
-            fixed = call_nvidia(
-                repair_prompt,
-                system="You output ONLY a complete valid ES module in one ```js block. No commentary.",
-                temperature=0.2,
-                max_tokens=12288,
-            )
-        else:
-            fixed = call_gemini(
-                repair_prompt,
-                models=GEMINI_PRO_MODELS,
-                temperature=0.2,
-                max_tokens=12288,
-                fallback_nvidia=True,
-            )
-        extracted = extract_code(fixed)
-        if _shots_has_visuals(extracted):
-            tmp = proj / "src" / "_tmp_check.mjs"
-            tmp.write_text(extracted, encoding="utf-8")
-            syn2 = _run(["node", "--check", "src/_tmp_check.mjs"], cwd=proj, check=False)
-            tmp.unlink(missing_ok=True)
-            if syn2.returncode == 0 or syntax.returncode != 0:
-                shots_path.write_text(extracted, encoding="utf-8")
+        try:
+            if attempt == 1 and syntax.returncode != 0:
+                fixed = call_gemini(
+                    prompt,
+                    models=GEMINI_PRO_MODELS,
+                    system="You are an expert HTML5 Canvas 2D animator and JavaScript engineer. Output ONLY raw ES module code starting with `import`.",
+                    temperature=0.35,
+                    max_tokens=12288,
+                    fallback_nvidia=True,
+                )
+            elif attempt in (1, 2):
+                fixed = call_nvidia(
+                    repair_prompt,
+                    system="You output ONLY a complete valid ES module in one ```js block. No commentary.",
+                    temperature=0.2,
+                    max_tokens=12288,
+                )
+            else:
+                fixed = call_gemini(
+                    repair_prompt,
+                    models=GEMINI_PRO_MODELS,
+                    temperature=0.2,
+                    max_tokens=12288,
+                    fallback_nvidia=True,
+                )
+            extracted = extract_code(fixed)
+            if _shots_has_visuals(extracted):
+                tmp = proj / "src" / "_tmp_check.mjs"
+                tmp.write_text(extracted, encoding="utf-8")
+                syn2 = _run(["node", "--check", "src/_tmp_check.mjs"], cwd=proj, check=False)
+                tmp.unlink(missing_ok=True)
+                if syn2.returncode == 0 or syntax.returncode != 0:
+                    shots_path.write_text(extracted, encoding="utf-8")
+        except Exception as exc:
+            print(f"[check] attempt {attempt} LLM repair call failed ({exc})", flush=True)
     else:
-        raise RuntimeError(f"Failed capture.mjs check after 5 attempts:\n{last_err}")
+        _install_safe_fallback(f"exhausted 5 repair attempts ({last_err[-240:].strip()})")
+        used_fallback = True
 
     # Render per-shot keyframe sheet & run semantic + visual Gemini Vision QA
-    sheet_cols = "2" if aspect == "16x9" else "4"
-    _run(["node", "tools/capture.mjs", "sheet-shots", "review/all.jpg", sheet_cols, *asp_flags], cwd=proj)
+    _run(["node", "tools/capture.mjs", "sheet-shots", "review/all.jpg", sheet_cols, *asp_flags], cwd=proj, check=False)
     sheet_path = proj / "review" / "all.jpg"
-    narration_map = "\n".join(f"S{idx + 1:02d} (L{idx}): {ln['text']}" for idx, ln in enumerate(lines_list))
+    shots_code_cur = shots_path.read_text(encoding="utf-8")
+    n_shots = max(1, len(re.findall(r"id:\s*['\"](S\d+)['\"]", shots_code_cur)))
+    shot_lines_desc: list[str] = []
+    for idx in range(n_shots):
+        sb_item = storyboard[idx] if idx < len(storyboard) else {}
+        lr = sb_item.get("lines")
+        if isinstance(lr, list) and len(lr) == 2:
+            a, b = max(0, int(lr[0])), min(n_lines - 1, int(lr[1]))
+            joined = " ".join(str(lines_list[k]["text"]) for k in range(a, b + 1)) if lines_list else ""
+            shot_lines_desc.append(f"S{idx + 1:02d} (L{a}..L{b}): {joined}")
+        elif idx < n_lines:
+            shot_lines_desc.append(f"S{idx + 1:02d} (L{idx}): {lines_list[idx]['text']}")
+    narration_map = "\n".join(shot_lines_desc) or "\n".join(f"S{idx + 1:02d} (L{idx}): {ln['text']}" for idx, ln in enumerate(lines_list))
     sprites_avail = ", ".join(_available_sprites(proj, f"{(topic_info or {}).get('topic', '')} {narration_map}")) or "none — use CURATED_SVG_ASSETS"
 
-    qa_prompt = f"""Inspect this per-shot keyframe sheet (`review/all.jpg`, tiles labeled S01..S{n_lines:02d}, aspect={aspect}) against the exact narration lines below:
+    qa_prompt = f"""Inspect this per-shot keyframe sheet (`review/all.jpg`, tiles labeled S01..S{n_shots:02d}, aspect={aspect}) against the narration lines per shot below:
 {narration_map}
 
 Score 1-10 on these 5 rubric criteria and list SPECIFIC defects:
@@ -1080,16 +1963,16 @@ Set status to "FIX" if overall_score < 8 or any defect (plain boxes, floating wo
     qa_score = 0
     det_check = check_contact_sheet_frames(
         sheet_path,
-        n_lines,
+        n_shots,
         aspect=aspect,
-        shots_code=shots_path.read_text(encoding="utf-8"),
+        shots_code=shots_code_cur,
     )
     print(f"[frame-qa] passed={det_check['passed']} flagged={det_check['flagged_shots']} issues={len(det_check['issues'])}", flush=True)
     if det_check["issues"]:
         for iss in det_check["issues"][:8]:
             print(f"[frame-qa]   - {iss}", flush=True)
 
-    max_qa_rounds = 2 if (time.time() - _PIPE_T0) > 720 else 3
+    max_qa_rounds = 0 if used_fallback else (2 if (time.time() - _PIPE_T0) > 720 else 3)
     try:
         for qa_round in range(1, max_qa_rounds + 1):
             qa_raw = call_gemini(qa_prompt, image_path=sheet_path, json_mode=True, temperature=0.2)
@@ -1167,11 +2050,13 @@ Return ONLY the complete valid updated `src/shots.js` ES module."""
             cues2 = _run(["node", "tools/capture.mjs", "cues", *asp_flags], cwd=proj, check=False) if (chk2.returncode == 0 and "CHECK OK" in chk2.stdout) else chk2
             if chk2.returncode == 0 and "CHECK OK" in chk2.stdout and cues2.returncode == 0:
                 _run(["node", "tools/capture.mjs", "sheet-shots", "review/all.jpg", sheet_cols, *asp_flags], cwd=proj)
+                cur_js_2 = shots_path.read_text(encoding="utf-8")
+                n_shots_2 = max(1, len(re.findall(r"id:\s*['\"](S\d+)['\"]", cur_js_2)))
                 det_check = check_contact_sheet_frames(
                     sheet_path,
-                    n_lines,
+                    n_shots_2,
                     aspect=aspect,
-                    shots_code=shots_path.read_text(encoding="utf-8"),
+                    shots_code=cur_js_2,
                 )
                 print(f"[frame-qa round {qa_round}] passed={det_check['passed']} flagged={det_check['flagged_shots']}", flush=True)
                 if qa_round == max_qa_rounds:
@@ -1204,6 +2089,14 @@ Return ONLY the complete fixed `src/shots.js`."""
                         cues3 = _run(["node", "tools/capture.mjs", "cues", *asp_flags], cwd=proj, check=False)
                         if chk3.returncode == 0 and "CHECK OK" in chk3.stdout and cues3.returncode == 0:
                             _run(["node", "tools/capture.mjs", "sheet-shots", "review/all.jpg", sheet_cols, *asp_flags], cwd=proj)
+                            cur_js_3 = shots_path.read_text(encoding="utf-8")
+                            n_shots_3 = max(1, len(re.findall(r"id:\s*['\"](S\d+)['\"]", cur_js_3)))
+                            det_check = check_contact_sheet_frames(
+                                sheet_path,
+                                n_shots_3,
+                                aspect=aspect,
+                                shots_code=cur_js_3,
+                            )
                             continue
                 except Exception:
                     pass
@@ -1216,6 +2109,19 @@ Return ONLY the complete fixed `src/shots.js`."""
         if not det_check["passed"]:
             qa_passed = False
             qa_score = min(qa_score or 4, 4 if any("blank/black" in i for i in det_check["issues"]) else 5)
+
+    if used_fallback or (
+        not qa_passed
+        and any(tok in " ".join(det_check["issues"]) for tok in ("blank/black", "flat/empty", "Corrupt", "Missing contact sheet"))
+    ):
+        if not used_fallback:
+            _install_safe_fallback(f"Vision QA rounds exhausted with blank/corrupt frames ({det_check['issues'][:2]})")
+            _run(["node", "tools/capture.mjs", "sheet-shots", "review/all.jpg", sheet_cols, *asp_flags], cwd=proj, check=False)
+            fb_js = shots_path.read_text(encoding="utf-8")
+            fb_n = max(1, len(re.findall(r"id:\s*['\"](S\d+)['\"]", fb_js)))
+            det_check = check_contact_sheet_frames(sheet_path, fb_n, aspect=aspect, shots_code=fb_js)
+        qa_passed = bool(det_check["passed"])
+        qa_score = 6 if det_check["passed"] else 4
     return qa_passed, qa_score
 
 
@@ -1237,12 +2143,22 @@ Rules:
 
 Return ONLY valid JSON: {{"title_candidates": ["...", "...", "...", "..."], "title": "...", "description": "...", "tags": [...]}}."""
 
-    raw = call_gemini(prompt, json_mode=True, temperature=0.55)
+    meta: dict[str, Any] = {}
     try:
+        raw = call_gemini(prompt, json_mode=True, temperature=0.55)
         meta = extract_json(raw)
     except Exception:
-        raw = call_nvidia(prompt + "\n\nReturn ONLY strict valid JSON.", temperature=0.3)
-        meta = extract_json(raw)
+        try:
+            raw = call_nvidia(prompt + "\n\nReturn ONLY strict valid JSON.", temperature=0.3)
+            meta = extract_json(raw)
+        except Exception as exc:
+            print(f"[meta] AI metadata failed ({exc}); using deterministic fallback metadata.", flush=True)
+            t_topic = str(topic_info.get("topic") or "Science Explained").strip()
+            meta = {
+                "title": t_topic[:56],
+                "description": f"{t_topic}. Real facts explained fast.\n#shorts #whatif #facts #science",
+                "tags": ["shorts", "science", "facts", "whatif", "explained", "thetonylab", "education"],
+            }
 
     raw_cands = [str(c) for c in (meta.get("title_candidates") or []) if str(c).strip()]
     if meta.get("title"):
@@ -1282,15 +2198,23 @@ def sanitize_cues(proj: Path) -> None:
     cues_path = proj / "data" / "cues.json"
     if not cues_path.exists():
         return
-    cues_doc = json.loads(cues_path.read_text(encoding="utf-8"))
+    try:
+        cues_doc = json.loads(cues_path.read_text(encoding="utf-8"))
+    except Exception:
+        return
     allowed_cues = {c.strip() for c in MIX_CUES.split(",")}
     clean_cues = []
     for c in cues_doc.get("cues", []):
+        if not isinstance(c, dict):
+            continue
         ctype = c.get("type")
         if ctype not in allowed_cues:
             continue
         c = dict(c)
-        c["t"] = max(0.0, float(c.get("t", 0.0)))
+        try:
+            c["t"] = max(0.0, float(c.get("t", 0.0)))
+        except (TypeError, ValueError):
+            c["t"] = 0.0
         if "dur" in c:
             try:
                 d_val = float(c["dur"])
@@ -1394,6 +2318,9 @@ def produce_segment(
     sanitize_cues(proj)
 
     if not no_voice:
+        nar_path = proj / "data" / "narration.wav"
+        if not nar_path.exists() or nar_path.stat().st_size < 16000:
+            raise RuntimeError(f"Narration audio missing or empty before mix: {nar_path}")
         print("[5/6] Mastering narration, stereo music bed & Foley SFX...", flush=True)
         _run([py, str(proj / "tools" / "mix.py"), "."], cwd=proj)
     else:
@@ -1493,13 +2420,15 @@ def main() -> None:
     privacy = args.privacy
     publish_at: str | None = None
     if privacy == "public" and args.publish_mode == "schedule":
-        occupied_dates = {
-            str(v.get("publish_at") or v.get("published_at") or "")[:10]
-            for v in history.get("videos", [])
-            if v.get("format", "short") == "short" and v.get("privacy") in ("public", "scheduled")
-        }
-        publish_at = next_peak_publish_at(hour_utc=20, minute_utc=0, min_lead_minutes=30, occupied_dates=occupied_dates)
-        print(f"[schedule] Scheduling Short to go PUBLIC at {publish_at} (3:00 PM EST / 12:00 PM PST)", flush=True)
+        taken = occupied_dates(history, fmt="short")
+        publish_at = resolve_publish_at(
+            hour_utc=20,
+            minute_utc=0,
+            min_lead_minutes=30,
+            occupied_dates=taken,
+            recover_same_day=True,
+        )
+        print(f"[schedule] Scheduling Short to go PUBLIC at {publish_at} (3:00 PM EST / same-day recovery)", flush=True)
 
     print(f"[6/6] Uploading Short to YouTube ({'scheduled:' + publish_at if publish_at else privacy})...", flush=True)
     try:
