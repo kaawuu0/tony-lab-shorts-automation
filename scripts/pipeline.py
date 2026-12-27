@@ -1775,6 +1775,7 @@ def generate_and_verify_shots(
     *,
     aspect: str = "9x16",
     storyboard: list[dict[str, Any]] | None = None,
+    allow_score_fallback: bool = False,
 ) -> tuple[bool, int]:
     """Plan bespoke storyboard, build declarative overlays.json, generate src/shots.js, run checks & Vision QA."""
     if storyboard is None:
@@ -2123,12 +2124,18 @@ Return ONLY the complete fixed `src/shots.js`."""
             qa_passed = False
             qa_score = min(qa_score or 4, 4 if any("blank/black" in i for i in det_check["issues"]) else 5)
 
-    if used_fallback or (
+    low_score_fb = allow_score_fallback and (not qa_passed) and (qa_score < MIN_PUBLISH_QA_SCORE)
+    if used_fallback or low_score_fb or (
         not qa_passed
         and any(tok in " ".join(det_check["issues"]) for tok in ("blank/black", "flat/empty", "Corrupt", "Missing contact sheet"))
     ):
         if not used_fallback:
-            _install_safe_fallback(f"Vision QA rounds exhausted with blank/corrupt frames ({det_check['issues'][:2]})")
+            fb_reason = (
+                f"Vision QA score {qa_score}/10 < {MIN_PUBLISH_QA_SCORE}/10"
+                if low_score_fb and det_check["passed"]
+                else f"Vision QA rounds exhausted with blank/corrupt frames ({det_check['issues'][:2]})"
+            )
+            _install_safe_fallback(fb_reason)
             _run(["node", "tools/capture.mjs", "sheet-shots", "review/all.jpg", sheet_cols, *asp_flags], cwd=proj, check=False)
             fb_js = shots_path.read_text(encoding="utf-8")
             fb_n = max(1, len(re.findall(r"id:\s*['\"](S\d+)['\"]", fb_js)))
@@ -2307,22 +2314,44 @@ def produce_segment(
 
     print(f"[4/6] Generating Studio V4 3-layer animation (src/shots.js, aspect={aspect})...", flush=True)
     qa_ok, qa_score = generate_and_verify_shots(proj, style, topic_info, aspect=aspect, storyboard=pre_board)
-    if not qa_ok and qa_score < 6 and (time.time() - _PIPE_T0) < 720:
+    if not qa_ok and qa_score < MIN_PUBLISH_QA_SCORE:
         shots_file = proj / "src" / "shots.js"
         verified_backup = shots_file.read_text(encoding="utf-8")
-        print(f"[qa-retry] Vision QA score {qa_score}/10 too low; running 1 fresh storyboard+shots pass...", flush=True)
-        try:
-            qa_ok2, qa_score2 = generate_and_verify_shots(proj, style, topic_info, aspect=aspect)
-            if qa_score2 >= qa_score:
-                qa_ok, qa_score = qa_ok2, qa_score2
-            else:
+        if (time.time() - _PIPE_T0) < 720:
+            print(f"[qa-retry] Vision QA score {qa_score}/10 too low; running 1 fresh storyboard+shots pass...", flush=True)
+            try:
+                qa_ok2, qa_score2 = generate_and_verify_shots(
+                    proj,
+                    style,
+                    topic_info,
+                    aspect=aspect,
+                    allow_score_fallback=True,
+                )
+                if qa_score2 >= qa_score:
+                    qa_ok, qa_score = qa_ok2, qa_score2
+                else:
+                    shots_file.write_text(verified_backup, encoding="utf-8")
+                    _run(["node", "tools/capture.mjs", "cues"], cwd=proj)
+            except Exception as exc:
+                print(f"[qa-retry] fresh pass failed ({exc}); restoring verified {qa_score}/10 shots.js", flush=True)
                 shots_file.write_text(verified_backup, encoding="utf-8")
+                _run(["node", "tools/capture.mjs", "check"], cwd=proj)
                 _run(["node", "tools/capture.mjs", "cues"], cwd=proj)
-        except Exception as exc:
-            print(f"[qa-retry] fresh pass failed ({exc}); restoring verified {qa_score}/10 shots.js", flush=True)
-            shots_file.write_text(verified_backup, encoding="utf-8")
-            _run(["node", "tools/capture.mjs", "check"], cwd=proj)
-            _run(["node", "tools/capture.mjs", "cues"], cwd=proj)
+        if not qa_ok and qa_score < MIN_PUBLISH_QA_SCORE:
+            print(f"[qa-fallback] score {qa_score}/10 < {MIN_PUBLISH_QA_SCORE}; installing safe-fallback shots.js", flush=True)
+            fb_code = generate_safe_fallback_shots_js(proj, topic_info, aspect=aspect, storyboard=pre_board)
+            shots_file.write_text(fb_code, encoding="utf-8")
+            _autofix_shots_js(proj, topic_info.get("topic", ""))
+            asp_flags = ["--aspect", "16x9"] if aspect == "16x9" else []
+            sheet_cols = "2" if aspect == "16x9" else "4"
+            _run(["node", "tools/capture.mjs", "check", *asp_flags], cwd=proj, check=False)
+            _run(["node", "tools/capture.mjs", "cues", *asp_flags], cwd=proj, check=False)
+            _run(["node", "tools/capture.mjs", "sheet-shots", "review/all.jpg", sheet_cols, *asp_flags], cwd=proj, check=False)
+            fb_js = shots_file.read_text(encoding="utf-8")
+            fb_n = max(1, len(re.findall(r"id:\s*['\"](S\d+)['\"]", fb_js)))
+            fb_det = check_contact_sheet_frames(proj / "review" / "all.jpg", fb_n, aspect=aspect, shots_code=fb_js)
+            qa_ok = bool(fb_det["passed"])
+            qa_score = 6 if fb_det["passed"] else qa_score
     (proj / "review").mkdir(parents=True, exist_ok=True)
     (proj / "review" / "vision_qa.json").write_text(
         json.dumps({"qa_ok": qa_ok, "qa_score": qa_score}, indent=2),

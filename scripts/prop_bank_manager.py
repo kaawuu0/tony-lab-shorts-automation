@@ -275,6 +275,7 @@ def main() -> None:
     ap.add_argument("--plan-batch", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--run", action="store_true")
+    ap.add_argument("--strict", action="store_true", help="Exit non-zero even on transient Kaggle queue timeouts")
     ap.add_argument("--max-props", type=int, default=12)
     args = ap.parse_args()
 
@@ -327,7 +328,14 @@ def main() -> None:
     save_quota_ledger(ledger)
     audit_prop_bank()
     if not added:
-        raise SystemExit(f"Kaggle prop batch returned 0 props{': ' + error_msg if error_msg else ''}")
+        low_err = error_msg.lower()
+        is_auth_err = any(tok in low_err for tok in ("401", "403", "unauthorized", "forbidden", "invalid api", "missing kaggle"))
+        if args.strict or is_auth_err:
+            raise SystemExit(f"Kaggle prop batch returned 0 props{': ' + error_msg if error_msg else ''}")
+        print(
+            "[prop-bank] Kaggle queue unavailable/deferred (0 new props); preserving existing bank cleanly.",
+            flush=True,
+        )
 
 
 if __name__ == "__main__":

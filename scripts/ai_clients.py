@@ -329,13 +329,13 @@ def _discover_gemini_models(keys: list[str]) -> dict[str, list[str]]:
 
     def _merge(primary: list[str], fallback: list[str]) -> list[str]:
         out: list[str] = []
-        # Keep proven fast fallbacks first if present in discovered, then remaining discovered
+        # Keep proven fast fallbacks first if present in discovered, then remaining discovered.
+        # Do NOT append undiscovered/retired fallback IDs when live discovery returned active models.
         for cand in [*fallback, *primary]:
             if cand in discovered and cand not in out:
                 out.append(cand)
-        for cand in fallback:
-            if cand not in out:
-                out.append(cand)
+        if not out:
+            out = list(fallback)
         return out[:8]
 
     _DISCOVERED_GEMINI = {
@@ -479,7 +479,9 @@ def call_gemini(
                             break
                         if exc.code in (400, 403, 404):
                             if exc.code == 404:
-                                _GEMINI_COOLDOWN[(model, kid)] = time.monotonic() + 3600.0
+                                until = time.monotonic() + 3600.0
+                                for k in keys:
+                                    _GEMINI_COOLDOWN[(model, _key_id(k))] = until
                             break
                         if exc.code == 429:
                             is_daily = _is_daily_quota_error(err_body)

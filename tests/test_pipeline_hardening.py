@@ -561,6 +561,75 @@ class TestAIClientResilience(unittest.TestCase):
             self.assertEqual(out, "gemini vision fallback")
             self.assertEqual(captured["image_path"], img_p)
 
+    def test_discovered_gemini_excludes_404_fallbacks_and_cools_404_all_keys(self) -> None:
+        ai_clients.reset_client_state()
+        env = {"GEMINI_API_KEY": "gm-k1-111111", "GEMINI_API_KEY_2": "gm-k2-222222", "NVIDIA_API_KEY": ""}
+        disc_payload = {
+            "models": [
+                {"name": "models/gemini-3-flash-preview", "supportedGenerationMethods": ["generateContent"]},
+                {"name": "models/gemini-3.5-flash", "supportedGenerationMethods": ["generateContent"]},
+            ]
+        }
+        calls: list[str] = []
+
+        def fake_post(url, headers, body, timeout=65.0):
+            calls.append(f"{url}|{headers['x-goog-api-key']}")
+            if "gemini-2.5-pro" in url:
+                raise _http_err(url, 404, '{"error":{"status":"NOT_FOUND"}}')
+            return {"candidates": [{"content": {"parts": [{"text": "ok active model"}]}}]}
+
+        with (
+            mock.patch.dict(os.environ, env, clear=False),
+            mock.patch.object(ai_clients, "_http_get_json", return_value=disc_payload),
+            mock.patch.object(ai_clients, "_http_post_json", side_effect=fake_post),
+        ):
+            disc = ai_clients._discover_gemini_models(["gm-k1-111111", "gm-k2-222222"])
+            self.assertNotIn("gemini-2.5-pro", disc["pro"])
+            self.assertEqual(
+                ai_clients.call_gemini("hi", models=["gemini-2.5-pro", "gemini-3-flash-preview"], fallback_nvidia=False),
+                "ok active model",
+            )
+        # 404 on gemini-2.5-pro must hit only 1 key before cooling down across ALL keys
+        self.assertEqual(sum(1 for c in calls if "gemini-2.5-pro" in c), 1)
+
+    def test_generate_and_verify_shots_falls_back_when_score_below_min_on_retry(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td)
+            (proj / "src").mkdir()
+            (proj / "data").mkdir()
+            (proj / "review").mkdir()
+            (proj / "data" / "lines.json").write_text(
+                json.dumps({"lines": [{"s": 0.0, "e": 3.0, "text": "One"}, {"s": 3.1, "e": 6.0, "text": "Two"}, {"s": 6.1, "e": 9.0, "text": "Three"}]}),
+                encoding="utf-8",
+            )
+            (proj / "data" / "words.json").write_text(json.dumps([{"w": "One", "s": 0.0, "e": 0.5, "line": 0}]), encoding="utf-8")
+            (proj / "script.json").write_text(json.dumps({"lines": []}), encoding="utf-8")
+            weak_js = (
+                "import { C } from './core/lib.js';\n"
+                "import * as K from './core/kit.js';\n"
+                "export function buildShots() { return { shots: [{ id: 'S01', at: 0, drawFg() { K.labScene(0); K.atom(1,1,1,1); K.planet(1,1,1,'mars'); K.dna(1,1,1,1); K.man({}); } }], cues: [] }; }\n"
+                + ("// pad\n" * 200)
+            )
+            def _fake_gem(prompt, **kwargs):
+                if kwargs.get("image_path") is not None:
+                    return json.dumps({"status": "FIX", "overall_score": 4, "issues": ["still weak"]})
+                return f"```js\n{weak_js}\n```"
+
+            with (
+                mock.patch.object(pipeline, "_build_shots_prompt", return_value="prompt"),
+                mock.patch.object(pipeline, "call_gemini", side_effect=_fake_gem),
+                mock.patch.object(pipeline, "build_overlays_json", return_value={"overlays": []}),
+                mock.patch.object(pipeline, "_run", side_effect=lambda cmd, cwd=None, check=True, extra_env=None: subprocess.CompletedProcess(cmd, 0, "CHECK OK\n", "")),
+                mock.patch.object(pipeline, "check_contact_sheet_frames", return_value={"passed": True, "flagged_shots": [], "issues": []}),
+                mock.patch.object(pipeline, "_lint_shots_visuals", return_value=[]),
+            ):
+                qa_ok, qa_score = pipeline.generate_and_verify_shots(
+                    proj, "inside-out", {"topic": "Space debris"}, aspect="9x16", storyboard=[], allow_score_fallback=True
+                )
+            self.assertTrue(qa_ok)
+            self.assertEqual(qa_score, 6)
+            self.assertIn("Auto-generated deterministic safe-fallback", (proj / "src" / "shots.js").read_text(encoding="utf-8"))
+
 
 class TestQAGateTruePeakCeiling(unittest.TestCase):
     def _fake_probe(self) -> dict:

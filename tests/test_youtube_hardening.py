@@ -755,6 +755,31 @@ class TestPropBankManagerHardening(unittest.TestCase):
                     q = prop_bank_manager.plan_next_batch(max_props=5)
                 self.assertEqual(q, [])
 
+    def test_kaggle_queue_timeout_exits_zero_unless_strict_or_auth_error(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            led_p = d / "quota_ledger.json"
+            with mock.patch.object(prop_bank_manager, "REPO_PROPS_DIR", d), \
+                 mock.patch.object(prop_bank_manager, "MANIFEST_PATH", d / "manifest.json"), \
+                 mock.patch.object(prop_bank_manager, "QUOTA_LEDGER_PATH", led_p), \
+                 mock.patch.object(prop_bank_manager, "audit_prop_bank", return_value={"props": {}, "quality": {}}), \
+                 mock.patch.object(prop_bank_manager, "_resolve_batch", return_value=[{"name": "p1", "subject": "p1"}]), \
+                 mock.patch.object(prop_bank_manager, "run_prop_batch", return_value=[]):
+                with mock.patch("sys.argv", ["prop_bank_manager.py", "--run"]):
+                    prop_bank_manager.main()  # Transient empty/queue timeout must exit cleanly
+                with mock.patch("sys.argv", ["prop_bank_manager.py", "--run", "--strict"]):
+                    with self.assertRaises(SystemExit):
+                        prop_bank_manager.main()
+            with mock.patch.object(prop_bank_manager, "REPO_PROPS_DIR", d), \
+                 mock.patch.object(prop_bank_manager, "MANIFEST_PATH", d / "manifest.json"), \
+                 mock.patch.object(prop_bank_manager, "QUOTA_LEDGER_PATH", led_p), \
+                 mock.patch.object(prop_bank_manager, "audit_prop_bank", return_value={"props": {}, "quality": {}}), \
+                 mock.patch.object(prop_bank_manager, "_resolve_batch", return_value=[{"name": "p1", "subject": "p1"}]), \
+                 mock.patch.object(prop_bank_manager, "run_prop_batch", side_effect=RuntimeError("401 Unauthorized")), \
+                 mock.patch("sys.argv", ["prop_bank_manager.py", "--run"]):
+                with self.assertRaises(SystemExit):
+                    prop_bank_manager.main()
+
 
 if __name__ == "__main__":
     unittest.main()
