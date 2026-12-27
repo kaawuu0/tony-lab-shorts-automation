@@ -9,12 +9,17 @@
       "style": "inside-out",
       "video_id": "fQGHl-vbs4Y",
       "url": "https://www.youtube.com/shorts/fQGHl-vbs4Y",
-      "privacy": "unlisted",
+      "privacy": "pruned",
       "published_at": "2026-12-13T09:36:14.391619+00:00",
       "sources": [
         "Journal of Neuroscience, 'Sleep Loss Promotes Astrocytic Phagocytosis and Microglial Activation in Mouse Cerebral Cortex'",
         "New Scientist, 'The brain starts to eat itself after chronic sleep deprivation'"
-      ]
+      ],
+      "publish_pruned": true,
+      "publish_error_code": 400,
+      "publish_error_reason": "invalidPublishAt",
+      "publish_error": "HTTP 400 (invalidPublishAt) updating fQGHl-vbs4Y: {\n  \"error\": {\n    \"code\": 400,\n    \"message\": \"The request metadata specifies an invalid scheduled publishing time.\",\n    \"errors\": [\n      {\n        \"message\": \"The request metadata specif",
+      "publish_pruned_at": "2026-12-27T18:53:41.190034+00:00"
     },
     {
       "topic": "The Armstrong Limit",
@@ -35,12 +40,17 @@
       "style": "inside-out",
       "video_id": "vlf9uLltRyU",
       "url": "https://www.youtube.com/shorts/vlf9uLltRyU",
-      "privacy": "unlisted",
+      "privacy": "pruned",
       "published_at": "2026-12-14T21:28:32.926163+00:00",
       "sources": [
         "Smithsonian Magazine, 'The Daily Vertical Migration of Ocean Life'",
         "NOAA National Ocean Service, 'What is diel vertical migration?'"
-      ]
+      ],
+      "publish_pruned": true,
+      "publish_error_code": 404,
+      "publish_error_reason": "videoNotFound",
+      "publish_error": "HTTP 404 (videoNotFound) updating vlf9uLltRyU: {\n  \"error\": {\n    \"code\": 404,\n    \"message\": \"The video that you are trying to update cannot be found. Check the value of the \\u003ccode\\u003eid\\u003c/code\\u003e field in the request body to ",
+      "publish_pruned_at": "2026-12-27T18:53:41.490407+00:00"
     },
     {
       "topic": "Extreme Planet Nine Gravity and Hidden Mass",
@@ -338,6 +348,59 @@
         "NASA, 'Hypothetical Planet Nine'",
         "Harvard-Smithsonian Center for Astrophysics, 'Searching for Black Holes in the Outer Solar System'"
       ]
+    },
+    {
+      "schema_version": 2,
+      "format": "short",
+      "topic": "Paradoxical Undressing Physics",
+      "title": "Hypothermia's biological glitch explained \u2744\ufe0f",
+      "style": "inside-out",
+      "music_mood": "wonder",
+      "video_id": "tCcKUK5HXpo",
+      "url": "https://www.youtube.com/shorts/tCcKUK5HXpo",
+      "privacy": "scheduled",
+      "publish_at": "2026-12-27T20:00:00Z",
+      "published_at": "2026-12-27T18:53:40.766712+00:00",
+      "metrics": {
+        "duration_sec": 41.42,
+        "lufs": -14.02,
+        "true_peak_dbtp": -1.73,
+        "lra_lu": 1.4,
+        "qa_gate_passed": true,
+        "vision_qa_ok": false,
+        "vision_qa_score": 7,
+        "hook_score": 39,
+        "hook_formula": "The Question",
+        "title_score": 100,
+        "render_wall_sec": 388.0,
+        "props_used": [
+          "beaker",
+          "gearSystem",
+          "hourglass",
+          "iceberg",
+          "mri_brain_cutaway",
+          "redBloodCell",
+          "skull"
+        ],
+        "ai_calls": {
+          "gemini_ok": 13,
+          "gemini_err": 0,
+          "nvidia_ok": 2,
+          "nvidia_err": 0,
+          "models_used": [
+            "gemini/gemini-3-flash-preview",
+            "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+          ]
+        }
+      },
+      "sources": [
+        "Cleveland Clinic, 'Hypothermia: Symptoms, Causes, and Treatment' (explaining paradoxical undressing and vasomotor failure)",
+        "LiveScience, 'Why Do People Die of Hypothermia While Undressing?' (details on the brain's thermostat malfunction)"
+      ]
     }
+  ],
+  "pruned_video_ids": [
+    "fQGHl-vbs4Y",
+    "vlf9uLltRyU"
   ]
 }
