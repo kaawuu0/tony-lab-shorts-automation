@@ -139,7 +139,7 @@ function hexWallTextures(rep = [6, 3]) {
     'lab-hex-wall',
     512, 512,
     (g, w, h) => {
-      g.fillStyle = '#0D1724';
+      g.fillStyle = '#18283C';
       g.fillRect(0, 0, w, h);
       const r = 38;
       const dx = r * 1.5;
@@ -148,7 +148,7 @@ function hexWallTextures(rep = [6, 3]) {
         for (let col = -1; col <= Math.ceil(w / dx) + 1; col++) {
           const cx = col * dx;
           const cy = row * dy + (col % 2 ? dy * 0.5 : 0);
-          const shade = 14 + Math.floor(detRand(row * 31 + col * 17) * 9);
+          const shade = 28 + Math.floor(detRand(row * 31 + col * 17) * 14);
           g.beginPath();
           for (let k = 0; k < 6; k++) {
             const a = (Math.PI / 3) * k;
@@ -157,9 +157,9 @@ function hexWallTextures(rep = [6, 3]) {
             if (k === 0) g.moveTo(px, py); else g.lineTo(px, py);
           }
           g.closePath();
-          g.fillStyle = `rgb(${shade}, ${shade + 10}, ${shade + 22})`;
+          g.fillStyle = `rgb(${shade}, ${shade + 14}, ${shade + 32})`;
           g.fill();
-          g.strokeStyle = '#060C14';
+          g.strokeStyle = '#0E1826';
           g.lineWidth = 3.2;
           g.stroke();
           // Fine recessed inner bevel line
@@ -171,12 +171,12 @@ function hexWallTextures(rep = [6, 3]) {
             if (k === 0) g.moveTo(px, py); else g.lineTo(px, py);
           }
           g.closePath();
-          g.strokeStyle = `rgba(58, 92, 122, 0.28)`;
+          g.strokeStyle = `rgba(88, 134, 174, 0.36)`;
           g.lineWidth = 1.0;
           g.stroke();
           // Subtle acoustic micro-perforation dot on center tiles
           if ((row + col) % 3 === 0) {
-            g.fillStyle = 'rgba(8, 16, 26, 0.55)';
+            g.fillStyle = 'rgba(10, 20, 34, 0.52)';
             for (let sy = -10; sy <= 10; sy += 10) {
               for (let sx = -10; sx <= 10; sx += 10) {
                 g.fillRect(cx + sx - 1, cy + sy - 1, 2, 2);
@@ -296,7 +296,7 @@ function labBeaker({ liquidColor = '#287D96', radius = 0.068, height = 0.22, fil
     clearcoatRoughness: 0.28,
     transparent: true,
     opacity: 0.40,
-    envMapIntensity: 0.32,
+    envMapIntensity: 0.50,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
@@ -306,17 +306,17 @@ function labBeaker({ liquidColor = '#287D96', radius = 0.068, height = 0.22, fil
     depthWrite: false,
     opacity: 0.88,
   });
-  const darkCol = new THREE.Color(liquidColor).multiplyScalar(0.76);
+  const darkCol = new THREE.Color(liquidColor).multiplyScalar(0.86);
   const liqM = new THREE.MeshStandardMaterial({
     color: darkCol,
     emissive: liquidColor,
-    emissiveIntensity: 0.06,
+    emissiveIntensity: 0.08,
     roughness: 0.34,
     metalness: 0.06,
     transparent: true,
     opacity: 0.88,
   });
-  const coasterM = new THREE.MeshStandardMaterial({ color: '#141B26', roughness: 0.78, metalness: 0.25 });
+  const coasterM = new THREE.MeshStandardMaterial({ color: '#1E2A3C', roughness: 0.78, metalness: 0.25 });
 
   if (conical) {
     const pts = [
@@ -393,9 +393,10 @@ function labBeaker({ liquidColor = '#287D96', radius = 0.068, height = 0.22, fil
 // ── Brushed Gunmetal Lab Microscope Instrument ──
 function labMicroscope() {
   const g = new THREE.Group();
-  const bodyM = pbrMaterial('brushedDark', { color: '#283444', roughness: 0.42, metalness: 0.72, clearcoat: 0.14, envMapIntensity: 0.35 });
-  const steelM = pbrMaterial('metal', { color: '#5E6E80', roughness: 0.36, metalness: 0.82, envMapIntensity: 0.38 });
-  const rubberM = new THREE.MeshStandardMaterial({ color: '#141920', roughness: 0.88, metalness: 0.05 });
+  // Pre-compensated sRGB hexes target crisp blue-slate gunmetal #2C405D / brushed steel #6E8298
+  const bodyM = pbrMaterial('brushedDark', { color: '#7389A3', roughness: 0.42, metalness: 0.62, clearcoat: 0.14, envMapIntensity: 0.56 });
+  const steelM = pbrMaterial('metal', { color: '#AFBDCB', roughness: 0.36, metalness: 0.76, envMapIntensity: 0.60 });
+  const rubberM = new THREE.MeshStandardMaterial({ color: '#1E2632', roughness: 0.84, metalness: 0.05 });
 
   // Heavy beveled horseshoe base
   const base = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.032, 0.19), bodyM));
@@ -460,8 +461,9 @@ function labMicroscope() {
 // ── Benchtop Gunmetal Centrifuge & Sample Vial Rack ──
 function labCentrifuge() {
   const g = new THREE.Group();
-  const bodyM = pbrMaterial('brushedDark', { color: '#24303F', roughness: 0.44, metalness: 0.68, clearcoat: 0.12, envMapIntensity: 0.34 });
-  const trimM = pbrMaterial('metal', { color: '#4E6074', roughness: 0.38, metalness: 0.78, envMapIntensity: 0.35 });
+  // Pre-compensated sRGB hexes target crisp slate #263850 / trim #5E748C
+  const bodyM = pbrMaterial('brushedDark', { color: '#6C8198', roughness: 0.44, metalness: 0.60, clearcoat: 0.12, envMapIntensity: 0.55 });
+  const trimM = pbrMaterial('metal', { color: '#A3B4C4', roughness: 0.38, metalness: 0.74, envMapIntensity: 0.58 });
   const chassis = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.11, 0.20), bodyM));
   chassis.position.y = 0.055;
   g.add(chassis);
@@ -502,7 +504,8 @@ function labCentrifuge() {
 
 function testTubeRack() {
   const g = new THREE.Group();
-  const frameM = pbrMaterial('metal', { color: '#455464', roughness: 0.44, metalness: 0.72, envMapIntensity: 0.30 });
+  // Pre-compensated sRGB hex targets crisp slate metal #54687E
+  const frameM = pbrMaterial('metal', { color: '#9BABBB', roughness: 0.44, metalness: 0.68, envMapIntensity: 0.52 });
   const bot = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.010, 0.052), frameM);
   bot.position.y = 0.005;
   const top = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.008, 0.052), frameM);
@@ -541,12 +544,12 @@ function pedestalTopTex() {
   return canvasTex(512, 512, (g, w, h) => {
     const cx = w * 0.5, cy = h * 0.5;
     const gr = g.createRadialGradient(cx, cy, 20, cx, cy, 256);
-    gr.addColorStop(0.0, '#1B2636');
-    gr.addColorStop(0.72, '#141D2A');
-    gr.addColorStop(1.0, '#0E1520');
+    gr.addColorStop(0.0, '#2A3E56');
+    gr.addColorStop(0.72, '#203044');
+    gr.addColorStop(1.0, '#172334');
     g.fillStyle = gr;
     g.fillRect(0, 0, w, h);
-    g.strokeStyle = 'rgba(72, 138, 162, 0.26)';
+    g.strokeStyle = 'rgba(98, 168, 194, 0.36)';
     g.lineWidth = 2;
     [130, 195, 232].forEach((r) => {
       g.beginPath();
@@ -586,38 +589,41 @@ function pedestalTopTex() {
 export function tonyLab(E) {
   const scene = new THREE.Scene();
   scene.environment = E.setEnvMood ? E.setEnvMood('tonyLab') : E.envMap;
-  scene.environmentIntensity = 0.28;
+  scene.environmentIntensity = 0.56;
   scene.background = canvasTex(64, 512, (g, w, h) => {
     const gr = g.createLinearGradient(0, 0, 0, h);
-    gr.addColorStop(0.0, '#050A12');
-    gr.addColorStop(0.45, '#09121E');
-    gr.addColorStop(0.76, '#0F2034');
-    gr.addColorStop(1.0, '#070E18');
+    gr.addColorStop(0.0, '#0B1626');
+    gr.addColorStop(0.45, '#13263E');
+    gr.addColorStop(0.76, '#1B3554');
+    gr.addColorStop(1.0, '#0E1D30');
     g.fillStyle = gr;
     g.fillRect(0, 0, w, h);
   }, [1, 1], false);
-  scene.fog = new THREE.FogExp2('#070E19', 0.042);
+  scene.fog = new THREE.FogExp2('#0F1E32', 0.026);
 
-  // Matte brushed slate architectural floor + crisp drafted grid lines (zero neon glare)
+  // Matte brushed blue-slate architectural floor + crisp drafted grid lines (zero neon glare)
+  // Pre-compensated sRGB hex targets crisp slate floor #24364E
   const floor = FX.texturedFloor({
     preset: 'labFloor',
-    color: '#172332',
+    color: '#697F96',
     size: 22,
     repeat: [6, 6],
-    roughness: 0.56,
+    roughness: 0.54,
     metalness: 0.28,
     clearcoat: 0.14,
   });
+  floor.material.envMapIntensity = 0.58;
   scene.add(floor);
-  const grid = draftingGridOverlay({ color: '#2E7288', accent: '#8F7230', size: 18, major: 1.0, minor: 0.25, radiusFade: 8.2, opacity: 0.26 });
+  const grid = draftingGridOverlay({ color: '#3C8AA2', accent: '#A8883C', size: 18, major: 1.0, minor: 0.25, radiusFade: 8.2, opacity: 0.30 });
   scene.add(grid.mesh);
 
   // Precision machined gunmetal hero pedestal deck (top surface flush around y = 0.004)
+  // Pre-compensated sRGB hex targets crisp blue-slate pedestal #283C56
   const pedestal = new THREE.Group();
-  const padMat = pbrMaterial('brushedDark', { color: '#1B2736', roughness: 0.48, metalness: 0.62, clearcoat: 0.14, envMapIntensity: 0.30 });
+  const padMat = pbrMaterial('brushedDark', { color: '#6E859D', roughness: 0.46, metalness: 0.56, clearcoat: 0.14, envMapIntensity: 0.56 });
   const pad = new THREE.Mesh(
     new THREE.CylinderGeometry(0.92, 1.02, 0.036, 64),
-    [padMat, new THREE.MeshStandardMaterial({ map: pedestalTopTex(), roughness: 0.56, metalness: 0.36 }), padMat],
+    [padMat, new THREE.MeshStandardMaterial({ map: pedestalTopTex(), roughness: 0.52, metalness: 0.36 }), padMat],
   );
   pad.position.y = -0.015;
   pad.receiveShadow = true;
@@ -642,9 +648,10 @@ export function tonyLab(E) {
   pedestal.add(padSubRing);
   scene.add(pedestal);
 
-  // Curved matte dark hex-acoustic architectural backdrop wall + recessed chamfered structural ribs
+  // Curved well-lit hex-acoustic architectural backdrop wall + recessed chamfered structural ribs
+  // Pre-compensated sRGB hex targets crisp slate structural ribs #3B526E
   const hexTex = hexWallTextures([7, 3]);
-  const trimMat = pbrMaterial('metal', { color: '#273444', roughness: 0.44, metalness: 0.76, clearcoat: 0.12, envMapIntensity: 0.32 });
+  const trimMat = pbrMaterial('metal', { color: '#849AAF', roughness: 0.44, metalness: 0.68, clearcoat: 0.12, envMapIntensity: 0.60 });
   const backArc = new THREE.Mesh(
     new THREE.CylinderGeometry(4.2, 4.2, 4.8, 56, 1, true, Math.PI * 0.62, Math.PI * 0.76),
     new THREE.MeshStandardMaterial({
@@ -719,9 +726,9 @@ export function tonyLab(E) {
   const oscMat = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
-      uCyan: { value: new THREE.Color('#44ADC4') },
-      uGold: { value: new THREE.Color('#D1A738') },
-      uDeep: { value: new THREE.Color('#081422') },
+      uCyan: { value: new THREE.Color('#4EC4DC') },
+      uGold: { value: new THREE.Color('#E2B846') },
+      uDeep: { value: new THREE.Color('#102846') },
     },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `
@@ -769,10 +776,10 @@ export function tonyLab(E) {
           if (uv.y < bh && fract(uv.x * 36.0) > 0.28 && fract(uv.x * 36.0) < 0.76) bars = 0.36;
         }
 
-        vec3 col = uDeep * 0.82
+        vec3 col = uDeep * 0.92
           + uCyan * (grid + l1 + glow1 + l3 + ring + border + bars * 0.72)
           + uGold * (l2 + glow2);
-        gl_FragColor = vec4(col, 0.86);
+        gl_FragColor = vec4(col, 0.88);
       }
     `,
     transparent: true,
@@ -884,13 +891,13 @@ export function tonyLab(E) {
   }
   scene.add(particles.points);
 
-  // Controlled Marvel-studio 4-point rig (rich midtones, sculpted shadows, zero clipped white skin!)
+  // Normal well-lit architectural studio 4-point rig (zero overshining glare, crisp readable shadows & midtones)
   const lights = lightRig(scene, {
-    key: '#FFE2BE', keyI: 1.78, keyPos: [2.4, 3.8, 3.4],
-    fillCol: '#B6D2F2', fillI: 0.72, fillPos: [-2.6, 2.0, 3.7],
-    rimCol: '#48B2CC', rimI: 0.56, rimPos: [-2.6, 2.7, -2.6],
-    accentCol: '#D4B07A', accentI: 0.42, accentPos: [2.5, 3.0, -2.2],
-    sky: '#7BA4C9', ground: '#101B29', hemiI: 0.46,
+    key: '#FFE4C4', keyI: 2.68, keyPos: [2.4, 3.8, 3.4],
+    fillCol: '#B8D4F4', fillI: 1.24, fillPos: [-2.6, 2.0, 3.7],
+    rimCol: '#4EB8D4', rimI: 0.82, rimPos: [-2.6, 2.7, -2.6],
+    accentCol: '#D8B47E', accentI: 0.58, accentPos: [2.5, 3.0, -2.2],
+    sky: '#8EB8DE', ground: '#1E3048', hemiI: 0.78,
     shadowBox: 3.2, target: [0, 1.15, 0],
   });
 
@@ -913,8 +920,8 @@ export function tonyLab(E) {
 export function spaceStage(E) {
   const scene = new THREE.Scene();
   scene.environment = E.setEnvMood ? E.setEnvMood('space') : E.envMap;
-  scene.environmentIntensity = 0.30;
-  scene.background = new THREE.Color('#040812');
+  scene.environmentIntensity = 0.54;
+  scene.background = new THREE.Color('#071020');
 
   const nebMat = new THREE.ShaderMaterial({
     uniforms: { uTime: { value: 0 } },
@@ -943,9 +950,9 @@ export function spaceStage(E) {
         float band = exp(-by * by);
         float n1 = fbm(d * 3.2 + vec3(drift, 0.0, -drift * 0.5));
         float n2 = fbm(d * 6.0 - vec3(0.0, drift * 0.7, drift));
-        vec3 base = mix(vec3(0.004, 0.007, 0.018), vec3(0.012, 0.026, 0.058), band * 0.8 + n1 * 0.24);
-        vec3 cyanWisp = vec3(0.014, 0.082, 0.14) * smoothstep(0.48, 0.86, n1) * (0.3 + 0.65 * band);
-        vec3 warmWisp = vec3(0.055, 0.022, 0.058) * smoothstep(0.58, 0.90, n2) * band * 0.60;
+        vec3 base = mix(vec3(0.010, 0.018, 0.042), vec3(0.022, 0.045, 0.092), band * 0.8 + n1 * 0.24);
+        vec3 cyanWisp = vec3(0.020, 0.098, 0.165) * smoothstep(0.48, 0.86, n1) * (0.3 + 0.65 * band);
+        vec3 warmWisp = vec3(0.068, 0.030, 0.072) * smoothstep(0.58, 0.90, n2) * band * 0.60;
         gl_FragColor = vec4(base + cyanWisp + warmWisp, 1.0);
       }
     `,
@@ -1019,11 +1026,11 @@ export function spaceStage(E) {
   scene.add(orbitRings);
 
   const lights = lightRig(scene, {
-    key: '#FFF0D6', keyI: 1.82, keyPos: [3.2, 3.8, 3.2],
-    fillCol: '#8EB2DC', fillI: 0.72, fillPos: [-3.0, 1.8, 3.4],
-    rimCol: '#48AAC8', rimI: 0.62, rimPos: [-2.4, 2.5, -3.5],
-    accentCol: '#CC9A5A', accentI: 0.44, accentPos: [2.8, 2.6, -2.8],
-    sky: '#507EA8', ground: '#0C1524', hemiI: 0.44,
+    key: '#FFF0D8', keyI: 2.72, keyPos: [3.2, 3.8, 3.2],
+    fillCol: '#98BCE6', fillI: 1.22, fillPos: [-3.0, 1.8, 3.4],
+    rimCol: '#4FB4D2', rimI: 0.86, rimPos: [-2.4, 2.5, -3.5],
+    accentCol: '#D4A262', accentI: 0.60, accentPos: [2.8, 2.6, -2.8],
+    sky: '#6E9AC4', ground: '#1A2B42', hemiI: 0.74,
     shadowBox: 3.5, target: [0, 1.15, 0],
   });
 
@@ -1050,7 +1057,7 @@ export function spaceStage(E) {
 // ═════════════════════════ PHYSICS LAB (Industrial Steel Rig, Armored Window, Zero Spotlight Haze) ═════════════════════════
 function steelDeckMarkingsTex() {
   return canvasTex(512, 512, (g, w, h) => {
-    g.fillStyle = '#232D3B';
+    g.fillStyle = '#2C3E56';
     g.fillRect(0, 0, w, h);
     // Subtle diamond-plate crosshatch lines
     g.strokeStyle = 'rgba(18, 24, 32, 0.55)';
@@ -1085,20 +1092,22 @@ function steelDeckMarkingsTex() {
 export function physicsLab(E) {
   const scene = new THREE.Scene();
   scene.environment = E.setEnvMood ? E.setEnvMood('physics') : E.envMap;
-  scene.environmentIntensity = 0.34;
-  scene.background = new THREE.Color('#0A111A');
-  scene.fog = new THREE.FogExp2('#0A111A', 0.044);
+  scene.environmentIntensity = 0.62;
+  scene.background = new THREE.Color('#142030');
+  scene.fog = new THREE.FogExp2('#142030', 0.026);
 
-  const subFloor = FX.texturedFloor({ preset: 'brushedDark', color: '#18202B', size: 22, repeat: [8, 8], roughness: 0.62, metalness: 0.28, clearcoat: 0.12 });
+  // Pre-compensated sRGB hexes target crisp blue-slate steel #223246 / #2C4058 / #40546C / #283A52
+  const subFloor = FX.texturedFloor({ preset: 'brushedDark', color: '#667A8F', size: 22, repeat: [8, 8], roughness: 0.58, metalness: 0.28, clearcoat: 0.12 });
+  subFloor.material.envMapIntensity = 0.56;
   subFloor.position.y = -0.06;
   scene.add(subFloor);
 
   // Steel Rig Test Platform (flush top at y = 0)
   const platform = new THREE.Group();
-  const steelSideM = pbrMaterial('brushedDark', { color: '#242F3D', roughness: 0.48, metalness: 0.64, clearcoat: 0.12, repeat: [3, 3], envMapIntensity: 0.32 });
-  const deckTopM = new THREE.MeshStandardMaterial({ map: steelDeckMarkingsTex(), roughness: 0.56, metalness: 0.52 });
-  const hazardM = pbrMaterial('hazard', { roughness: 0.62, metalness: 0.12, repeat: [5, 1], bump: 1.2, clearcoat: 0.0, envMapIntensity: 0.24 });
-  const girderM = pbrMaterial('metal', { color: '#333F4F', roughness: 0.48, metalness: 0.74, envMapIntensity: 0.32 });
+  const steelSideM = pbrMaterial('brushedDark', { color: '#73899F', roughness: 0.46, metalness: 0.58, clearcoat: 0.12, repeat: [3, 3], envMapIntensity: 0.56 });
+  const deckTopM = new THREE.MeshStandardMaterial({ map: steelDeckMarkingsTex(), roughness: 0.52, metalness: 0.48 });
+  const hazardM = pbrMaterial('hazard', { roughness: 0.58, metalness: 0.12, repeat: [5, 1], bump: 1.2, clearcoat: 0.0, envMapIntensity: 0.44 });
+  const girderM = pbrMaterial('metal', { color: '#899BAE', roughness: 0.46, metalness: 0.66, envMapIntensity: 0.60 });
 
   const deck = shadowed(new THREE.Mesh(
     new THREE.BoxGeometry(2.6, 0.06, 2.4),
@@ -1124,16 +1133,16 @@ export function physicsLab(E) {
   scene.add(platform);
 
   // Reinforced concrete/steel chamber wall with ribbed blast baffles
-  const chamberWallM = pbrMaterial('rock', { color: '#1C2430', roughness: 0.80, metalness: 0.18, repeat: [5, 2], bump: 2.2, envMapIntensity: 0.22 });
+  const chamberWallM = pbrMaterial('rock', { color: '#6E839A', roughness: 0.78, metalness: 0.18, repeat: [5, 2], bump: 2.2, envMapIntensity: 0.48 });
   const backWall = shadowed(new THREE.Mesh(new THREE.BoxGeometry(10, 4.8, 0.25), chamberWallM));
   backWall.position.set(0, 2.3, -3.1);
   scene.add(backWall);
 
-  // Dark matte armored observation window with subtle calibration blinds (zero whiteout glow!)
+  // Matte armored observation window with crisp calibration blinds (zero whiteout glow!)
   const obsTex = canvasTex(512, 128, (g, w, h) => {
     const gr = g.createLinearGradient(0, 0, 0, h);
-    gr.addColorStop(0.0, '#132838');
-    gr.addColorStop(1.0, '#0C1A26');
+    gr.addColorStop(0.0, '#1C3A52');
+    gr.addColorStop(1.0, '#122638');
     g.fillStyle = gr;
     g.fillRect(0, 0, w, h);
     g.strokeStyle = 'rgba(62, 118, 142, 0.25)';
@@ -1212,11 +1221,11 @@ export function physicsLab(E) {
   scene.add(particles.points);
 
   const lights = lightRig(scene, {
-    key: '#FFE7C8', keyI: 1.85, keyPos: [2.6, 3.9, 3.3],
-    fillCol: '#B0CBE8', fillI: 0.76, fillPos: [-2.6, 2.0, 3.6],
-    rimCol: '#C8984A', rimI: 0.58, rimPos: [-3.0, 2.6, -2.5],
-    accentCol: '#42A4BA', accentI: 0.46, accentPos: [2.8, 2.8, -2.4],
-    sky: '#7E9DBE', ground: '#141B24', hemiI: 0.48,
+    key: '#FFE9CC', keyI: 2.82, keyPos: [2.6, 3.9, 3.3],
+    fillCol: '#B6D2F0', fillI: 1.32, fillPos: [-2.6, 2.0, 3.6],
+    rimCol: '#D2A254', rimI: 0.84, rimPos: [-3.0, 2.6, -2.5],
+    accentCol: '#48AEC4', accentI: 0.64, accentPos: [2.8, 2.8, -2.4],
+    sky: '#92B2D4', ground: '#223044', hemiI: 0.84,
     shadowBox: 3.4, target: [0, 1.1, 0],
   });
 
@@ -1237,7 +1246,7 @@ export function physicsLab(E) {
 export function oceanAbyss(E) {
   const scene = new THREE.Scene();
   scene.environment = E.setEnvMood ? E.setEnvMood('ocean') : E.envMap;
-  scene.environmentIntensity = 0.38;
+  scene.environmentIntensity = 0.58;
   scene.background = canvasTex(64, 512, (g, w, h) => {
     const gr = g.createLinearGradient(0, 0, 0, h);
     gr.addColorStop(0.0, '#0F5074');
@@ -1263,12 +1272,12 @@ export function oceanAbyss(E) {
   fGeo.computeVertexNormals();
   fGeo.setAttribute('uv2', fGeo.attributes.uv);
   // Pre-compensated sRGB hexes account for pbr.js writing linear Color bytes to an SRGB canvas texture
-  const floorMat = pbrMaterial('volcanic', { color: '#648096', roughness: 0.82, metalness: 0.08, repeat: [6, 6], bump: 3.4, normalScale: 1.25, envMapIntensity: 0.30 });
+  const floorMat = pbrMaterial('volcanic', { color: '#648096', roughness: 0.80, metalness: 0.08, repeat: [6, 6], bump: 3.4, normalScale: 1.25, envMapIntensity: 0.48 });
   const floor = new THREE.Mesh(fGeo, floorMat);
   floor.receiveShadow = true;
   scene.add(floor);
 
-  const rockM = pbrMaterial('volcanic', { color: '#5B768B', roughness: 0.88, metalness: 0.06, repeat: [2, 2], bump: 3.0, envMapIntensity: 0.28 });
+  const rockM = pbrMaterial('volcanic', { color: '#5B768B', roughness: 0.86, metalness: 0.06, repeat: [2, 2], bump: 3.0, envMapIntensity: 0.46 });
   [
     [-1.85, 0.25, -2.4, 0.65], [1.95, 0.35, -2.6, 0.72],
     [-0.95, 0.12, -3.5, 0.85], [1.1, 0.18, -3.8, 0.60],
@@ -1366,11 +1375,11 @@ export function oceanAbyss(E) {
   scene.add(bubbles.points, snow.points);
 
   const lights = lightRig(scene, {
-    key: '#94D4E8', keyI: 1.95, keyPos: [1.8, 5.2, 2.8],
-    fillCol: '#56A2BE', fillI: 0.90, fillPos: [-2.8, 2.0, 3.4],
-    rimCol: '#3CC2B8', rimI: 0.66, rimPos: [-2.4, 2.4, -2.8],
-    accentCol: '#CC6E42', accentI: 0.42, accentPos: [2.4, 0.8, -3.2],
-    sky: '#4C9CC2', ground: '#0B2438', hemiI: 0.64,
+    key: '#9AD8EC', keyI: 2.66, keyPos: [1.8, 5.2, 2.8],
+    fillCol: '#60B0CC', fillI: 1.24, fillPos: [-2.8, 2.0, 3.4],
+    rimCol: '#44C8BE', rimI: 0.86, rimPos: [-2.4, 2.4, -2.8],
+    accentCol: '#D27448', accentI: 0.56, accentPos: [2.4, 0.8, -3.2],
+    sky: '#5EB0D4', ground: '#14344E', hemiI: 0.80,
     shadowBox: 3.4, target: [0, 1.1, 0],
   });
 
@@ -1394,7 +1403,7 @@ export function oceanAbyss(E) {
 export function kitchen(E) {
   const scene = new THREE.Scene();
   scene.environment = E.setEnvMood ? E.setEnvMood('golden') : E.envMap;
-  scene.environmentIntensity = 0.32;
+  scene.environmentIntensity = 0.56;
   scene.background = new THREE.Color('#D8CBB8');
   scene.fog = new THREE.Fog('#D8CBB8', 8, 20);
   const floor = FX.texturedFloor({ preset: 'wood', color: '#CFA984', size: 14, repeat: [4, 4], roughness: 0.62, metalness: 0.04, clearcoat: 0.12 });
@@ -1433,7 +1442,7 @@ export function kitchen(E) {
     const l = shadowed(new THREE.Mesh(new THREE.SphereGeometry(0.07, 16, 12), std('#4E8442', 0.58)));
     l.scale.set(0.6, 1.6, 0.4); l.position.set(1.5 + Math.sin(i * 2.4) * 0.08, 1.33 + (i % 3) * 0.04, -1.7 + Math.cos(i * 2.4) * 0.08); l.rotation.z = Math.sin(i * 2.4) * 0.7; scene.add(l);
   }
-  const L = lightRig(scene, { key: '#FFE0B8', keyI: 1.92, keyPos: [2.6, 3.2, -4], fillCol: '#E6DACC', fillI: 0.84, fillPos: [-1, 2.5, 4], target: [0.3, 0.8, 0], rimCol: '#B6C9E4', rimI: 0.50, hemiI: 0.52, shadowBox: 3.2 });
+  const L = lightRig(scene, { key: '#FFE2BA', keyI: 2.68, keyPos: [2.6, 3.2, -4], fillCol: '#EAE0D2', fillI: 1.26, fillPos: [-1, 2.5, 4], target: [0.3, 0.8, 0], rimCol: '#BDD0EA', rimI: 0.78, hemiI: 0.78, shadowBox: 3.2 });
   const dust = FX.particleSystem({ count: 45, mode: 'embers', color: '#D4C0A0', size: 0.012, spread: [3.2, 2.2, 2.6], center: [0.2, 1.4, -0.4], speed: 0.16 });
   if (dust.mat) { dust.mat.blending = THREE.NormalBlending; dust.mat.opacity = 0.20; }
   scene.add(dust.points);
@@ -1486,10 +1495,10 @@ export function xrayMaterial(color = '#44B8D4', strength = 1) {
 
 function diagnosticBulkheadTex() {
   return canvasTex(512, 512, (g, w, h) => {
-    g.fillStyle = '#050C16';
+    g.fillStyle = '#122338';
     g.fillRect(0, 0, w, h);
-    // Subtle dark structural framing bays
-    g.strokeStyle = 'rgba(34, 68, 90, 0.36)';
+    // Crisp dark blue-slate structural framing bays
+    g.strokeStyle = 'rgba(62, 114, 146, 0.44)';
     g.lineWidth = 2;
     for (let x = 0; x <= w; x += 128) {
       g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke();
@@ -1516,34 +1525,36 @@ function diagnosticBulkheadTex() {
 export function xrayStage(E) {
   const scene = new THREE.Scene();
   scene.environment = E.setEnvMood ? E.setEnvMood('lab') : E.envMap;
-  scene.environmentIntensity = 0.26;
+  scene.environmentIntensity = 0.52;
   scene.background = canvasTex(64, 512, (g, w, h) => {
     const gr = g.createLinearGradient(0, 0, 0, h);
-    gr.addColorStop(0.0, '#030812');
-    gr.addColorStop(0.50, '#061322');
-    gr.addColorStop(1.0, '#02060C');
+    gr.addColorStop(0.0, '#081426');
+    gr.addColorStop(0.50, '#0F2640');
+    gr.addColorStop(1.0, '#081424');
     g.fillStyle = gr;
     g.fillRect(0, 0, w, h);
   }, [1, 1], false);
-  scene.fog = new THREE.FogExp2('#040B16', 0.048);
+  scene.fog = new THREE.FogExp2('#0A1C32', 0.028);
 
-  // Calm precision studio lighting so Tony's opaque head & internal organs keep razor-sharp definition
+  // Normal clean studio lighting so Tony's opaque head, navy tee & internal organs keep crisp definition
   const lights = lightRig(scene, {
-    key: '#E2F0FA', keyI: 1.62, keyPos: [2.2, 3.6, 3.3],
-    fillCol: '#9CC2E0', fillI: 0.72, fillPos: [-2.4, 2.1, 3.5],
-    rimCol: '#42A8C2', rimI: 0.52, rimPos: [-2.2, 2.6, -2.8],
-    accentCol: '#56A4BE', accentI: 0.36, accentPos: [2.4, 2.4, -2.4],
-    sky: '#6498B8', ground: '#081320', hemiI: 0.46,
+    key: '#E6F2FC', keyI: 2.58, keyPos: [2.2, 3.6, 3.3],
+    fillCol: '#A8CCEA', fillI: 1.18, fillPos: [-2.4, 2.1, 3.5],
+    rimCol: '#48B0CA', rimI: 0.78, rimPos: [-2.2, 2.6, -2.8],
+    accentCol: '#5EACC6', accentI: 0.54, accentPos: [2.4, 2.4, -2.4],
+    sky: '#7AB0D0', ground: '#14263A', hemiI: 0.74,
     shadowBox: 3.0, target: [0, 1.15, 0],
   });
 
-  const floor = FX.texturedFloor({ preset: 'labFloor', color: '#101F2E', size: 22, repeat: [8, 8], roughness: 0.62, metalness: 0.28, clearcoat: 0.12 });
+  // Pre-compensated sRGB hexes target crisp slate CT bay floor #1E334C / side ribs #263B54
+  const floor = FX.texturedFloor({ preset: 'labFloor', color: '#607C94', size: 22, repeat: [8, 8], roughness: 0.58, metalness: 0.28, clearcoat: 0.12 });
+  floor.material.envMapIntensity = 0.54;
   scene.add(floor);
-  const grid = draftingGridOverlay({ color: '#266A80', accent: '#367E92', size: 16, major: 0.8, minor: 0.2, radiusFade: 6.5, opacity: 0.24 });
+  const grid = draftingGridOverlay({ color: '#34849C', accent: '#4498B0', size: 16, major: 0.8, minor: 0.2, radiusFade: 6.5, opacity: 0.28 });
   scene.add(grid.mesh);
 
-  // Dark matte diagnostic bay bulkhead & architectural side ribs (ZERO bright halo rings!)
-  const ribMat = pbrMaterial('brushedDark', { color: '#162230', roughness: 0.56, metalness: 0.62, clearcoat: 0.10, envMapIntensity: 0.24 });
+  // Matte blue-slate diagnostic bay bulkhead & architectural side ribs (ZERO bright halo rings!)
+  const ribMat = pbrMaterial('brushedDark', { color: '#6C849B', roughness: 0.52, metalness: 0.56, clearcoat: 0.10, envMapIntensity: 0.56 });
   const bulkhead = new THREE.Mesh(
     new THREE.PlaneGeometry(5.6, 4.2),
     new THREE.MeshStandardMaterial({ map: diagnosticBulkheadTex(), roughness: 0.86, metalness: 0.18 }),
@@ -2731,7 +2742,7 @@ export function insides() {
 export function vessel(E) {
   const scene = new THREE.Scene();
   scene.environment = E.setEnvMood ? E.setEnvMood('night') : E.envMap;
-  scene.environmentIntensity = 0.34;
+  scene.environmentIntensity = 0.38;
   scene.background = new THREE.Color('#320810');
   scene.fog = new THREE.FogExp2('#320810', 0.062);
 
