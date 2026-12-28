@@ -226,6 +226,34 @@
       "reply_id": "UgzFu0xrdprCm7cKNxN4AaABAg.AelXWn4dOfLAelpoVGO9Lz",
       "reply_text": "Some scientists actually think it could be a primordial black hole the size of a grapefruit! It would still have the mass of 5-10 Earths. \ud83c\udf0c",
       "replied_at": "2026-12-23T18:59:18.487957+00:00"
+    },
+    "Ugxt3GU6BkbfuJDS6YN4AaABAg": {
+      "video_id": "tCcKUK5HXpo",
+      "pile": "praise",
+      "reply_id": "Ugxt3GU6BkbfuJDS6YN4AaABAg.AexEKlOvi1PAexN4V5HIhP",
+      "reply_text": "Glad you enjoyed the paradoxical undressing breakdown! \u2744\ufe0f",
+      "replied_at": "2026-12-28T06:30:22.330569+00:00"
+    },
+    "UgyEVrUPXc4gLwPotSR4AaABAg": {
+      "video_id": "_4IpBhpgtoI",
+      "pile": "praise",
+      "reply_id": "UgyEVrUPXc4gLwPotSR4AaABAg.AexBG36CHGMAexN52MHPYb",
+      "reply_text": "Love that! It's wild imagining a grapefruit-sized object controlling the orbits of entire planets. \ud83c\udf0c",
+      "replied_at": "2026-12-28T06:30:26.953708+00:00"
+    },
+    "Ugwcw1M0tyg7ODAjYCh4AaABAg": {
+      "video_id": "tCcKUK5HXpo",
+      "pile": "question",
+      "reply_id": "Ugwcw1M0tyg7ODAjYCh4AaABAg.AexAwJt46c7AexN6-tpoCx",
+      "reply_text": "It happens when failing nerves make the brain feel overheated, so the body sheds clothes to cool down. \u2744\ufe0f",
+      "replied_at": "2026-12-28T06:30:34.950985+00:00"
+    },
+    "UgyaR8ES_pAH9Kzzmk54AaABAg": {
+      "video_id": "tCcKUK5HXpo",
+      "pile": "praise",
+      "reply_id": "UgyaR8ES_pAH9Kzzmk54AaABAg.AexAa9iTeogAexN6cs-Vpu",
+      "reply_text": "Nature\u2019s logic gets really weird when the body hits its limit. \u2744\ufe0f",
+      "replied_at": "2026-12-28T06:30:39.869132+00:00"
     }
   },
   "question_ideas": [
@@ -235,6 +263,13 @@
       "question": "Are we sure thats not some weird black hole like thing cuz i thought that it was smaller then pluto",
       "topic_idea": "Could Planet Nine be a grapefruit-sized black hole?",
       "asked_at": "2026-12-23T18:59:17.924388+00:00"
+    },
+    {
+      "thread_id": "Ugwcw1M0tyg7ODAjYCh4AaABAg",
+      "video_id": "tCcKUK5HXpo",
+      "question": "A saw it everywhere\nNot got to know the real reason.",
+      "topic_idea": "Why hypothermia makes you feel hot",
+      "asked_at": "2026-12-28T06:30:34.052817+00:00"
     }
   ]
 }
