@@ -1,7 +1,8 @@
-// High-detail 3D Studio Hero Rigs & Holographic Prop Plate Loader for Deep Dive V7 (@thetonylab).
-// All components animate purely as functions of film/shot time t so seeking & parallel Chromium chunks stay frame-exact.
+// High-detail 3D Studio Hero Rigs & Display Frame Loader — Deep Dive V8 (@thetonylab).
+// Calibrated zero-glare Marvel What If...? / precision industrial detailing.
+// All components animate purely as functions of time t so seeking & parallel Chromium chunks stay frame-exact.
 import * as THREE from 'three';
-import { pbrMaterial, sssMaterial, proceduralMaps, loadSpriteTextures } from './pbr.js';
+import { pbrMaterial, proceduralMaps, loadSpriteTextures } from './pbr.js';
 import { lightRig } from './engine.js';
 import * as FX from './fx3d.js';
 
@@ -48,53 +49,79 @@ function detHash(a, b = 0, c = 0) {
   return v - Math.floor(v);
 }
 
+function makeCanvasTex(w, h, draw) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
 /**
- * Place a preloaded PNG cutout inside a glowing 3D holographic pedestal display frame by default.
- * Falls back to a smooth faceted holographic crystal prism with pedestal orbit ring if texture is missing.
+ * Place a preloaded PNG cutout inside a crisp dark metallic/thin-cyan bezel display frame (zero neon glare).
+ * Falls back to a precision faceted dark-glass octahedron with brushed orbital ring if texture is missing.
  */
 export function billboardProp(name, {
   height = 1.15,
   pos = [0, 1.0, 0],
-  rimCol = '#4FD1E8',
-  accentCol = '#FFD43B',
+  rimCol = '#3A8FA4',
+  accentCol = '#B5923C',
   hologramFrame = true,
 } = {}) {
   const tex = getLoadedTexture(name);
   const grp = new THREE.Group();
   grp.position.set(...pos);
 
-  const glowM = new THREE.MeshBasicMaterial({ color: new THREE.Color(rimCol).multiplyScalar(1.85) });
-  const accentM = new THREE.MeshBasicMaterial({ color: new THREE.Color(accentCol).multiplyScalar(1.55) });
-  const frameMetal = pbrMaterial('brushedDark', { color: '#1F2F45', roughness: 0.28, metalness: 0.78, clearcoat: 0.5 });
+  const frameMetal = pbrMaterial('brushedDark', { color: '#1B2635', roughness: 0.44, metalness: 0.72, clearcoat: 0.14, envMapIntensity: 0.30 });
+  const trimSteel = pbrMaterial('metal', { color: '#46586C', roughness: 0.38, metalness: 0.80, envMapIntensity: 0.32 });
+  const rimAccentM = new THREE.MeshStandardMaterial({
+    color: rimCol,
+    emissive: rimCol,
+    emissiveIntensity: 0.18,
+    roughness: 0.42,
+    metalness: 0.45,
+  });
+  const secAccentM = new THREE.MeshStandardMaterial({
+    color: accentCol,
+    emissive: accentCol,
+    emissiveIntensity: 0.16,
+    roughness: 0.44,
+    metalness: 0.45,
+  });
 
   let scanShader = null;
   let orbitRing = null;
   let corePrism = null;
 
   if (!tex) {
-    // Smooth faceted holographic crystal prism fallback with pedestal ring
     const prismR = height * 0.25;
     corePrism = new THREE.Mesh(
       new THREE.OctahedronGeometry(prismR, 2),
-      sssMaterial('#199EC8', { sheenColor: '#A8F6FF', emissive: '#0B6E8E', emissiveIntensity: 0.28, roughness: 0.14, transmission: 0.62, thickness: 0.45, opacity: 0.92 }),
+      new THREE.MeshStandardMaterial({
+        color: '#1E6E8A',
+        emissive: '#0E3A4C',
+        emissiveIntensity: 0.16,
+        roughness: 0.34,
+        metalness: 0.38,
+        transparent: true,
+        opacity: 0.84,
+      }),
     );
     grp.add(corePrism);
-    orbitRing = new THREE.Mesh(
-      new THREE.TorusGeometry(prismR * 1.48, 0.011, 10, 56),
-      glowM,
-    );
+    orbitRing = new THREE.Mesh(new THREE.TorusGeometry(prismR * 1.48, 0.0085, 10, 56), rimAccentM);
     orbitRing.rotation.x = Math.PI * 0.42;
     grp.add(orbitRing);
     if (hologramFrame) {
       const ped = new THREE.Mesh(new THREE.CylinderGeometry(prismR * 1.2, prismR * 1.45, 0.08, 32), frameMetal);
       ped.position.y = -height * 0.42;
       grp.add(ped);
-      const pedRing = new THREE.Mesh(new THREE.TorusGeometry(prismR * 1.22, 0.009, 8, 48), accentM);
+      const pedRing = new THREE.Mesh(new THREE.TorusGeometry(prismR * 1.22, 0.0055, 8, 48), secAccentM);
       pedRing.rotation.x = Math.PI / 2;
       pedRing.position.y = -height * 0.375;
       grp.add(pedRing);
-      const cone = FX.lightCone({ color: rimCol, radiusTop: prismR * 1.15, radiusBottom: prismR * 0.65, height: height * 0.42, opacity: 0.18, pos: [0, 0.02, 0] });
-      grp.add(cone);
     }
     grp.update = (t = 0) => {
       corePrism.rotation.y = t * 0.9;
@@ -114,8 +141,8 @@ export function billboardProp(name, {
       map: tex,
       transparent: true,
       alphaTest: 0.14,
-      roughness: 0.38,
-      metalness: 0.06,
+      roughness: 0.54,
+      metalness: 0.04,
       side: THREE.DoubleSide,
     }),
   );
@@ -127,7 +154,8 @@ export function billboardProp(name, {
   if (hologramFrame) {
     const fw = w + 0.14;
     const fh = height + 0.14;
-    // Translucent cyan holographic glass backing with faint scanlines
+
+    // Smoked dark glass display backing with subtle fine horizontal scan lines (NormalBlending, zero glare!)
     scanShader = new THREE.ShaderMaterial({
       uniforms: { uCol: { value: new THREE.Color(rimCol) }, uTime: { value: 0 } },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -136,51 +164,62 @@ export function billboardProp(name, {
         uniform float uTime;
         varying vec2 vUv;
         void main() {
-          float scan = 0.72 + 0.28 * sin(vUv.y * 120.0 - uTime * 5.0);
-          float edge = max(max(smoothstep(0.06, 0.0, vUv.x), smoothstep(0.94, 1.0, vUv.x)),
-                           max(smoothstep(0.06, 0.0, vUv.y), smoothstep(0.94, 1.0, vUv.y)));
-          float a = (0.09 + edge * 0.36) * scan;
-          gl_FragColor = vec4(uCol * (1.25 * a + edge * 0.4), clamp(a, 0.0, 0.65));
+          float scan = 0.85 + 0.15 * sin(vUv.y * 140.0 - uTime * 3.2);
+          float edge = max(max(smoothstep(0.028, 0.0, vUv.x), smoothstep(0.972, 1.0, vUv.x)),
+                           max(smoothstep(0.028, 0.0, vUv.y), smoothstep(0.972, 1.0, vUv.y)));
+          vec3 base = vec3(0.035, 0.06, 0.095);
+          vec3 col = mix(base, uCol * 0.72, edge * 0.75) * scan;
+          float a = clamp(0.42 + edge * 0.36, 0.0, 0.78);
+          gl_FragColor = vec4(col, a);
         }
       `,
       transparent: true,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
       side: THREE.DoubleSide,
     });
     const backGlass = new THREE.Mesh(new THREE.PlaneGeometry(fw, fh), scanShader);
-    backGlass.position.z = -0.02;
+    backGlass.position.z = -0.018;
     grp.add(backGlass);
 
-    // 4 illuminated L-bracket corner mounts
-    const brLen = Math.min(fw, fh) * 0.18;
-    const brThk = 0.018;
+    // Full sleek dark gunmetal perimeter bezel
+    const bzT = 0.024;
+    const bzD = 0.038;
+    const topRail = new THREE.Mesh(new THREE.BoxGeometry(fw + bzT * 2, bzT, bzD), frameMetal);
+    topRail.position.set(0, fh * 0.5 + bzT * 0.5, 0);
+    const botRail = topRail.clone();
+    botRail.position.y = -fh * 0.5 - bzT * 0.5;
+    const leftRail = new THREE.Mesh(new THREE.BoxGeometry(bzT, fh, bzD), frameMetal);
+    leftRail.position.set(-fw * 0.5 - bzT * 0.5, 0, 0);
+    const rightRail = leftRail.clone();
+    rightRail.position.x = fw * 0.5 + bzT * 0.5;
+    grp.add(topRail, botRail, leftRail, rightRail);
+
+    // 4 machined titanium L-bracket corner mounts with calm thin inner accent tick
+    const brLen = Math.min(fw, fh) * 0.14;
+    const brThk = 0.012;
     for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
-      const hBar = new THREE.Mesh(new THREE.BoxGeometry(brLen, brThk, 0.032), sx * sy > 0 ? glowM : accentM);
-      hBar.position.set(sx * (fw * 0.5 - brLen * 0.5), sy * fh * 0.5, 0.0);
-      const vBar = new THREE.Mesh(new THREE.BoxGeometry(brThk, brLen, 0.032), glowM);
-      vBar.position.set(sx * fw * 0.5, sy * (fh * 0.5 - brLen * 0.5), 0.0);
-      grp.add(hBar, vBar);
+      const hBar = new THREE.Mesh(new THREE.BoxGeometry(brLen, brThk, 0.044), trimSteel);
+      hBar.position.set(sx * (fw * 0.5 - brLen * 0.5 + 0.012), sy * (fh * 0.5 + 0.012), 0.002);
+      const vBar = new THREE.Mesh(new THREE.BoxGeometry(brThk, brLen, 0.044), trimSteel);
+      vBar.position.set(sx * (fw * 0.5 + 0.012), sy * (fh * 0.5 - brLen * 0.5 + 0.012), 0.002);
+      const pip = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.006, 0.008), sx * sy > 0 ? rimAccentM : secAccentM);
+      pip.position.set(sx * (fw * 0.5 - 0.015), sy * (fh * 0.5 + 0.012), 0.026);
+      grp.add(hBar, vBar, pip);
     }
 
-    // Bottom holographic emitter pedestal strip + upward projection light veil
-    const pedW = Math.max(0.45, fw * 0.86);
-    const ped = new THREE.Mesh(new THREE.BoxGeometry(pedW, 0.065, 0.18), frameMetal);
-    ped.position.set(0, -fh * 0.5 - 0.065, 0);
+    // Beveled dark gunmetal mounting tray base with recessed calm LED accent groove
+    const pedW = Math.max(0.45, fw * 0.88);
+    const ped = new THREE.Mesh(new THREE.BoxGeometry(pedW, 0.064, 0.16), frameMetal);
+    ped.position.set(0, -fh * 0.5 - 0.062, 0);
     grp.add(ped);
-    const emitBar = new THREE.Mesh(new THREE.BoxGeometry(pedW * 0.9, 0.012, 0.04), glowM);
-    emitBar.position.set(0, -fh * 0.5 - 0.03, 0.06);
+    const emitBar = new THREE.Mesh(new THREE.BoxGeometry(pedW * 0.84, 0.007, 0.016), rimAccentM);
+    emitBar.position.set(0, -fh * 0.5 - 0.032, 0.072);
     grp.add(emitBar);
-    const veil = new THREE.Mesh(
-      new THREE.PlaneGeometry(fw * 0.92, 0.14),
-      new THREE.MeshBasicMaterial({ color: rimCol, transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
-    );
-    veil.position.set(0, -fh * 0.5 + 0.04, 0.0);
-    grp.add(veil);
   } else {
     const halo = new THREE.Mesh(
       new THREE.CircleGeometry(Math.max(w, height) * 0.48, 32),
-      new THREE.MeshBasicMaterial({ color: rimCol, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false }),
+      new THREE.MeshBasicMaterial({ color: rimCol, transparent: true, opacity: 0.08, blending: THREE.NormalBlending, depthWrite: false }),
     );
     halo.position.z = -0.06;
     grp.add(halo);
@@ -195,29 +234,29 @@ export function billboardProp(name, {
 /**
  * Place a generated 3D diorama / media plate in the scene background (replaces flat black voids).
  */
-export function backdropPlate(name, { pos = [0, 1.4, -3.8], width = 4.6, height = 4.6, tint = '#D9E8F5' } = {}) {
+export function backdropPlate(name, { pos = [0, 1.4, -3.8], width = 4.6, height = 4.6, tint = '#D0DFED' } = {}) {
   const tex = getLoadedTexture(name);
   if (!tex) return null;
   const m = new THREE.Mesh(
     new THREE.PlaneGeometry(width, height),
-    new THREE.MeshStandardMaterial({ map: tex, color: tint, roughness: 0.85, metalness: 0.0 }),
+    new THREE.MeshStandardMaterial({ map: tex, color: tint, roughness: 0.88, metalness: 0.0 }),
   );
   m.position.set(...pos);
   return m;
 }
 
 /**
- * Native 3D DNA Double Helix with smooth twisted tube backbones, SSS phosphate beads, color-coded base-pair rungs,
- * central hydrogen bond nodes, and pure time-driven pulse highlight.
+ * Native 3D DNA Double Helix — sculpted matte-satin phosphate beads, color-coded base rungs,
+ * calm pearl hydrogen bonds & subtle pulse (zero neon whiteout glare).
  */
 export function dnaHelix({
   height = 1.48,
   radius = 0.24,
   turns = 2.4,
   pairs = 18,
-  colA = '#18B6DC',
-  colB = '#F0A418',
-  rungCols = ['#20C4E8', '#E84862', '#1ED6A8', '#F2B422'],
+  colA = '#268CA8',
+  colB = '#B8882C',
+  rungCols = ['#2C98B4', '#B43E52', '#26947A', '#BC9230'],
 } = {}) {
   const grp = new THREE.Group();
   const sampleN = 64;
@@ -229,18 +268,22 @@ export function dnaHelix({
     ptsA.push(new THREE.Vector3(Math.cos(ang) * radius, y, Math.sin(ang) * radius));
     ptsB.push(new THREE.Vector3(Math.cos(ang + Math.PI) * radius, y, Math.sin(ang + Math.PI) * radius));
   }
-  const matA = sssMaterial(colA, { sheenColor: '#B8F6FF', emissive: colA, emissiveIntensity: 0.24, roughness: 0.2, transmission: 0.28, thickness: 0.14 });
-  const matB = sssMaterial(colB, { sheenColor: '#FFF0B8', emissive: colB, emissiveIntensity: 0.24, roughness: 0.2, transmission: 0.28, thickness: 0.14 });
+  const matA = new THREE.MeshPhysicalMaterial({
+    color: colA, emissive: colA, emissiveIntensity: 0.12, roughness: 0.38, metalness: 0.12, clearcoat: 0.28, clearcoatRoughness: 0.36,
+  });
+  const matB = new THREE.MeshPhysicalMaterial({
+    color: colB, emissive: colB, emissiveIntensity: 0.12, roughness: 0.38, metalness: 0.12, clearcoat: 0.28, clearcoatRoughness: 0.36,
+  });
   const strandA = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ptsA), 72, 0.022, 12, false), matA);
   const strandB = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ptsB), 72, 0.022, 12, false), matB);
   strandA.castShadow = strandB.castShadow = true;
   grp.add(strandA, strandB);
 
-  const beadGeo = new THREE.SphereGeometry(0.033, 14, 12);
-  const halfRungGeo = new THREE.CylinderGeometry(0.012, 0.012, radius * 0.96, 10);
+  const beadGeo = new THREE.SphereGeometry(0.034, 16, 12);
+  const halfRungGeo = new THREE.CylinderGeometry(0.012, 0.012, radius * 0.96, 12);
   halfRungGeo.rotateZ(Math.PI / 2);
-  const bondGeo = new THREE.SphereGeometry(0.018, 12, 10);
-  const bondM = new THREE.MeshBasicMaterial({ color: new THREE.Color('#FFFFFF').multiplyScalar(1.6) });
+  const bondGeo = new THREE.SphereGeometry(0.017, 12, 10);
+  const bondM = new THREE.MeshStandardMaterial({ color: '#C6D8E4', emissive: '#6A8A9C', emissiveIntensity: 0.08, roughness: 0.44 });
 
   const rungs = [];
   for (let i = 0; i < pairs; i++) {
@@ -253,8 +296,8 @@ export function dnaHelix({
 
     const c1 = rungCols[i % rungCols.length];
     const c2 = rungCols[(i + 2) % rungCols.length];
-    const rm1 = new THREE.MeshPhysicalMaterial({ color: c1, emissive: c1, emissiveIntensity: 0.35, roughness: 0.24, clearcoat: 0.8 });
-    const rm2 = new THREE.MeshPhysicalMaterial({ color: c2, emissive: c2, emissiveIntensity: 0.35, roughness: 0.24, clearcoat: 0.8 });
+    const rm1 = new THREE.MeshPhysicalMaterial({ color: c1, emissive: c1, emissiveIntensity: 0.12, roughness: 0.40, clearcoat: 0.24 });
+    const rm2 = new THREE.MeshPhysicalMaterial({ color: c2, emissive: c2, emissiveIntensity: 0.12, roughness: 0.40, clearcoat: 0.24 });
 
     const rL = new THREE.Mesh(halfRungGeo, rm1); rL.position.x = -radius * 0.48;
     const rR = new THREE.Mesh(halfRungGeo, rm2); rR.position.x = radius * 0.48;
@@ -271,7 +314,7 @@ export function dnaHelix({
     const wavePos = ((t * 0.48) % 1 + 1) % 1;
     for (const r of rungs) {
       const dist = Math.min(Math.abs(r.u - wavePos), 1 - Math.abs(r.u - wavePos));
-      const pulse = 0.28 + Math.exp(-Math.pow(dist / 0.14, 2)) * 1.15;
+      const pulse = 0.10 + Math.exp(-Math.pow(dist / 0.14, 2)) * 0.22;
       r.rm1.emissiveIntensity = pulse;
       r.rm2.emissiveIntensity = pulse;
     }
@@ -281,39 +324,39 @@ export function dnaHelix({
 }
 
 /**
- * Native 3D Black Hole Hero Rig: Event Horizon Core + Volumetric GLSL Accretion Disk +
- * Bent Gravitational Lensing Photon Halo + Faint Relativistic Polar Jets.
+ * Native 3D Black Hole Hero Rig: Crisp pitch-black event horizon, finely detailed amber/copper
+ * Doppler-streaked accretion disk (zero whiteout blowout!), subtle gravitational photon arc, and faint jets.
  */
 export function blackHoleCore({
   radius = 0.56,
-  diskCol = '#FF7B24',
-  innerCol = '#FFE7A8',
-  lensCol = '#6FE2FF',
+  diskCol = '#C8561A',
+  innerCol = '#E8A852',
+  lensCol = '#489AB8',
 } = {}) {
   const grp = new THREE.Group();
 
-  // Pitch-black event horizon core (depth-masks behind-horizon disk cleanly for unmistakable black hole!)
   const core = new THREE.Mesh(
     new THREE.SphereGeometry(radius * 0.62, 48, 36),
     new THREE.MeshBasicMaterial({ color: '#000000', depthWrite: true }),
   );
   core.renderOrder = 2;
   grp.add(core);
-  // Crisp thin golden grazing photon edge right outside horizon
+
+  // Fine grazing golden photon edge (restrained, crisp silhouette)
   const rimEdge = new THREE.Mesh(
-    new THREE.SphereGeometry(radius * 0.645, 48, 36),
+    new THREE.SphereGeometry(radius * 0.642, 48, 36),
     new THREE.ShaderMaterial({
       uniforms: { uRim: { value: new THREE.Color(innerCol) } },
       vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
-      fragmentShader: 'uniform vec3 uRim; varying vec3 vN, vV; void main(){ float ndv = clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0); float rim = pow(1.0 - ndv, 5.2); gl_FragColor = vec4(uRim * rim * 2.0, rim); }',
+      fragmentShader: 'uniform vec3 uRim; varying vec3 vN, vV; void main(){ float ndv = clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0); float rim = pow(1.0 - ndv, 6.0); gl_FragColor = vec4(uRim * 0.95, rim * 0.82); }',
       transparent: true,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
     }),
   );
   grp.add(rimEdge);
 
-  // Volumetric Doppler-streaked swirling accretion disk (parameterized by radius for any scale)
+  // Rich swirling dust-filament accretion disk (NormalBlending, sharp dark lanes, zero whiteout bloom!)
   const makeDiskMat = (outerC, innerC, innerR, outerR) => new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
@@ -331,46 +374,50 @@ export function blackHoleCore({
         float r = length(vPos.xy);
         float rn = clamp((r - uInnerR) / max(0.001, uOuterR - uInnerR), 0.0, 1.0);
         float ang = atan(vPos.y, vPos.x);
-        float swirl = sin(ang * 5.0 - rn * 18.0 + uTime * 3.8) * 0.5 + 0.5;
-        float fine = sin(ang * 13.0 - rn * 34.0 + uTime * 6.2) * 0.5 + 0.5;
-        float doppler = 0.72 + 0.42 * cos(ang + 0.45);
-        float band = smoothstep(0.0, 0.10, rn) * (1.0 - smoothstep(0.62, 1.0, rn));
-        float streak = mix(0.45, 1.0, swirl * 0.65 + fine * 0.35);
-        vec3 col = mix(uInner * 2.2, uOuter * 1.45, pow(max(rn, 0.0001), 0.72)) * doppler * streak;
-        float a = clamp(band * streak * 1.05, 0.0, 0.95);
+        float swirl = sin(ang * 5.0 - rn * 20.0 + uTime * 3.2) * 0.5 + 0.5;
+        float fine = sin(ang * 15.0 - rn * 42.0 + uTime * 5.1) * 0.5 + 0.5;
+        float dust = sin(ang * 9.0 + rn * 28.0 - uTime * 1.8) * 0.5 + 0.5;
+        float doppler = 0.68 + 0.34 * cos(ang + 0.45);
+        float band = smoothstep(0.0, 0.08, rn) * (1.0 - smoothstep(0.64, 1.0, rn));
+        float streak = mix(0.28, 1.0, swirl * 0.55 + fine * 0.30 + dust * 0.15);
+        vec3 deepRed = uOuter * 0.42;
+        vec3 col = mix(uInner * 1.02, mix(uOuter * 0.96, deepRed, smoothstep(0.55, 0.95, rn)), pow(max(rn, 0.0001), 0.65)) * doppler * (0.65 + 0.42 * streak);
+        float a = clamp(band * (0.35 + streak * 0.68), 0.0, 0.92);
         gl_FragColor = vec4(col, a);
       }
     `,
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    blending: THREE.NormalBlending,
     side: THREE.DoubleSide,
   });
 
   const diskIn = radius * 0.65, diskOut = radius * 2.38;
   const diskMat = makeDiskMat(diskCol, innerCol, diskIn, diskOut);
-  const disk = new THREE.Mesh(new THREE.RingGeometry(diskIn, diskOut, 96, 4), diskMat);
+  const disk = new THREE.Mesh(new THREE.RingGeometry(diskIn, diskOut, 96, 6), diskMat);
   disk.rotation.set(Math.PI * 0.43, 0.12, 0.08);
   grp.add(disk);
 
-  // Gravitational-lensing vertical bent photon halo (reads unmistakably from front + 3/4 views)
   const lensing = new THREE.Group();
   lensing.position.z = -radius * 0.06;
-  const lensIn = radius * 0.65, lensOut = radius * 1.18;
+  const lensIn = radius * 0.65, lensOut = radius * 1.16;
   const lensMat = makeDiskMat(diskCol, innerCol, lensIn, lensOut);
-  const lensRing = new THREE.Mesh(new THREE.RingGeometry(lensIn, lensOut, 72, 2), lensMat);
+  const lensRing = new THREE.Mesh(new THREE.RingGeometry(lensIn, lensOut, 72, 3), lensMat);
   lensing.add(lensRing);
   const crispPhotonRing = new THREE.Mesh(
-    new THREE.TorusGeometry(radius * 0.66, radius * 0.02, 12, 72),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(innerCol).multiplyScalar(1.9), transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }),
+    new THREE.TorusGeometry(radius * 0.66, radius * 0.015, 10, 72),
+    new THREE.MeshBasicMaterial({ color: innerCol, transparent: true, opacity: 0.72, blending: THREE.NormalBlending, depthWrite: false }),
   );
   lensing.add(crispPhotonRing);
   grp.add(lensing);
 
-  // Faint relativistic cyan polar jet cones
+  // Subtle translucent polar jet wisps (NO bright lightCone shafts)
   const jets = new THREE.Group();
-  const jTop = FX.lightCone({ color: lensCol, radiusTop: radius * 0.28, radiusBottom: radius * 0.05, height: radius * 2.6, opacity: 0.22, pos: [0, radius * 2.6, 0] });
-  const jBot = FX.lightCone({ color: lensCol, radiusTop: radius * 0.05, radiusBottom: radius * 0.28, height: radius * 2.6, opacity: 0.22, pos: [0, -radius * 0.2, 0] });
+  const jetMat = new THREE.MeshBasicMaterial({ color: lensCol, transparent: true, opacity: 0.06, blending: THREE.NormalBlending, depthWrite: false, side: THREE.DoubleSide });
+  const jTop = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.22, radius * 0.04, radius * 2.2, 20, 1, true), jetMat);
+  jTop.position.y = radius * 1.5;
+  const jBot = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.04, radius * 0.22, radius * 2.2, 20, 1, true), jetMat);
+  jBot.position.y = -radius * 1.5;
   jets.add(jTop, jBot);
   jets.rotation.z = -0.1;
   grp.add(jets);
@@ -385,13 +432,13 @@ export function blackHoleCore({
 }
 
 /**
- * Native 3D Deterministic Lightning Arc Rig using pooled glowing cylinder segments (zero GC jitter, frame-exact).
+ * Native 3D Deterministic Lightning Arc Rig — sharp graphic Marvel comic bolt cores without bloom glare.
  */
 export function lightningArc({
   from = [0, 1.85, 0],
   to = [0, 0.15, 0],
-  color = '#6EEBFF',
-  coreCol = '#FFFFFF',
+  color = '#48B8D4',
+  coreCol = '#DFF6FC',
   branches = 3,
   segments = 16,
   jitter = 0.14,
@@ -401,27 +448,25 @@ export function lightningArc({
   const pB = new THREE.Vector3(...to);
   const up = new THREE.Vector3(0, 1, 0);
 
-  const coreM = new THREE.MeshBasicMaterial({ color: new THREE.Color(coreCol).multiplyScalar(2.6), transparent: true, opacity: 0.96, blending: THREE.AdditiveBlending, depthWrite: false });
-  const glowM = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(1.9), transparent: true, opacity: 0.52, blending: THREE.AdditiveBlending, depthWrite: false });
+  const coreM = new THREE.MeshBasicMaterial({ color: coreCol, transparent: true, opacity: 0.92, blending: THREE.NormalBlending, depthWrite: false });
+  const glowM = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.34, blending: THREE.NormalBlending, depthWrite: false });
 
   const makeSegPair = (rCore, rGlow) => {
-    const cg = new THREE.CylinderGeometry(rCore, rCore, 1, 6);
-    const gg = new THREE.CylinderGeometry(rGlow, rGlow, 1, 6);
-    const cm = new THREE.Mesh(cg, coreM);
-    const gm = new THREE.Mesh(gg, glowM);
+    const cm = new THREE.Mesh(new THREE.CylinderGeometry(rCore, rCore, 1, 6), coreM);
+    const gm = new THREE.Mesh(new THREE.CylinderGeometry(rGlow, rGlow, 1, 6), glowM);
     grp.add(cm, gm);
     return { cm, gm };
   };
 
-  const mainSegs = Array.from({ length: segments }, () => makeSegPair(0.008, 0.024));
+  const mainSegs = Array.from({ length: segments }, () => makeSegPair(0.007, 0.018));
   const branchSegs = [];
   for (let b = 0; b < branches; b++) {
-    branchSegs.push(Array.from({ length: 5 }, () => makeSegPair(0.0045, 0.015)));
+    branchSegs.push(Array.from({ length: 5 }, () => makeSegPair(0.004, 0.011)));
   }
 
-  const originOrb = new THREE.Mesh(new THREE.SphereGeometry(0.065, 16, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(2.4), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const originOrb = new THREE.Mesh(new THREE.SphereGeometry(0.046, 16, 12), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.62, blending: THREE.NormalBlending, depthWrite: false }));
   originOrb.position.copy(pA);
-  const targetRing = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.012, 8, 36), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(2.2), transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const targetRing = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.008, 8, 36), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.52, blending: THREE.NormalBlending, depthWrite: false }));
   targetRing.rotation.x = Math.PI / 2;
   targetRing.position.copy(pB);
   grp.add(originOrb, targetRing);
@@ -445,8 +490,8 @@ export function lightningArc({
   const update = (t = 0, intensity = 1) => {
     const frame = Math.floor(t * 24);
     const flicker = 0.65 + 0.35 * detHash(frame, 19);
-    coreM.opacity = Math.min(1, 0.96 * intensity * flicker);
-    glowM.opacity = Math.min(0.85, 0.52 * intensity * flicker);
+    coreM.opacity = Math.min(0.95, 0.92 * intensity * flicker);
+    glowM.opacity = Math.min(0.45, 0.34 * intensity * flicker);
 
     for (let i = 0; i <= segments; i++) {
       const u = i / segments;
@@ -457,12 +502,10 @@ export function lightningArc({
         mainPts[i].z += (detHash(frame, i, 2) - 0.5) * 2 * amp;
       }
     }
-    for (let i = 0; i < segments; i++) {
-      placeSeg(mainSegs[i], mainPts[i], mainPts[i + 1]);
-    }
+    for (let i = 0; i < segments; i++) placeSeg(mainSegs[i], mainPts[i], mainPts[i + 1]);
     for (let b = 0; b < branches; b++) {
       const anchorIdx = Math.max(1, Math.min(segments - 2, Math.floor((b + 1) * segments / (branches + 1))));
-      const side = (detHash(frame, b, 11) > 0.5 ? 1 : -1);
+      const side = detHash(frame, b, 11) > 0.5 ? 1 : -1;
       tmpBrA.copy(mainPts[anchorIdx]);
       for (let s = 0; s < branchSegs[b].length; s++) {
         tmpBrB.set(
@@ -474,65 +517,76 @@ export function lightningArc({
         tmpBrA.copy(tmpBrB);
       }
     }
-    const pulse = 0.8 + 0.45 * flicker;
-    originOrb.scale.setScalar(pulse);
+    originOrb.scale.setScalar(0.85 + 0.25 * flicker);
     targetRing.scale.setScalar(0.85 + ((t * 2.2) % 1) * 0.9);
-    targetRing.material.opacity = (1 - ((t * 2.2) % 1)) * 0.85 * intensity;
+    targetRing.material.opacity = (1 - ((t * 2.2) % 1)) * 0.52 * intensity;
   };
   update(0);
   return { group: grp, core: coreM, glow: glowM, originOrb, targetRing, update };
 }
 
 /**
- * Dark reflective pedestal studio plinth + multi-tier brushed aluminum pad + volumetric light beam + balanced fill.
+ * Museum-grade dark beveled pedestal studio plinth (NO shining lightCone or additive rings!).
  */
-export function studioPlinth(E, { color = '#08111F', floorPreset = 'labFloor', beamColor = '#4FD1E8' } = {}) {
+export function studioPlinth(E, { color = '#070E18', floorPreset = 'labFloor', beamColor = '#3E8EA4' } = {}) {
   const scene = new THREE.Scene();
   scene.environment = E.setEnvMood ? E.setEnvMood('tonyLab') : E.envMap;
-  scene.environmentIntensity = 0.82;
+  scene.environmentIntensity = 0.28;
   scene.background = new THREE.Color(color);
-  scene.fog = new THREE.FogExp2(color, 0.068);
+  scene.fog = new THREE.FogExp2(color, 0.062);
 
-  const floor = FX.texturedFloor({ preset: floorPreset, color: '#1B2D44', size: 20, repeat: [6, 6], roughness: 0.28, metalness: 0.36, clearcoat: 0.68 });
+  const floor = FX.texturedFloor({ preset: floorPreset, color: '#14202E', size: 20, repeat: [6, 6], roughness: 0.58, metalness: 0.24, clearcoat: 0.12 });
   scene.add(floor);
 
-  const pedMat = pbrMaterial('brushedDark', { color: '#223146', roughness: 0.26, metalness: 0.72, clearcoat: 0.58 });
-  const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.82, 0.14, 56), pedMat);
-  ped.position.set(0, 0.07, 0);
+  const pedMat = pbrMaterial('brushedDark', { color: '#1E2A3A', roughness: 0.48, metalness: 0.64, clearcoat: 0.14, envMapIntensity: 0.30 });
+  const darkMetal = pbrMaterial('metal', { color: '#141D29', roughness: 0.52, metalness: 0.72, envMapIntensity: 0.28 });
+
+  // Stepped museum-grade beveled cylindrical plinth
+  const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.78, 0.10, 64), pedMat);
+  ped.position.set(0, 0.09, 0);
   ped.castShadow = true;
   ped.receiveShadow = true;
   scene.add(ped);
 
-  const subPed = new THREE.Mesh(new THREE.CylinderGeometry(0.88, 0.98, 0.04, 56), pbrMaterial('metal', { color: '#182436', roughness: 0.38, metalness: 0.78 }));
-  subPed.position.set(0, 0.02, 0);
+  const midTier = new THREE.Mesh(new THREE.CylinderGeometry(0.84, 0.90, 0.04, 64), darkMetal);
+  midTier.position.set(0, 0.04, 0);
+  midTier.receiveShadow = true;
+  scene.add(midTier);
+
+  const subPed = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.02, 0.024, 64), pedMat);
+  subPed.position.set(0, 0.012, 0);
   subPed.receiveShadow = true;
   scene.add(subPed);
 
+  // Subtle recessed architectural rim accent line (emissiveIntensity <= 0.25, zero neon glare!)
   const rim = new THREE.Mesh(
-    new THREE.TorusGeometry(0.725, 0.012, 12, 64),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(beamColor).multiplyScalar(1.9) }),
+    new THREE.TorusGeometry(0.722, 0.0055, 10, 64),
+    new THREE.MeshStandardMaterial({ color: beamColor, emissive: beamColor, emissiveIntensity: 0.22, roughness: 0.42, metalness: 0.35 }),
   );
   rim.rotation.x = Math.PI / 2;
-  rim.position.y = 0.142;
+  rim.position.y = 0.140;
   scene.add(rim);
 
-  const outerRim = new THREE.Mesh(
-    new THREE.TorusGeometry(0.92, 0.006, 8, 64),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(beamColor).multiplyScalar(1.3), transparent: true, opacity: 0.55 }),
-  );
-  outerRim.rotation.x = Math.PI / 2;
-  outerRim.position.y = 0.044;
-  scene.add(outerRim);
+  // Fastener studs around lower chamfer ring
+  const boltGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.010, 6);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    const b = new THREE.Mesh(boltGeo, darkMetal);
+    b.position.set(Math.cos(a) * 0.86, 0.062, Math.sin(a) * 0.86);
+    scene.add(b);
+  }
 
-  const beam = FX.lightCone({ color: beamColor, radiusTop: 0.15, radiusBottom: 1.12, height: 3.4, opacity: 0.22, pos: [0, 3.4, 0] });
+  // Preserved as invisible empty Group for backward compatibility
+  const beam = new THREE.Group();
+  beam.visible = false;
   scene.add(beam);
 
   lightRig(scene, {
-    key: '#FFE4C4', keyI: 3.1, keyPos: [2.8, 4.2, 3.2],
-    fillCol: '#B8D8FF', fillI: 0.85, fillPos: [-2.6, 2.0, 3.6],
-    rimCol: beamColor, rimI: 2.5, rimPos: [-2.5, 2.8, -2.5],
-    accentCol: '#FFD480', accentI: 1.3, accentPos: [2.6, 2.8, -2.4],
-    sky: '#88C4FF', ground: '#142030', hemiI: 0.56,
+    key: '#FFE2C0', keyI: 1.72, keyPos: [2.8, 4.2, 3.2],
+    fillCol: '#A8CBE8', fillI: 0.72, fillPos: [-2.6, 2.0, 3.6],
+    rimCol: beamColor, rimI: 0.54, rimPos: [-2.5, 2.8, -2.5],
+    accentCol: '#CCAA74', accentI: 0.38, accentPos: [2.6, 2.8, -2.4],
+    sky: '#7AA4CC', ground: '#101A28', hemiI: 0.46,
     shadowBox: 3.2, target: [0, 1.0, 0],
   });
 
@@ -540,20 +594,20 @@ export function studioPlinth(E, { color = '#08111F', floorPreset = 'labFloor', b
 }
 
 /**
- * Monochrome dark charcoal 3D architectural diorama grid stage with luminous accent blocks & balanced fill.
+ * Monochrome dark charcoal 3D architectural diorama grid stage with crisp matte-beveled blocks.
  */
-export function monochromeDiorama(E, { focusCol = '#FF5722', secondCol = '#4FD1E8' } = {}) {
+export function monochromeDiorama(E, { focusCol = '#C8522E', secondCol = '#3B8EA4' } = {}) {
   const scene = new THREE.Scene();
   scene.environment = E.setEnvMood ? E.setEnvMood('tonyLab') : E.envMap;
-  scene.environmentIntensity = 0.72;
-  scene.background = new THREE.Color('#0B121D');
-  scene.fog = new THREE.FogExp2('#0B121D', 0.062);
+  scene.environmentIntensity = 0.26;
+  scene.background = new THREE.Color('#091019');
+  scene.fog = new THREE.FogExp2('#091019', 0.058);
 
-  const floor = FX.texturedFloor({ preset: 'grid', color: '#395674', size: 22, repeat: [8, 8], roughness: 0.28, metalness: 0.34, clearcoat: 0.56 });
+  const floor = FX.texturedFloor({ preset: 'grid', color: '#2C4258', size: 22, repeat: [8, 8], roughness: 0.58, metalness: 0.24, clearcoat: 0.12 });
   scene.add(floor);
 
-  const greyMat = pbrMaterial('brushedDark', { color: '#364152', roughness: 0.55, metalness: 0.28 });
-  const trimM = new THREE.MeshBasicMaterial({ color: new THREE.Color('#4FD1E8').multiplyScalar(1.2), transparent: true, opacity: 0.35 });
+  const greyMat = pbrMaterial('brushedDark', { color: '#2C3746', roughness: 0.62, metalness: 0.28, envMapIntensity: 0.24 });
+  const trimM = new THREE.MeshStandardMaterial({ color: '#387A8E', emissive: '#1D4C5C', emissiveIntensity: 0.14, roughness: 0.48 });
   const coords = [[-1.6, 0.24, -1.2], [-1.3, 0.38, 0.6], [1.4, 0.28, -1.1], [1.5, 0.44, 0.4], [-0.4, 0.20, -1.85]];
   coords.forEach(([x, h, z], idx) => {
     const b = new THREE.Mesh(new THREE.BoxGeometry(0.95, h, 0.95), greyMat);
@@ -562,7 +616,7 @@ export function monochromeDiorama(E, { focusCol = '#FF5722', secondCol = '#4FD1E
     b.castShadow = true;
     b.receiveShadow = true;
     scene.add(b);
-    const lip = new THREE.Mesh(new THREE.BoxGeometry(0.97, 0.014, 0.97), trimM);
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(0.97, 0.012, 0.97), trimM);
     lip.position.set(x, h + 0.005, z);
     lip.rotation.y = b.rotation.y;
     scene.add(lip);
@@ -571,14 +625,14 @@ export function monochromeDiorama(E, { focusCol = '#FF5722', secondCol = '#4FD1E
   const makeHeroBlock = (col, x, h, z, sz) => {
     const m = new THREE.Mesh(
       new THREE.BoxGeometry(sz, h, sz),
-      new THREE.MeshPhysicalMaterial({ color: col, roughness: 0.28, clearcoat: 0.82, emissive: col, emissiveIntensity: 0.12 }),
+      new THREE.MeshStandardMaterial({ color: col, roughness: 0.52, metalness: 0.14, emissive: col, emissiveIntensity: 0.08 }),
     );
     m.position.set(x, h * 0.5, z);
     m.castShadow = true;
     m.receiveShadow = true;
     const edge = new THREE.Mesh(
-      new THREE.BoxGeometry(sz + 0.03, 0.014, sz + 0.03),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(col).multiplyScalar(1.35) }),
+      new THREE.BoxGeometry(sz + 0.028, 0.010, sz + 0.028),
+      new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.18, roughness: 0.46 }),
     );
     edge.position.set(x, h + 0.005, z);
     scene.add(m, edge);
@@ -588,103 +642,203 @@ export function monochromeDiorama(E, { focusCol = '#FF5722', secondCol = '#4FD1E
   const secTile = makeHeroBlock(secondCol, -0.78, 0.26, 0.18, 0.9);
 
   lightRig(scene, {
-    key: '#FFF0DC', keyI: 3.0, keyPos: [2.5, 4.5, 2.8],
-    fillCol: '#A8CCFF', fillI: 0.78, fillPos: [-2.6, 2.2, 3.4],
-    rimCol: secondCol, rimI: 2.0, rimPos: [-2.4, 2.6, -2.8],
-    sky: '#7AB6EE', ground: '#101A28', hemiI: 0.52,
+    key: '#FFEAD2', keyI: 1.68, keyPos: [2.5, 4.5, 2.8],
+    fillCol: '#9EBFD8', fillI: 0.68, fillPos: [-2.6, 2.2, 3.4],
+    rimCol: secondCol, rimI: 0.52, rimPos: [-2.4, 2.6, -2.8],
+    sky: '#6C9CC4', ground: '#0E1722', hemiI: 0.44,
     shadowBox: 3.2, target: [0, 0.6, 0],
   });
   return { scene, heroTile, secTile };
 }
 
-/**
- * Refined CT / MRI Diagnostic Scanner Ring + dual trim rings + inner bore liner + LED ticks + sliding cradle table.
- */
-export function scannerRig({ ringCol = '#3AC7D2', accentCol = '#192634', beamCol = '#58EAFF' } = {}) {
-  const grp = new THREE.Group();
-  const housingMat = new THREE.MeshPhysicalMaterial({ color: ringCol, roughness: 0.24, metalness: 0.22, clearcoat: 0.92, clearcoatRoughness: 0.12 });
-  const darkMat = pbrMaterial('brushedDark', { color: accentCol, roughness: 0.40, metalness: 0.56 });
-  const ledM = new THREE.MeshBasicMaterial({ color: new THREE.Color(beamCol).multiplyScalar(1.35) });
+// ── Precision CT Gantry Degree-Tick Bezel Face Texture ──
+function gantryFaceTex(ringCol = '#357D8F') {
+  return makeCanvasTex(512, 512, (g, w, h) => {
+    const cx = w * 0.5, cy = h * 0.5;
+    g.fillStyle = '#182330';
+    g.fillRect(0, 0, w, h);
+    g.strokeStyle = ringCol;
+    g.lineWidth = 4;
+    g.beginPath(); g.arc(cx, cy, 212, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = 'rgba(72, 130, 152, 0.42)';
+    g.lineWidth = 2;
+    g.beginPath(); g.arc(cx, cy, 238, 0, Math.PI * 2); g.stroke();
+    // 72 precision degree ticks around circumference
+    for (let i = 0; i < 72; i++) {
+      const a = (i / 72) * Math.PI * 2;
+      const major = i % 6 === 0;
+      const card = i % 18 === 0;
+      const r0 = card ? 196 : major ? 202 : 206;
+      const r1 = card ? 226 : major ? 220 : 216;
+      g.strokeStyle = card ? '#8CC8D8' : major ? '#5A96A8' : '#3B6474';
+      g.lineWidth = card ? 3.0 : major ? 2.0 : 1.2;
+      g.beginPath();
+      g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+      g.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+      g.stroke();
+    }
+    // Cardinal degree readouts
+    g.fillStyle = '#7FB4C4';
+    g.font = 'bold 14px monospace';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('000°', cx, cy - 236);
+    g.fillText('180°', cx, cy + 236);
+    g.fillText('090°', cx + 234, cy);
+    g.fillText('270°', cx - 234, cy);
+  });
+}
 
-  const gantry = new THREE.Mesh(new THREE.TorusGeometry(0.74, 0.21, 28, 64), housingMat);
+/**
+ * Precision Carbon/Titanium CT Diagnostic Scanner Ring with degree ticks, caliper sensor brackets,
+ * inner collimator grooves & cradle bed — ZERO blinding laser sheet washing across Tony!
+ */
+export function scannerRig({ ringCol = '#2B7D92', accentCol = '#16212E', beamCol = '#3A8CA0' } = {}) {
+  const grp = new THREE.Group();
+  const carbonHousingMat = pbrMaterial('brushedDark', { color: '#1B2736', roughness: 0.48, metalness: 0.62, clearcoat: 0.14, envMapIntensity: 0.28 });
+  const darkMat = pbrMaterial('brushedDark', { color: accentCol, roughness: 0.54, metalness: 0.56, envMapIntensity: 0.24 });
+  const metalTrimMat = pbrMaterial('metal', { color: '#4B5E72', roughness: 0.40, metalness: 0.78, envMapIntensity: 0.30 });
+  const calmAccentM = new THREE.MeshStandardMaterial({
+    color: ringCol,
+    emissive: '#1B5A6B',
+    emissiveIntensity: 0.18,
+    roughness: 0.44,
+    metalness: 0.36,
+  });
+
+  // Main matte carbon-titanium CT gantry torus
+  const gantry = new THREE.Mesh(new THREE.TorusGeometry(0.74, 0.20, 28, 72), carbonHousingMat);
   gantry.position.set(0, 1.05, -0.35);
   gantry.castShadow = true;
   grp.add(gantry);
 
-  // Dark inner bore liner + dual glowing concentric face trims
-  const bore = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.34, 48, 1, true), new THREE.MeshStandardMaterial({ color: '#0D1724', roughness: 0.48, metalness: 0.5, side: THREE.BackSide }));
+  // Front precision degree-tick bezel face plate ring
+  const bezelFace = new THREE.Mesh(
+    new THREE.RingGeometry(0.56, 0.87, 72),
+    new THREE.MeshStandardMaterial({ map: gantryFaceTex(beamCol), roughness: 0.52, metalness: 0.42 }),
+  );
+  bezelFace.position.set(0, 1.05, -0.142);
+  grp.add(bezelFace);
+
+  // Dark inner bore collimator liner with machined grooves
+  const bore = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.55, 0.55, 0.36, 48, 1, true),
+    new THREE.MeshStandardMaterial({ color: '#0A121C', roughness: 0.68, metalness: 0.42, side: THREE.BackSide }),
+  );
   bore.rotation.x = Math.PI / 2;
   bore.position.set(0, 1.05, -0.35);
   grp.add(bore);
+  for (const bz of [-0.26, -0.35, -0.44]) {
+    const rib = new THREE.Mesh(new THREE.TorusGeometry(0.542, 0.008, 6, 48), darkMat);
+    rib.position.set(0, 1.05, bz);
+    grp.add(rib);
+  }
 
-  const trimF = new THREE.Mesh(new THREE.TorusGeometry(0.59, 0.012, 10, 64), ledM);
-  trimF.position.set(0, 1.05, -0.155);
-  const trimB = trimF.clone(); trimB.position.z = -0.545;
+  // Calm thin recessed cyan trim rings (front & back bore rim)
+  const trimF = new THREE.Mesh(new THREE.TorusGeometry(0.568, 0.0075, 10, 64), calmAccentM);
+  trimF.position.set(0, 1.05, -0.140);
+  const trimB = trimF.clone();
+  trimB.position.z = -0.555;
   grp.add(trimF, trimB);
 
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2;
-    const tick = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.045, 0.012), ledM);
-    tick.position.set(Math.cos(a) * 0.72, 1.05 + Math.sin(a) * 0.72, -0.14);
+  // 4 Machined radial sensor caliper brackets with recessed dark detector optics
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+    const br = new THREE.Group();
+    br.position.set(Math.cos(a) * 0.64, 1.05 + Math.sin(a) * 0.64, -0.125);
+    br.rotation.z = a;
+    br.add(new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.072, 0.048), metalTrimMat));
+    const lensHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.020, 0.022, 16), darkMat);
+    lensHousing.rotation.x = Math.PI / 2;
+    lensHousing.position.set(-0.02, 0, 0.024);
+    const lensDot = new THREE.Mesh(
+      new THREE.CircleGeometry(0.010, 12),
+      new THREE.MeshStandardMaterial({ color: beamCol, emissive: beamCol, emissiveIntensity: 0.22, roughness: 0.35 }),
+    );
+    lensDot.position.set(-0.02, 0, 0.036);
+    br.add(lensHousing, lensDot);
+    grp.add(br);
+  }
+
+  // Subtle physical degree tick notches around outer front ring
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * Math.PI * 2;
+    const tick = new THREE.Mesh(new THREE.BoxGeometry(0.010, i % 6 === 0 ? 0.042 : 0.024, 0.010), i % 6 === 0 ? calmAccentM : metalTrimMat);
+    tick.position.set(Math.cos(a) * 0.78, 1.05 + Math.sin(a) * 0.78, -0.138);
     tick.rotation.z = a + Math.PI / 2;
     grp.add(tick);
   }
 
-  const base = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.36, 0.52), darkMat);
+  // Heavy chamfered carbon/titanium pedestal base & patient cradle bed
+  const base = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.36, 0.54), darkMat);
   base.position.set(0, 0.18, -0.35);
   base.castShadow = true;
+  base.receiveShadow = true;
   grp.add(base);
 
-  const bed = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.075, 1.88), pbrMaterial('brushedDark', { color: '#2A394D', roughness: 0.45, metalness: 0.35 }));
+  const bed = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.072, 1.88), pbrMaterial('brushedDark', { color: '#223040', roughness: 0.62, metalness: 0.28, envMapIntensity: 0.22 }));
   bed.position.set(0, 0.52, 0.15);
   bed.castShadow = true;
   bed.receiveShadow = true;
   grp.add(bed);
+  for (const sx of [-0.34, 0.34]) {
+    const sideRail = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.036, 1.86), metalTrimMat);
+    sideRail.position.set(sx, 0.556, 0.15);
+    grp.add(sideRail);
+  }
   const rail = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.36, 0.55), darkMat);
   rail.position.set(0, 0.31, 0.58);
   grp.add(rail);
 
-  const laser = FX.scanSheet({ color: beamCol, width: 1.08, depth: 0.82, thickness: 0.022 });
-  laser.position.set(0, 1.05, -0.2);
+  // Preserved as invisible empty Group so shots.js / sheet.js .update() & .laser calls stay 100% compatible
+  const laser = new THREE.Group();
+  laser.visible = false;
   grp.add(laser);
 
   const update = (t = 0) => {
     laser.position.y = 0.88 + Math.sin(t * 2.5) * 0.22;
-    laser.position.z = -0.24 + Math.cos(t * 1.4) * 0.16;
   };
   return { group: grp, bed, laser, update };
 }
 
 /**
- * Refined 3D Mechanical Turbine Cutaway with dual fan/turbine rotors, bolted flange rings, glass shell & shader flame.
+ * Refined 3D Mechanical Turbine Cutaway with bolted flange rivets, inner stator vanes,
+ * glass inspection window & sculpted mach-diamond shock exhaust shader (zero whiteout glow!).
  */
 export function turbineCutaway({ blades = 12, radius = 0.42 } = {}) {
   const grp = new THREE.Group();
-  const metalMat = pbrMaterial('metal', { color: '#94A6B8', roughness: 0.28, metalness: 0.82, clearcoat: 0.4 });
+  const metalMat = pbrMaterial('metal', { color: '#8A9CAE', roughness: 0.38, metalness: 0.82, clearcoat: 0.16, envMapIntensity: 0.34 });
   const casingMat = metalMat.clone();
   casingMat.side = THREE.DoubleSide;
-  const darkMetal = pbrMaterial('brushedDark', { color: '#243244', roughness: 0.34, metalness: 0.78 });
-  const glassMat = new THREE.MeshPhysicalMaterial({ color: '#78DCFA', roughness: 0.08, metalness: 0.05, clearcoat: 1.0, clearcoatRoughness: 0.06, transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide });
+  const darkMetal = pbrMaterial('brushedDark', { color: '#202D3E', roughness: 0.46, metalness: 0.78, envMapIntensity: 0.30 });
+  const glassMat = new THREE.MeshPhysicalMaterial({ color: '#4E94AC', roughness: 0.22, metalness: 0.08, clearcoat: 0.28, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
 
-  // Cutaway opens squarely toward front camera (+Z, theta in [-0.36π, +0.36π]) so dual rotors, shaft & flame shine clearly!
   const casing = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.15, radius * 1.06, 1.48, 40, 1, true, Math.PI * 0.36, Math.PI * 1.28), casingMat);
   casing.rotation.z = Math.PI / 2;
   casing.castShadow = true;
   grp.add(casing);
 
-  // Machined flange collars
+  // Machined bolted flange collars with perimeter studs
+  const rivetGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.022, 6);
   for (const fx of [-0.72, -0.05, 0.72]) {
-    const fl = new THREE.Mesh(new THREE.TorusGeometry(radius * (fx > 0 ? 1.08 : 1.14), 0.028, 12, 48), darkMetal);
+    const flR = radius * (fx > 0 ? 1.08 : 1.14);
+    const fl = new THREE.Mesh(new THREE.TorusGeometry(flR, 0.028, 12, 48), darkMetal);
     fl.rotation.y = Math.PI / 2;
     fl.position.x = fx;
     grp.add(fl);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const rv = new THREE.Mesh(rivetGeo, metalMat);
+      rv.rotation.z = Math.PI / 2;
+      rv.position.set(fx, Math.cos(a) * flR, Math.sin(a) * flR);
+      grp.add(rv);
+    }
   }
 
   const windowShell = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.14, radius * 1.05, 1.44, 40, 1, true), glassMat);
   windowShell.rotation.z = Math.PI / 2;
   grp.add(windowShell);
 
-  // Central drive shaft
   const shaft = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.10, radius * 0.10, 1.35, 20), darkMetal);
   shaft.rotation.z = Math.PI / 2;
   grp.add(shaft);
@@ -714,41 +868,51 @@ export function turbineCutaway({ blades = 12, radius = 0.42 } = {}) {
   }
   grp.add(rotor, rearRotor);
 
-  const flame = new THREE.Mesh(
-    new THREE.ConeGeometry(radius * 0.66, 0.98, 28),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color('#FF6A1A').multiplyScalar(2.4), transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false }),
-  );
+  // Sculpted mach-diamond exhaust shader (rich amber/copper/crimson, NormalBlending, zero whiteout bloom!)
+  const flameMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `
+      uniform float uTime;
+      varying vec2 vUv;
+      void main() {
+        float along = 1.0 - vUv.y;
+        float diamond = 0.5 + 0.5 * sin(along * 26.0 - uTime * 18.0);
+        vec3 base = mix(vec3(0.95, 0.56, 0.18), vec3(0.76, 0.24, 0.08), along);
+        vec3 col = base * (0.72 + 0.32 * diamond);
+        float a = smoothstep(0.0, 0.14, vUv.y) * smoothstep(1.0, 0.12, along) * (0.68 + 0.22 * diamond);
+        gl_FragColor = vec4(col, a);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.NormalBlending,
+  });
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(radius * 0.58, 0.96, 28, 8), flameMat);
   flame.rotation.z = -Math.PI / 2;
-  flame.position.set(0.42, 0, 0);
-  const coreFlame = new THREE.Mesh(
-    new THREE.ConeGeometry(radius * 0.34, 0.72, 24),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color('#FFF0A0').multiplyScalar(2.5), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }),
-  );
-  coreFlame.rotation.z = -Math.PI / 2;
-  coreFlame.position.set(0.32, 0, 0);
-  grp.add(flame, coreFlame);
+  flame.position.set(0.44, 0, 0);
+  grp.add(flame);
 
   const update = (t = 0, rpm = 9.0) => {
     rotor.rotation.x = t * rpm;
     rearRotor.rotation.x = -t * rpm * 0.65;
-    const p = 1 + Math.sin(t * 22) * 0.08;
-    flame.scale.set(p, 0.9 + Math.cos(t * 16) * 0.08, p);
-    coreFlame.scale.set(1 + Math.cos(t * 26) * 0.06, 0.94 + Math.sin(t * 19) * 0.07, 1 + Math.cos(t * 26) * 0.06);
+    flameMat.uniforms.uTime.value = t;
+    const p = 1 + Math.sin(t * 20) * 0.05;
+    flame.scale.set(p, 0.94 + Math.cos(t * 14) * 0.05, p);
   };
   return { group: grp, rotor, rearRotor, flame, update };
 }
 
 /**
- * High-detail 3D celestial sphere ('earth' | 'mars' | 'ice' | 'sun' | 'blackhole') with Fresnel atmosphere,
- * optional cloud deck / planetary rings, and solar granulation GLSL shader.
+ * High-detail 3D celestial sphere ('earth' | 'mars' | 'ice' | 'sun' | 'blackhole') with restrained Fresnel atmosphere.
  */
 export function planetOrb(type = 'earth', { radius = 0.52, rings = false } = {}) {
   if (type === 'blackhole') return blackHoleCore({ radius });
 
   const grp = new THREE.Group();
   const preset = type === 'earth' ? 'earth' : type === 'ice' ? 'ice' : 'rock';
-  const col = { earth: null, mars: '#C95638', ice: '#6CC4F0', sun: '#FFAA2B' }[type] || '#3E84D8';
-  const maps = proceduralMaps(preset, { repeat: type === 'earth' ? [1, 1] : [2, 1], strength: 2.2, baseHex: col });
+  const col = { earth: null, mars: '#B85034', ice: '#5EAAD0', sun: '#D98E26' }[type] || '#3A7AC2';
+  const maps = proceduralMaps(preset, { repeat: type === 'earth' ? [1, 1] : [2, 1], strength: 2.6, baseHex: col });
 
   let sunMat = null;
   let body;
@@ -761,28 +925,30 @@ export function planetOrb(type = 'earth', { radius = 0.52, rings = false } = {})
         varying vec3 vPos, vN, vV;
         void main() {
           float g1 = sin(vPos.x * 16.0 + uTime * 0.8) * cos(vPos.y * 14.0 - uTime * 0.6) * sin(vPos.z * 15.0 + uTime * 0.7);
-          float g2 = sin(vPos.x * 31.0 - uTime * 1.1) * sin(vPos.y * 28.0 + uTime * 0.9);
-          float heat = clamp(0.5 + 0.36 * g1 + 0.14 * g2, 0.0, 1.0);
-          float rim = pow(1.0 - clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0), 2.2);
-          vec3 col = mix(vec3(0.75, 0.14, 0.01), vec3(1.55, 0.82, 0.12), heat) + vec3(1.4, 0.55, 0.08) * rim * 0.75;
+          float g2 = sin(vPos.x * 32.0 - uTime * 1.1) * sin(vPos.y * 28.0 + uTime * 0.9);
+          float heat = clamp(0.48 + 0.36 * g1 + 0.16 * g2, 0.0, 1.0);
+          float spot = smoothstep(0.16, 0.28, heat);
+          float rim = pow(1.0 - clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0), 2.4);
+          vec3 col = mix(vec3(0.48, 0.10, 0.02), vec3(0.98, 0.56, 0.12), heat * spot) + vec3(0.88, 0.38, 0.08) * rim * 0.36;
           gl_FragColor = vec4(col, 1.0);
         }
       `,
     });
     body = new THREE.Mesh(new THREE.SphereGeometry(radius, 48, 36), sunMat);
     const corona = new THREE.Mesh(
-      new THREE.SphereGeometry(radius * 1.18, 40, 28),
-      new THREE.MeshBasicMaterial({ color: '#FF9828', transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, side: THREE.BackSide, depthWrite: false }),
+      new THREE.SphereGeometry(radius * 1.12, 40, 28),
+      new THREE.MeshBasicMaterial({ color: '#C86E1E', transparent: true, opacity: 0.12, blending: THREE.NormalBlending, side: THREE.BackSide, depthWrite: false }),
     );
     grp.add(corona);
   } else {
     const mat = new THREE.MeshPhysicalMaterial({
       map: maps.map,
       normalMap: maps.normalMap,
-      normalScale: new THREE.Vector2(0.85, 0.85),
+      normalScale: new THREE.Vector2(1.05, 1.05),
       roughnessMap: maps.roughnessMap,
-      roughness: type === 'ice' ? 0.18 : type === 'earth' ? 0.46 : 0.68,
-      clearcoat: type === 'earth' || type === 'ice' ? 0.78 : 0.0,
+      roughness: type === 'ice' ? 0.42 : type === 'earth' ? 0.58 : 0.78,
+      clearcoat: type === 'earth' || type === 'ice' ? 0.22 : 0.0,
+      envMapIntensity: 0.26,
     });
     body = new THREE.Mesh(new THREE.SphereGeometry(radius, 52, 38), mat);
     body.castShadow = true;
@@ -793,21 +959,21 @@ export function planetOrb(type = 'earth', { radius = 0.52, rings = false } = {})
   if (type === 'earth') {
     const cMap = proceduralMaps('snow', { repeat: [2, 1], strength: 0.4 });
     clouds = new THREE.Mesh(
-      new THREE.SphereGeometry(radius * 1.028, 40, 28),
-      new THREE.MeshStandardMaterial({ map: cMap.map, transparent: true, opacity: 0.28, roughness: 0.9, depthWrite: false }),
+      new THREE.SphereGeometry(radius * 1.026, 40, 28),
+      new THREE.MeshStandardMaterial({ map: cMap.map, transparent: true, opacity: 0.24, roughness: 0.92, depthWrite: false }),
     );
     grp.add(clouds);
   }
   if (type === 'earth' || type === 'ice' || type === 'mars') {
-    const atCol = type === 'mars' ? '#FF9A66' : type === 'ice' ? '#9EEBFF' : '#64C8FF';
+    const atCol = type === 'mars' ? '#C87852' : type === 'ice' ? '#70B6D0' : '#4C98C8';
     const atmo = new THREE.Mesh(
-      new THREE.SphereGeometry(radius * 1.08, 40, 28),
+      new THREE.SphereGeometry(radius * 1.07, 40, 28),
       new THREE.ShaderMaterial({
         uniforms: { uCol: { value: new THREE.Color(atCol) } },
         vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
-        fragmentShader: 'uniform vec3 uCol; varying vec3 vN, vV; void main(){ float f = pow(1.0 - clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0), 2.6); gl_FragColor = vec4(uCol * f * 1.55, f * 0.72); }',
+        fragmentShader: 'uniform vec3 uCol; varying vec3 vN, vV; void main(){ float f = pow(1.0 - clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0), 3.0); gl_FragColor = vec4(uCol * 0.78, f * 0.42); }',
         transparent: true,
-        blending: THREE.AdditiveBlending,
+        blending: THREE.NormalBlending,
         side: THREE.BackSide,
         depthWrite: false,
       }),
@@ -817,7 +983,7 @@ export function planetOrb(type = 'earth', { radius = 0.52, rings = false } = {})
   if (rings) {
     const rMesh = new THREE.Mesh(
       new THREE.RingGeometry(radius * 1.38, radius * 2.15, 72),
-      new THREE.MeshStandardMaterial({ color: type === 'ice' ? '#A4E2FF' : '#D9C29C', transparent: true, opacity: 0.62, side: THREE.DoubleSide, roughness: 0.7 }),
+      new THREE.MeshStandardMaterial({ color: type === 'ice' ? '#88BBD0' : '#B8A482', transparent: true, opacity: 0.56, side: THREE.DoubleSide, roughness: 0.78 }),
     );
     rMesh.rotation.set(Math.PI * 0.42, 0.22, 0.1);
     grp.add(rMesh);
