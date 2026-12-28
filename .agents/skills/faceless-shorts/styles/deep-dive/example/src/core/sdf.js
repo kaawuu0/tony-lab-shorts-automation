@@ -64,6 +64,39 @@ export function surfaceZ(f, x, y, zMin = -0.02, zMax = 0.26, steps = 28) {
   }
   return zMin;
 }
+/** raycast from origin along unit-normalized dir until f crosses <= 0; returns [x, y, z] or null */
+export function surfaceCast(f, origin, dir, tMin = 0.0, tMax = 0.25, steps = 36) {
+  const dl = Math.hypot(dir[0], dir[1], dir[2]) || 1;
+  const dx = dir[0] / dl, dy = dir[1] / dl, dz = dir[2] / dl;
+  const q = [origin[0] + dx * tMin, origin[1] + dy * tMin, origin[2] + dz * tMin];
+  let prevT = tMin, prevD = f(q);
+  for (let i = 1; i <= steps; i++) {
+    const t = tMin + ((tMax - tMin) * i) / steps;
+    q[0] = origin[0] + dx * t; q[1] = origin[1] + dy * t; q[2] = origin[2] + dz * t;
+    const d = f(q);
+    if (d <= 0 && prevD > 0) {
+      let lo = prevT, hi = t;
+      for (let b = 0; b < 10; b++) {
+        const mid = (lo + hi) * 0.5;
+        q[0] = origin[0] + dx * mid; q[1] = origin[1] + dy * mid; q[2] = origin[2] + dz * mid;
+        if (f(q) <= 0) hi = mid; else lo = mid;
+      }
+      const tf = (lo + hi) * 0.5;
+      return [origin[0] + dx * tf, origin[1] + dy * tf, origin[2] + dz * tf];
+    }
+    prevT = t; prevD = d;
+  }
+  return null;
+}
+/** unit outward gradient normal of SDF f at point p */
+export function surfaceNormal(f, p, e = 0.0015) {
+  const x = p[0], y = p[1], z = p[2];
+  const gx = f([x + e, y, z]) - f([x - e, y, z]);
+  const gy = f([x, y + e, z]) - f([x, y - e, z]);
+  const gz = f([x, y, z + e]) - f([x, y, z - e]);
+  const l = Math.hypot(gx, gy, gz) || 1;
+  return [gx / l, gy / l, gz / l];
+}
 /** cheap smooth 3D value noise in [-1, 1] (for hair clumps, organic surfaces) */
 export function noise3(x, y, z) {
   const h = (i, j, k) => { const s = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return (s - Math.floor(s)) * 2 - 1; };

@@ -18,7 +18,7 @@
 //   .setAllMaterial(mat | null)        // Night File silhouette override
 
 import * as THREE from 'three';
-import { sphere, ellipsoid, capsule, rbox, smin, smax, ssub, noise3, surfaceZ, mesh } from './sdf.js';
+import { sphere, ellipsoid, capsule, rbox, smin, smax, ssub, noise3, surfaceZ, surfaceCast, surfaceNormal, mesh } from './sdf.js';
 import { proceduralMaps } from './pbr.js';
 import { T, mouthShapeAt } from './timing.js';
 
@@ -38,9 +38,9 @@ export const TONY_PALETTE = {
   skin: '#C98C6A',
   skinShade: '#AE7254',
   hair: '#24150E',
-  hairHi: '#A86E34',
-  hairRim: '#D4944A',
-  iris: '#5A7D9A',
+  hairHi: '#8F5B2B',
+  hairRim: '#B57A3D',
+  iris: '#5D7A94',
   shirt: '#273242',
   shirtTrim: '#1B2330',
   pants: '#1F2A44',
@@ -49,12 +49,12 @@ export const TONY_PALETTE = {
   shoeSole: '#EEF2F7',
   outsole: '#141B28',
   cyan: '#4FD1E8',
-  lipUpper: '#AD6956',
-  lipLower: '#A4614F',
-  mouthDark: '#260A10',
-  teeth: '#F5F2EB',
-  teethLow: '#E7E2D8',
-  tongue: '#D86375',
+  lipUpper: '#B2725C',
+  lipLower: '#AA6B56',
+  mouthDark: '#260E12',
+  teeth: '#EFECE6',
+  teethLow: '#DDD8CE',
+  tongue: '#B85D69',
 };
 
 export const TONY_DEFAULTS = {
@@ -140,7 +140,7 @@ function fabricNormalMap(repX = 6, repY = 6) {
 }
 
 function buildEyeTextures(irisHex = TONY_PALETTE.iris) {
-  const k = `eye-tex-v2:${irisHex}`;
+  const k = `eye-tex-v3:${irisHex}`;
   if (texCache.has(k)) return texCache.get(k);
   const W = 512, H = 256;
   const colCv = document.createElement('canvas'); colCv.width = W; colCv.height = H;
@@ -148,78 +148,85 @@ function buildEyeTextures(irisHex = TONY_PALETTE.iris) {
   const emCv = document.createElement('canvas'); emCv.width = W; emCv.height = H;
   const eg = emCv.getContext('2d');
 
-  // Crisp natural off-white sclera (slightly cooler subtle rim shading)
-  cg.fillStyle = '#F3F1EC'; cg.fillRect(0, 0, W, H);
-  eg.fillStyle = '#181C22'; eg.fillRect(0, 0, W, H);
+  // Natural matte-warm off-white sclera (subtle upper lid AO shadow band so eyes feel recessed!)
+  cg.fillStyle = '#EAE6E0'; cg.fillRect(0, 0, W, H);
+  eg.fillStyle = '#0D1014'; eg.fillRect(0, 0, W, H);
 
   const cx = W * 0.5, cy = H * 0.5;
-  const sclGrad = cg.createRadialGradient(cx, cy, 38, cx, cy, 110);
-  sclGrad.addColorStop(0, 'rgba(243,241,236,0)');
-  sclGrad.addColorStop(0.75, 'rgba(195,186,182,0.18)');
-  sclGrad.addColorStop(1, 'rgba(155,140,136,0.42)');
+  const sclGrad = cg.createRadialGradient(cx, cy, 26, cx, cy, 92);
+  sclGrad.addColorStop(0, 'rgba(234,230,224,0)');
+  sclGrad.addColorStop(0.65, 'rgba(182,170,164,0.22)');
+  sclGrad.addColorStop(1, 'rgba(130,115,112,0.52)');
   cg.fillStyle = sclGrad; cg.fillRect(0, 0, W, H);
 
-  // Larger, deeper, more confident steel-blue iris (matches avatar.png)
-  const rx = 64, ry = 64;
-  cg.save(); cg.translate(cx, cy);
-  const baseIris = new THREE.Color(irisHex);
-  const darkLimb = baseIris.clone().multiplyScalar(0.30).getStyle();
-  const deepIris = baseIris.clone().multiplyScalar(0.68).getStyle();
-  const midIris = baseIris.clone().getStyle();
-  const hiIris = baseIris.clone().lerp(new THREE.Color('#BFE4FF'), 0.48).getStyle();
+  // Subtle horizontal upper-lid shadow gradient across top of sclera/iris
+  const lidAo = cg.createLinearGradient(0, cy - 42, 0, cy - 4);
+  lidAo.addColorStop(0, 'rgba(28,18,16,0.55)');
+  lidAo.addColorStop(1, 'rgba(28,18,16,0.0)');
+  cg.fillStyle = lidAo; cg.fillRect(0, cy - 55, W, 55);
 
-  // Outer limbal ring
+  // Realistic masculine iris proportion for R=0.0195 eyeball (~15.2mm iris diameter -> ~34px angular radius)
+  const rx = 34, ry = 34;
+  cg.save(); cg.translate(cx, cy);
+  const baseIris = new THREE.Color(irisHex).lerp(new THREE.Color('#6C7F91'), 0.25);
+  const darkLimb = baseIris.clone().multiplyScalar(0.24).getStyle();
+  const deepIris = baseIris.clone().multiplyScalar(0.62).getStyle();
+  const midIris = baseIris.clone().getStyle();
+  const hiIris = baseIris.clone().lerp(new THREE.Color('#C4D6E4'), 0.42).getStyle();
+
+  // Crisp steel-blue outer limbal ring
   cg.beginPath(); cg.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
   cg.fillStyle = darkLimb; cg.fill();
 
   // Iris body
-  const ig = cg.createRadialGradient(0, 12, 14, 0, 0, rx * 0.90);
+  const ig = cg.createRadialGradient(0, 6, 6, 0, 0, rx * 0.90);
   ig.addColorStop(0, hiIris);
-  ig.addColorStop(0.38, midIris);
-  ig.addColorStop(0.78, deepIris);
-  ig.addColorStop(1, '#12202C');
+  ig.addColorStop(0.42, midIris);
+  ig.addColorStop(0.80, deepIris);
+  ig.addColorStop(1, '#101B26');
   cg.beginPath(); cg.ellipse(0, 0, rx * 0.90, ry * 0.90, 0, 0, Math.PI * 2);
   cg.fillStyle = ig; cg.fill();
 
   // Fine radial iris fibers
   cg.save(); cg.clip();
-  for (let i = 0; i < 48; i++) {
-    const a = (i / 48) * Math.PI * 2;
-    const len = 0.54 + hash1(i * 3.1) * 0.36;
-    cg.strokeStyle = i % 2 === 0 ? 'rgba(205,235,255,0.34)' : 'rgba(16,32,48,0.42)';
-    cg.lineWidth = i % 3 === 0 ? 2.4 : 1.4;
+  for (let i = 0; i < 42; i++) {
+    const a = (i / 42) * Math.PI * 2;
+    const len = 0.50 + hash1(i * 3.1) * 0.40;
+    cg.strokeStyle = i % 2 === 0 ? 'rgba(200,224,244,0.34)' : 'rgba(14,24,36,0.44)';
+    cg.lineWidth = i % 3 === 0 ? 1.5 : 0.9;
     cg.beginPath();
-    cg.moveTo(Math.cos(a) * rx * 0.32, Math.sin(a) * ry * 0.32);
+    cg.moveTo(Math.cos(a) * rx * 0.30, Math.sin(a) * ry * 0.30);
     cg.lineTo(Math.cos(a) * rx * len, Math.sin(a) * ry * len);
     cg.stroke();
   }
   cg.restore();
 
-  // Crisp bright lower iris caustic glow
-  cg.beginPath(); cg.ellipse(0, 16, rx * 0.52, ry * 0.34, 0, 0.1 * Math.PI, 0.9 * Math.PI);
-  cg.strokeStyle = 'rgba(195,232,255,0.62)'; cg.lineWidth = 6.5; cg.stroke();
+  // Subtle lower-iris cool bounce crescent
+  cg.beginPath(); cg.ellipse(0, 8, rx * 0.50, ry * 0.32, 0, 0.12 * Math.PI, 0.88 * Math.PI);
+  cg.strokeStyle = 'rgba(186,216,238,0.52)'; cg.lineWidth = 3.2; cg.stroke();
 
   // Deep sharp black pupil
-  cg.beginPath(); cg.ellipse(0, 0, rx * 0.42, ry * 0.42, 0, 0, Math.PI * 2);
+  cg.beginPath(); cg.ellipse(0, 0, rx * 0.43, ry * 0.43, 0, 0, Math.PI * 2);
   cg.fillStyle = '#07090D'; cg.fill();
 
-  // Subtle iris self-illumination only (pupil stays pitch-black #000000!)
+  // Subtle iris emissive lift only (pupil stays pitch black)
   eg.save(); eg.translate(cx, cy);
-  const eig = eg.createRadialGradient(0, 10, rx * 0.40, 0, 0, rx * 0.88);
-  eig.addColorStop(0, baseIris.clone().lerp(new THREE.Color('#B5E0FF'), 0.48).multiplyScalar(0.55).getStyle());
-  eig.addColorStop(0.75, baseIris.clone().multiplyScalar(0.28).getStyle());
-  eig.addColorStop(1, '#060A0E');
+  const eig = eg.createRadialGradient(0, 5, rx * 0.40, 0, 0, rx * 0.88);
+  eig.addColorStop(0, baseIris.clone().lerp(new THREE.Color('#AFCBE2'), 0.45).multiplyScalar(0.42).getStyle());
+  eig.addColorStop(0.75, baseIris.clone().multiplyScalar(0.20).getStyle());
+  eig.addColorStop(1, '#04070B');
   eg.beginPath(); eg.ellipse(0, 0, rx * 0.90, ry * 0.90, 0, 0, Math.PI * 2);
   eg.fillStyle = eig; eg.fill();
-  eg.beginPath(); eg.ellipse(0, 0, rx * 0.43, ry * 0.43, 0, 0, Math.PI * 2);
+  eg.beginPath(); eg.ellipse(0, 0, rx * 0.44, ry * 0.44, 0, 0, Math.PI * 2);
   eg.fillStyle = '#000000'; eg.fill();
   eg.restore();
 
-  // Dual bright crisp cornea catchlights
+  // Crisp subtle catchlight (single hero key dot + faint lower fill dot)
   for (const egCtx of [cg, eg]) {
     egCtx.fillStyle = '#FFFFFF';
-    egCtx.beginPath(); egCtx.ellipse(rx * 0.28, -ry * 0.28, 12.5, 10.5, -0.35, 0, Math.PI * 2); egCtx.fill();
-    egCtx.beginPath(); egCtx.ellipse(-rx * 0.26, ry * 0.24, 5.5, 4.8, 0, 0, Math.PI * 2); egCtx.fill();
+    egCtx.beginPath(); egCtx.ellipse(rx * 0.30, -ry * 0.24, 6.2, 5.2, -0.32, 0, Math.PI * 2); egCtx.fill();
+    egCtx.fillStyle = 'rgba(220,238,255,0.65)';
+    egCtx.beginPath(); egCtx.ellipse(-rx * 0.26, ry * 0.24, 2.5, 2.2, 0, 0, Math.PI * 2); egCtx.fill();
   }
 
   cg.restore();
@@ -232,16 +239,18 @@ function buildEyeTextures(irisHex = TONY_PALETTE.iris) {
 }
 
 export const SKIN_MAT = (color = TONY_PALETTE.skin) => {
-  const skinMaps = proceduralMaps('skin', { size: 128, repeat: [2, 2], strength: 0.25 });
+  const skinMaps = proceduralMaps('skin', { size: 128, repeat: [2, 2], strength: 0.22 });
   return new THREE.MeshPhysicalMaterial({
     color,
-    roughness: 0.66,
+    roughness: 0.68,
+    metalness: 0.0,
     normalMap: skinMaps.normalMap,
-    normalScale: new THREE.Vector2(0.11, 0.11),
-    sheen: 0.14,
-    sheenRoughness: 0.72,
-    sheenColor: new THREE.Color('#f4bfa0'),
+    normalScale: new THREE.Vector2(0.08, 0.08),
+    sheen: 0.18,
+    sheenRoughness: 0.85,
+    sheenColor: new THREE.Color('#F2C2A2'),
     clearcoat: 0.0,
+    envMapIntensity: 0.42,
   });
 };
 
@@ -316,6 +325,268 @@ function taperedTube(points, radiusFn, tubularSegs = 20, radialSegs = 10) {
   return geo;
 }
 
+// Project horizontally inward from cylindrical angle (0 = straight +Z, + = viewer-right +X) onto SDF f.
+function projectCyl(f, theta, y, zCenter = 0.008, rOut = 0.15) {
+  const st = Math.sin(theta), ct = Math.cos(theta);
+  const ox = st * rOut, oz = zCenter + ct * rOut;
+  const hit = surfaceCast(f, [ox, y, oz], [-st, 0, -ct], 0.0, rOut + 0.03, 44);
+  const p = hit || [st * 0.07, y, zCenter + ct * 0.07];
+  const n = surfaceNormal(f, p, 0.0014);
+  return { p, n };
+}
+
+// Build a watertight, flush-hugging, beveled thin shell projected directly onto SDF f via cylindrical coords (theta, y).
+// u in [0,1] sweeps along length; v in [0,1] spans across thickness/height profile. Zero gap, zero sausage roundness!
+function sdfFlushSlab(f, uSteps, vSteps, contourFn, proudFn, { zCenter = 0.008, bury = 0.0012, rimEdge = null, colorFn = null } = {}) {
+  const W = uSteps + 1, H = vSteps + 1;
+  const frontPos = [], backPos = [], uvs = [], norms = [], cols = [];
+  const fIdx = (i, j) => i * H + j;
+  for (let i = 0; i <= uSteps; i++) {
+    const u = i / uSteps;
+    for (let j = 0; j <= vSteps; j++) {
+      const v = j / vSteps;
+      const [theta, y] = contourFn(u, v);
+      const { p, n } = projectCyl(f, theta, y, zCenter);
+      const h = proudFn(u, v);
+      frontPos.push(p[0] + n[0] * h, p[1] + n[1] * h, p[2] + n[2] * h);
+      backPos.push(p[0] - n[0] * bury, p[1] - n[1] * bury, p[2] - n[2] * bury);
+      norms.push(n[0], n[1], n[2]);
+      uvs.push(u, v);
+      if (colorFn) {
+        const c = colorFn(u, v, p, n);
+        cols.push(c[0], c[1], c[2]);
+      }
+    }
+  }
+  const nVerts = W * H;
+  const pos = [...frontPos, ...backPos];
+  const uv = [...uvs, ...uvs];
+  const idx = [];
+  const col = colorFn ? [...cols, ...cols] : null;
+
+  // Test winding on center front quad against outward SDF normal
+  const ia = fIdx(Math.floor(uSteps / 2), Math.floor(vSteps / 2));
+  const ib = fIdx(Math.floor(uSteps / 2) + 1, Math.floor(vSteps / 2));
+  const ic = fIdx(Math.floor(uSteps / 2), Math.floor(vSteps / 2) + 1);
+  const pA = new THREE.Vector3(pos[ia * 3], pos[ia * 3 + 1], pos[ia * 3 + 2]);
+  const pB = new THREE.Vector3(pos[ib * 3], pos[ib * 3 + 1], pos[ib * 3 + 2]);
+  const pC = new THREE.Vector3(pos[ic * 3], pos[ic * 3 + 1], pos[ic * 3 + 2]);
+  const e1 = pB.sub(pA), e2 = pC.sub(pA), triN = e1.cross(e2);
+  const avgN = new THREE.Vector3(norms[ia * 3], norms[ia * 3 + 1], norms[ia * 3 + 2]);
+  const flip = triN.dot(avgN) < 0;
+
+  const qFront = (a, b, c, d) => flip ? idx.push(a, d, b, b, d, c) : idx.push(a, b, d, b, c, d);
+  const qBack = (a, b, c, d) => flip ? idx.push(a, b, d, b, c, d) : idx.push(a, d, b, b, d, c);
+  for (let i = 0; i < uSteps; i++) {
+    for (let j = 0; j < vSteps; j++) {
+      const a = fIdx(i, j), b = fIdx(i + 1, j), c = fIdx(i + 1, j + 1), d = fIdx(i, j + 1);
+      qFront(a, b, c, d);
+      qBack(a + nVerts, b + nVerts, c + nVerts, d + nVerts);
+    }
+  }
+  // Stitch watertight side skirt walls around all 4 boundaries (tapered flush into skin)
+  for (let i = 0; i < uSteps; i++) {
+    const a0 = fIdx(i, 0), b0 = fIdx(i + 1, 0);
+    qFront(b0, a0, a0 + nVerts, b0 + nVerts);
+    const a1 = fIdx(i, vSteps), b1 = fIdx(i + 1, vSteps);
+    qFront(a1, b1, b1 + nVerts, a1 + nVerts);
+  }
+  for (let j = 0; j < vSteps; j++) {
+    const a0 = fIdx(0, j), d0 = fIdx(0, j + 1);
+    qFront(a0, d0, d0 + nVerts, a0 + nVerts);
+    const a1 = fIdx(uSteps, j), d1 = fIdx(uSteps, j + 1);
+    qFront(d1, a1, a1 + nVerts, d1 + nVerts);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  if (col) geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// Sculpted angular hair ridge lock: crisp hexagonal/faceted cross-section (flat tucked bottom, sharp top bevel ridge).
+function sculptedHairLock(points, widthFn, heightFn, tubularSegs = 20, colorFn = null) {
+  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(p[0], p[1], p[2])));
+  const radialProfile = [
+    [-1.00, -0.35, 0.0], // left base
+    [-0.68, 0.42, 0.55], // left bevel wall
+    [0.00, 1.00, 1.0],   // sharp ridge crest!
+    [0.68, 0.42, 0.55],  // right bevel wall
+    [1.00, -0.35, 0.0],  // right base
+    [0.00, -0.65, 0.0],  // tucked bottom keel
+  ];
+  const radialSegs = radialProfile.length;
+  const pos = [], uv = [], idx = [], centers = [], ridgeAmt = [];
+  const upRef = new THREE.Vector3(0, 1, 0);
+
+  for (let i = 0; i <= tubularSegs; i++) {
+    const u = i / tubularSegs;
+    const c = curve.getPointAt(u);
+    const tan = curve.getTangentAt(u).normalize();
+    // Keep cross-section oriented consistently outward away from skull core [0, 0.16, -0.02]
+    const out = new THREE.Vector3(c.x, c.y - 0.155, c.z + 0.015);
+    if (out.lengthSq() < 1e-4) out.copy(upRef);
+    out.normalize();
+    const side = new THREE.Vector3().crossVectors(out, tan).normalize();
+    const ridge = new THREE.Vector3().crossVectors(tan, side).normalize();
+    if (ridge.dot(out) < 0) ridge.negate();
+    centers.push(c.clone());
+    const w = Math.max(0.001, widthFn(u));
+    const h = Math.max(0.001, heightFn(u));
+    for (let j = 0; j < radialSegs; j++) {
+      const [px, py, rTag] = radialProfile[j];
+      const vx = c.x + side.x * (px * w) + ridge.x * (py * h);
+      const vy = c.y + side.y * (px * w) + ridge.y * (py * h);
+      const vz = c.z + side.z * (px * w) + ridge.z * (py * h);
+      pos.push(vx, vy, vz);
+      uv.push(u, j / radialSegs);
+      ridgeAmt.push(rTag);
+    }
+  }
+
+  const pA = new THREE.Vector3(), pB = new THREE.Vector3(), pD = new THREE.Vector3();
+  const midI = Math.floor(tubularSegs * 0.5);
+  const ta = midI * radialSegs + 2, tb = (midI + 1) * radialSegs + 2, td = midI * radialSegs + 3;
+  pA.set(pos[ta * 3], pos[ta * 3 + 1], pos[ta * 3 + 2]);
+  pB.set(pos[tb * 3], pos[tb * 3 + 1], pos[tb * 3 + 2]);
+  pD.set(pos[td * 3], pos[td * 3 + 1], pos[td * 3 + 2]);
+  const triN = pB.clone().sub(pA).cross(pD.clone().sub(pA));
+  const outV = pA.clone().sub(centers[midI]);
+  const flip = triN.dot(outV) < 0;
+
+  for (let i = 0; i < tubularSegs; i++) {
+    for (let j = 0; j < radialSegs; j++) {
+      const jn = (j + 1) % radialSegs;
+      const a = i * radialSegs + j, b = (i + 1) * radialSegs + j;
+      const c = (i + 1) * radialSegs + jn, d = i * radialSegs + jn;
+      if (flip) idx.push(a, d, b, b, d, c);
+      else idx.push(a, b, d, b, c, d);
+    }
+  }
+  const sC = pos.length / 3; pos.push(centers[0].x, centers[0].y, centers[0].z); uv.push(0, 0.5); ridgeAmt.push(0);
+  const eC = pos.length / 3; pos.push(centers[tubularSegs].x, centers[tubularSegs].y, centers[tubularSegs].z); uv.push(1, 0.5); ridgeAmt.push(0);
+  for (let j = 0; j < radialSegs; j++) {
+    const jn = (j + 1) % radialSegs;
+    if (flip) idx.push(sC, j, jn); else idx.push(sC, jn, j);
+    const base = tubularSegs * radialSegs;
+    if (flip) idx.push(eC, base + jn, base + j); else idx.push(eC, base + j, base + jn);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  if (colorFn) {
+    const cols = new Float32Array((pos.length / 3) * 3);
+    for (let v = 0; v < pos.length / 3; v++) {
+      const c = colorFn(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2], ridgeAmt[v]);
+      cols[v * 3] = c[0]; cols[v * 3 + 1] = c[1]; cols[v * 3 + 2] = c[2];
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  }
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// Parametric horizontal almond eyelid shell hugging an eyeball sphere of radius R (zero doll stare!).
+// s = -1 (viewer-left eye) or +1 (viewer-right eye). isUpper = true (upper lid) or false (lower lid).
+function buildAlmondLidGeo(s, isUpper, { R = 0.0205, hw = 0.0148, openY = 0.0044, lowY = -0.0060, thick = 0.0014, uSegs = 22, vSegs = 8 } = {}) {
+  const outerPos = [], innerPos = [], idx = [];
+  const W = uSegs + 1, H = vSegs + 1;
+  const fIdx = (i, j) => i * H + j;
+
+  // Inner tear-duct corner sits slightly lower (-0.0014); outer canthus sits slightly lifted (+0.0008)!
+  const evalRimY = (t) => {
+    const tilt = lerp(-0.0014, 0.0009, t);
+    const arch = Math.sin(t * Math.PI);
+    const skewArch = Math.pow(Math.sin(Math.pow(t, isUpper ? 0.88 : 1.08) * Math.PI), 0.78);
+    if (isUpper) return tilt + openY * skewArch + 0.0006 * arch;
+    return tilt + lowY * skewArch;
+  };
+  const evalOuterY = (t) => {
+    const rimY = evalRimY(t);
+    const span = isUpper ? 0.0155 : 0.0110;
+    return rimY + (isUpper ? span : -span) * (0.65 + 0.35 * Math.sin(t * Math.PI));
+  };
+
+  for (let i = 0; i <= uSegs; i++) {
+    const u = i / uStepsClamp(uSegs);
+    // Extended margin past inner/outer corners so no white side leak ever appears!
+    const tx = lerp(-1.26, 1.26, u);
+    const xLocal = s * tx * hw;
+    const tClamped = clamp((tx + 1) * 0.5, 0, 1);
+    const yRim = evalRimY(tClamped);
+    const yOut = evalOuterY(tClamped);
+    for (let j = 0; j <= vSegs; j++) {
+      const v = j / vSegs;
+      const y = lerp(yRim, yOut, v);
+      // Taper depth softly back at outer perimeter so lid seats smoothly into skin socket!
+      const cornerWrap = Math.max(0, Math.abs(tx) - 0.92) * 0.014;
+      const rr = lerp(R, R * 0.93, v * v);
+      const zSq = Math.max(0.00001, rr * rr - xLocal * xLocal - y * y);
+      const zO = Math.sqrt(zSq) - cornerWrap;
+      outerPos.push(xLocal, y, zO);
+      // Inner lip sits tucked against eyeball at rim edge
+      const ir = R - thick * (1 - v * 0.7);
+      const izSq = Math.max(0.00001, ir * ir - xLocal * xLocal - y * y);
+      innerPos.push(xLocal, y, Math.sqrt(izSq) - cornerWrap);
+    }
+  }
+  const nV = W * H;
+  const pos = [...outerPos, ...innerPos];
+  const quad = (a, b, c, d, rev) => rev ? idx.push(a, d, b, b, d, c) : idx.push(a, b, d, b, c, d);
+  // Determine outward orientation so front face points +Z
+  const revFront = isUpper ? (s < 0) : (s > 0);
+  for (let i = 0; i < uSegs; i++) {
+    for (let j = 0; j < vSegs; j++) {
+      const a = fIdx(i, j), b = fIdx(i + 1, j), c = fIdx(i + 1, j + 1), d = fIdx(i, j + 1);
+      quad(a, b, c, d, revFront);
+      quad(a + nV, b + nV, c + nV, d + nV, !revFront);
+    }
+  }
+  // Stitch thick lid margin along aperture rim (j = 0) so flesh thickness faces viewer!
+  for (let i = 0; i < uSegs; i++) {
+    const a = fIdx(i, 0), b = fIdx(i + 1, 0);
+    quad(b, a, a + nV, b + nV, revFront);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+function uStepsClamp(n) { return Math.max(1, n); }
+
+// Thin crisp dark lash ribbon seated directly on the eyelid's aperture rim.
+function buildLashRibbonGeo(s, isUpper, { R = 0.0209, hw = 0.0148, openY = 0.0044, lowY = -0.0060, segs = 20 } = {}) {
+  const pts = [];
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const tx = lerp(-1.02, 1.04, t);
+    const x = s * tx * hw;
+    const tC = clamp((tx + 1) * 0.5, 0, 1);
+    const tilt = lerp(-0.0014, 0.0009, tC);
+    const arch = Math.sin(tC * Math.PI);
+    const skewArch = Math.pow(Math.sin(Math.pow(tC, isUpper ? 0.88 : 1.08) * Math.PI), 0.78);
+    const y = isUpper ? tilt + openY * skewArch + 0.0007 * arch : tilt + lowY * skewArch - 0.0002 * arch;
+    const z = Math.sqrt(Math.max(0.00001, R * R - x * x - y * y));
+    pts.push([x, y, z + 0.0003]);
+  }
+  return taperedTube(pts, (u) => {
+    if (isUpper) {
+      // Crisp slightly thicker dark upper lash line on outer two-thirds
+      const outerBoost = smoothLerp(0.45, 1.15, u);
+      return [0.00095 + 0.00125 * Math.sin(u * Math.PI) * outerBoost, 0.0009 + 0.00085 * Math.sin(u * Math.PI)];
+    }
+    // Very faint lower outer lash contour
+    return [0.00022 + 0.00042 * sstep(0.38, 0.92, u) * Math.sin(u * Math.PI), 0.00038];
+  }, segs, 6);
+}
+function smoothLerp(a, b, t) { return a + (b - a) * sstep(0, 1, t); }
+
 // ─────────────────────────── SDF Definitions ───────────────────────────
 function torsoShirtSDF(p) {
   let d = ellipsoid(p, [0, 0.345, 0.002], [0.190, 0.168, 0.118]);
@@ -332,46 +603,68 @@ function torsoShirtSDF(p) {
   return d;
 }
 
+// Heroic angular masculine head matching branding/avatar.png & zoomed close-up target
+// (broader temples, smooth flat lean cheek planes tapering cleanly into square chin — zero hollow pinch, zero balloon!)
 function headBaseSDF(p, face = true) {
-  let d = ellipsoid(p, [0, 0.158, -0.008], [0.104, 0.120, 0.112]);
-  if (!face) return smin(d, capsule(p, [0, -0.03, 0], [0, 0.06, 0.008], 0.052), 0.045);
-  // Silky Pixar-smooth chiseled mid-face & cheeks (generous smin radii = ZERO vertical hollows!)
-  d = smin(d, ellipsoid(p, [0, 0.098, 0.032], [0.091, 0.074, 0.085]), 0.054);
-  // Smooth strong angular chin blended seamlessly into jaw
-  d = smin(d, rbox(p, [0, 0.022, 0.056], [0.025, 0.020, 0.030], 0.021), 0.040);
+  // Balanced heroic cranium (wider at temples & crown than jaw!)
+  let d = ellipsoid(p, [0, 0.164, -0.012], [0.092, 0.106, 0.105]);
+  if (!face) return smin(d, capsule(p, [0, -0.03, -0.008], [0, 0.058, 0.002], 0.050), 0.038);
+
+  // Strong broad rectangular forehead & temples
+  d = smin(d, rbox(p, [0, 0.182, 0.022], [0.072, 0.036, 0.058], 0.025), 0.034);
+  // Smooth healthy lean mid-face (soft fill removes horizontal cheekbone pinch shadow!)
+  d = smin(d, ellipsoid(p, [0, 0.108, 0.024], [0.077, 0.068, 0.072]), 0.048);
+  // Tapered lower face seamlessly bridging cheek down to jaw
+  d = smin(d, ellipsoid(p, [0, 0.064, 0.036], [0.062, 0.048, 0.058]), 0.042);
+  // Crisp squared-off flat masculine chin matching target close-up
+  d = smin(d, rbox(p, [0, 0.020, 0.053], [0.024, 0.016, 0.026], 0.012), 0.026);
+
   for (const s of [-1, 1]) {
-    // Seamless mandibular jawline bar from ear angle to chin
-    d = smin(d, capsule(p, [s * 0.076, 0.070, 0.018], [s * 0.036, 0.018, 0.066], 0.028, 0.024), 0.036);
-    // Softly blended cheekbone prominence (no crease edge!)
-    d = smin(d, ellipsoid(p, [s * 0.050, 0.094, 0.068], [0.036, 0.030, 0.028]), 0.034);
-    // Ears
-    let ear = ellipsoid(p, [s * 0.104, 0.108, -0.006], [0.016, 0.033, 0.022]);
-    ear = ssub(ear, sphere(p, [s * 0.116, 0.108, 0.001], 0.013), 0.006);
+    // Soft smooth zygomatic transition (zero hard ridge!)
+    d = smin(d, capsule(p, [s * 0.044, 0.118, 0.056], [s * 0.073, 0.128, 0.012], 0.019, 0.018), 0.042);
+    // Clean straight angular jawline tapering inward from jaw angle straight to chin corner!
+    d = smin(d, capsule(p, [s * 0.064, 0.066, 0.006], [s * 0.024, 0.018, 0.058], 0.022, 0.018), 0.034);
+    // Smooth tapered cheek-to-jaw side wall (flat straight healthy male plane!)
+    d = smin(d, capsule(p, [s * 0.064, 0.066, 0.006], [s * 0.076, 0.128, -0.002], 0.022, 0.022), 0.040);
+    // Gentle supraorbital brow bone
+    d = smin(d, capsule(p, [s * 0.008, 0.156, 0.080], [s * 0.048, 0.160, 0.068], 0.011, 0.010), 0.022);
+    // Compact close-set sculpted ears cleanly visible on both sides!
+    let ear = ellipsoid(p, [s * 0.095, 0.124, -0.010], [0.0135, 0.031, 0.020]);
+    ear = ssub(ear, sphere(p, [s * 0.105, 0.124, -0.003], 0.0105), 0.005);
     d = smin(d, ear, 0.010);
-    // Gentle shallow orbital plane (ZERO deep dark brow caves!)
-    d = ssub(d, ellipsoid(p, [s * 0.040, 0.126, 0.119], [0.026, 0.018, 0.016]), 0.014);
+    // Shallow wide horizontal almond socket recess
+    d = ssub(d, ellipsoid(p, [s * 0.032, 0.140, 0.095], [0.0235, 0.0135, 0.017]), 0.012);
   }
-  // Sharp straight-backed nose bridge + defined tip + alae wings
-  d = smin(d, capsule(p, [0, 0.136, 0.100], [0, 0.090, 0.123], 0.009, 0.012), 0.015);
-  d = smin(d, ellipsoid(p, [0, 0.086, 0.116], [0.0125, 0.0095, 0.012]), 0.009);
-  for (const s of [-1, 1]) d = smin(d, sphere(p, [s * 0.0125, 0.082, 0.109], 0.0082), 0.007);
-  // Smooth mouth/chin mound blended cleanly with lower cheeks
-  d = smin(d, ellipsoid(p, [0, 0.048, 0.094], [0.034, 0.020, 0.018]), 0.026);
-  // Strong athletic neck joining jawline cleanly
-  return smin(d, capsule(p, [0, -0.055, -0.010], [0, 0.048, 0.004], 0.056, 0.051), 0.038);
+
+  // Straight defined masculine nose bridge (crisp narrow taper!)
+  d = smin(d, capsule(p, [0, 0.148, 0.082], [0, 0.102, 0.112], 0.0066, 0.0082), 0.011);
+  // Chiseled angular narrow nasal tip
+  d = smin(d, rbox(p, [0, 0.099, 0.109], [0.0080, 0.0058, 0.0088], 0.0044), 0.007);
+  // Sleek narrow alar nostril wings
+  for (const s of [-1, 1]) {
+    d = smin(d, ellipsoid(p, [s * 0.0120, 0.095, 0.098], [0.0070, 0.0056, 0.0080]), 0.0065);
+    // Subtle clean nostril dimple underneath
+    d = ssub(d, sphere(p, [s * 0.0072, 0.090, 0.104], 0.0028), 0.0020);
+  }
+  // Subtle philtrum dimple
+  d = ssub(d, ellipsoid(p, [0, 0.087, 0.096], [0.0048, 0.0062, 0.0036]), 0.005);
+  // Flat smooth mouth/upper-lip foundation
+  d = smin(d, ellipsoid(p, [0, 0.060, 0.072], [0.032, 0.020, 0.021]), 0.026);
+  // Strong masculine neck tucked cleanly beneath jaw angle
+  return smin(d, capsule(p, [0, -0.058, -0.012], [0, 0.050, -0.004], 0.051, 0.047), 0.032);
 }
 
-// Mouth shape morph targets
+// Restrained natural lip-sync morph targets (realistic human speech, NEVER gaping O holes!)
 const MOUTH_SPEC = {
-  closed: { w: 0.72, h: 0.00, open: 0.00, teeth: 0, lowTeeth: 0, tongue: 0, upY: 0.000, loY: 0.000, skew: 0.000, curl: 0.14 },
-  narrow: { w: 0.76, h: 0.34, open: 0.24, teeth: 0.65, lowTeeth: 0.12, tongue: 0.20, upY: 0.002, loY: -0.004, skew: 0.000, curl: 0.06 },
-  open:   { w: 0.92, h: 0.68, open: 0.56, teeth: 0.95, lowTeeth: 0.38, tongue: 0.72, upY: 0.004, loY: -0.008, skew: 0.000, curl: 0.04 },
-  wide:   { w: 1.08, h: 0.90, open: 0.84, teeth: 1.00, lowTeeth: 0.68, tongue: 0.96, upY: 0.006, loY: -0.011, skew: 0.000, curl: 0.08 },
-  o:      { w: 0.54, h: 0.90, open: 0.72, teeth: 0.55, lowTeeth: 0.32, tongue: 0.58, upY: 0.005, loY: -0.010, skew: 0.000, curl: -0.10 },
-  smile:  { w: 1.02, h: 0.08, open: 0.05, teeth: 0.30, lowTeeth: 0.00, tongue: 0.00, upY: 0.002, loY: -0.001, skew: 0.000, curl: 0.78 },
-  smirk:  { w: 0.90, h: 0.04, open: 0.02, teeth: 0.00, lowTeeth: 0.00, tongue: 0.00, upY: 0.001, loY: -0.001, skew: 0.420, curl: 0.48 },
-  grin:   { w: 1.16, h: 0.68, open: 0.48, teeth: 1.00, lowTeeth: 0.52, tongue: 0.58, upY: 0.005, loY: -0.007, skew: 0.000, curl: 0.95 },
-  flat:   { w: 0.76, h: 0.00, open: 0.00, teeth: 0, lowTeeth: 0, tongue: 0, upY: 0.000, loY: 0.000, skew: 0.000, curl: -0.14 },
+  closed: { w: 0.90, h: 0.00, open: 0.00, teeth: 0.00, lowTeeth: 0.00, tongue: 0.00, upY: 0.000, loY: 0.000, skew: 0.000, curl: 0.10 },
+  narrow: { w: 0.88, h: 0.24, open: 0.18, teeth: 0.55, lowTeeth: 0.08, tongue: 0.12, upY: 0.001, loY: -0.002, skew: 0.000, curl: 0.04 },
+  open:   { w: 0.96, h: 0.48, open: 0.38, teeth: 0.82, lowTeeth: 0.26, tongue: 0.45, upY: 0.002, loY: -0.004, skew: 0.000, curl: 0.04 },
+  wide:   { w: 1.04, h: 0.62, open: 0.52, teeth: 0.90, lowTeeth: 0.42, tongue: 0.58, upY: 0.003, loY: -0.005, skew: 0.000, curl: 0.06 },
+  o:      { w: 0.52, h: 0.52, open: 0.40, teeth: 0.42, lowTeeth: 0.16, tongue: 0.25, upY: 0.002, loY: -0.004, skew: 0.000, curl: -0.06 },
+  smile:  { w: 1.00, h: 0.06, open: 0.04, teeth: 0.22, lowTeeth: 0.00, tongue: 0.00, upY: 0.001, loY: -0.001, skew: 0.000, curl: 0.52 },
+  smirk:  { w: 0.94, h: 0.03, open: 0.02, teeth: 0.00, lowTeeth: 0.00, tongue: 0.00, upY: 0.001, loY: -0.000, skew: 0.380, curl: 0.36 },
+  grin:   { w: 1.08, h: 0.46, open: 0.34, teeth: 0.95, lowTeeth: 0.36, tongue: 0.38, upY: 0.002, loY: -0.004, skew: 0.000, curl: 0.68 },
+  flat:   { w: 0.88, h: 0.00, open: 0.00, teeth: 0.00, lowTeeth: 0.00, tongue: 0.00, upY: 0.000, loY: 0.000, skew: 0.000, curl: -0.10 },
 };
 
 // Build articulated hand (palm + 4 distinct tapered fingers + opposable thumb)
@@ -469,52 +762,68 @@ export class Human {
 
     this.mat = SKIN_MAT(skinCol);
     this.skinMat = this.mat;
-    // Rich dark espresso hair (#24150E) with smooth vertex-color golden sheen along pompadour ridge!
+    // Dedicated subtle vertex-tinted matte-satin skin for head (keeps body skinMat clean!)
+    const headSkinMaps = proceduralMaps('skin', { size: 128, repeat: [2, 2], strength: 0.22 });
+    this.headSkinMat = new THREE.MeshPhysicalMaterial({
+      color: '#FFFFFF',
+      vertexColors: true,
+      roughness: 0.68,
+      metalness: 0.0,
+      normalMap: headSkinMaps.normalMap,
+      normalScale: new THREE.Vector2(0.08, 0.08),
+      sheen: 0.18,
+      sheenRoughness: 0.85,
+      sheenColor: new THREE.Color('#F2C2A2'),
+      clearcoat: 0.0,
+      envMapIntensity: 0.40,
+    });
+    // Arcane/Pixar matte espresso hair (#24150E) — ZERO shiny wet mud/plastic clearcoat!
     this.hairMat = new THREE.MeshPhysicalMaterial({
       color: '#FFFFFF',
       vertexColors: true,
-      roughness: 0.34,
-      metalness: 0.08,
+      roughness: 0.72,
+      metalness: 0.0,
       normalMap: hNrm,
-      normalScale: new THREE.Vector2(0.30, 0.30),
-      sheen: 0.42,
-      sheenRoughness: 0.38,
-      sheenColor: new THREE.Color('#C9893C'),
-      clearcoat: 0.36,
-      clearcoatRoughness: 0.28,
-      emissive: new THREE.Color('#180C06'),
-      emissiveIntensity: 0.09,
+      normalScale: new THREE.Vector2(0.24, 0.24),
+      sheen: 0.16,
+      sheenRoughness: 0.76,
+      sheenColor: new THREE.Color(hairHiCol),
+      clearcoat: 0.0,
+      envMapIntensity: 0.26,
+      emissive: new THREE.Color('#0E0704'),
+      emissiveIntensity: 0.06,
     });
-    // Dedicated solid espresso material for brows, sideburns, mustache, goatee (no vertex colors needed!)
+    // Dedicated matte espresso for brows, sideburns, mustache, anchor goatee & jaw whisker strap
     this.facialHairMat = new THREE.MeshPhysicalMaterial({
       color: hairCol,
-      roughness: 0.46,
-      metalness: 0.04,
+      roughness: 0.85,
+      metalness: 0.0,
       normalMap: hNrm,
-      normalScale: new THREE.Vector2(0.22, 0.22),
-      sheen: 0.22,
-      sheenRoughness: 0.50,
-      sheenColor: new THREE.Color('#A86E34'),
-      clearcoat: 0.14,
-      clearcoatRoughness: 0.40,
-      emissive: new THREE.Color('#140905'),
-      emissiveIntensity: 0.06,
+      normalScale: new THREE.Vector2(0.14, 0.14),
+      sheen: 0.08,
+      sheenRoughness: 0.88,
+      sheenColor: new THREE.Color('#6F4826'),
+      clearcoat: 0.0,
+      envMapIntensity: 0.20,
+      emissive: new THREE.Color('#0D0704'),
+      emissiveIntensity: 0.04,
     });
     this.hairHiMat = new THREE.MeshPhysicalMaterial({
       color: hairHiCol,
-      roughness: 0.30,
-      metalness: 0.18,
-      clearcoat: 0.34,
-      clearcoatRoughness: 0.24,
-      emissive: new THREE.Color('#804E1D'),
-      emissiveIntensity: 0.28,
+      roughness: 0.70,
+      metalness: 0.0,
+      clearcoat: 0.0,
+      envMapIntensity: 0.28,
+      emissive: new THREE.Color('#4F3014'),
+      emissiveIntensity: 0.12,
     });
     this.hairRimMat = new THREE.MeshPhysicalMaterial({
       color: TONY_PALETTE.hairRim,
-      roughness: 0.26,
-      metalness: 0.22,
-      emissive: new THREE.Color('#9F6628'),
-      emissiveIntensity: 0.34,
+      roughness: 0.68,
+      metalness: 0.0,
+      clearcoat: 0.0,
+      emissive: new THREE.Color('#5E3B1A'),
+      emissiveIntensity: 0.14,
     });
     this.shirtMat = new THREE.MeshPhysicalMaterial({
       color: shirtCol,
@@ -637,9 +946,9 @@ export class Human {
     );
     add(
       this.spine,
-      new THREE.CylinderGeometry(0.052, 0.060, 0.150, 24),
+      new THREE.CylinderGeometry(0.046, 0.055, 0.148, 24),
       this.skinMat,
-      { pos: [0, 0.528, -0.002], body: true }
+      { pos: [0, 0.526, -0.004], body: true }
     );
     const collar = add(
       this.spine,
@@ -694,349 +1003,452 @@ export class Human {
       this.spine.add(this.emblemGroup);
     }
 
-    // ── Head & Expressive Face (lowered slightly to 0.56 for balanced heroic proportions; stays opaque in X-ray!) ──
-    this.head = G(this.spine, [0, 0.560, 0]);
+    // ── Head & Expressive Face (lean angular masculine hero sculpt faithful to branding/avatar.png; stays opaque in X-ray!) ──
+    this.head = G(this.spine, [0, 0.562, 0]);
     const headSDF = (p) => headBaseSDF(p, face);
+    const cSkinBase = new THREE.Color(skinCol);
+    const cSkinWarm = cSkinBase.clone().lerp(new THREE.Color('#D58264'), 0.40);
+    const cSkinShade = cSkinBase.clone().multiplyScalar(0.84);
+    const cHairRoot = cSkinBase.clone().lerp(new THREE.Color(hairCol), 0.38);
+    const headColorFn = (p) => {
+      const x = p[0], y = p[1], z = p[2];
+      // Subtle painterly cheekbone / nose-bridge / ear blush warmth
+      const noseW = Math.exp(-Math.pow(x / 0.018, 2) - Math.pow((y - 0.106) / 0.028, 2)) * sstep(0.075, 0.112, z);
+      const cheekW = Math.exp(-Math.pow((Math.abs(x) - 0.044) / 0.028, 2) - Math.pow((y - 0.112) / 0.028, 2)) * sstep(0.032, 0.075, z);
+      const earW = sstep(0.080, 0.098, Math.abs(x)) * sstep(0.095, 0.140, y) * (1 - sstep(0.148, 0.170, y));
+      const warmAmt = clamp(noseW * 0.28 + cheekW * 0.20 + earW * 0.24, 0, 0.38);
+      // Soft ambient occlusion shade beneath jaw/chin & shallow upper orbital plane
+      const jawAO = (1 - sstep(0.002, 0.032, y)) * (1 - sstep(0.032, 0.068, z));
+      const neckAO = (1 - sstep(-0.020, 0.028, y));
+      const orbAO = Math.exp(-Math.pow((Math.abs(x) - 0.031) / 0.022, 2) - Math.pow((y - 0.140) / 0.014, 2)) * sstep(0.055, 0.082, z);
+      const shadeAmt = clamp(jawAO * 0.42 + neckAO * 0.30 + orbAO * 0.22, 0, 0.46);
+      // Subtle hairline root shadow under scalp so hairline looks organic
+      const rootAmt = face ? sstep(0.198, 0.214, y) * sstep(-0.02, 0.08, z + 0.05) * 0.35 : 0;
+      const col = cSkinBase.clone().lerp(cSkinWarm, warmAmt).lerp(cSkinShade, shadeAmt).lerp(cHairRoot, rootAmt);
+      return [col.r, col.g, col.b];
+    };
     add(
       this.head,
-      sculpt(`tony-head-v4-${face}`, headSDF, [[-0.14, -0.07, -0.14], [0.14, 0.30, 0.16]], 0.0038),
-      this.skinMat,
+      sculpt(`tony-head-v8-${face}-${skinCol}`, headSDF, [[-0.122, -0.068, -0.130], [0.122, 0.285, 0.132]], 0.0034, headColorFn),
+      this.headSkinMat,
       { cast: true, recv: true }
     );
 
     if (face) {
-      // Clear Steel-Blue Almond Eyes with bright dual catchlights (NO dark brow caves!)
+      // Sleek Horizontal Almond Eyes (~2.2:1 aperture, upper lid over top ~27% of iris, ZERO doll stare!)
       const eyeTex = buildEyeTextures(c.iris);
       const eyeMat = new THREE.MeshPhysicalMaterial({
         map: eyeTex.map,
         emissiveMap: eyeTex.emissiveMap,
         emissive: new THREE.Color('#FFFFFF'),
-        emissiveIntensity: 0.08,
-        roughness: 0.08,
+        emissiveIntensity: 0.05,
+        roughness: 0.06,
         clearcoat: 1.0,
         clearcoatRoughness: 0.04,
       });
       const lidMat = new THREE.MeshPhysicalMaterial({
         color: skinCol,
-        roughness: 0.64,
-        sheen: 0.12,
-        sheenColor: new THREE.Color('#f4bfa0'),
+        roughness: 0.68,
+        metalness: 0.0,
+        sheen: 0.18,
+        sheenRoughness: 0.85,
+        sheenColor: new THREE.Color('#F2C2A2'),
+        clearcoat: 0.0,
+        envMapIntensity: 0.40,
       });
-      const lashMat = new THREE.MeshStandardMaterial({ color: '#1B110D', roughness: 0.50 });
+      const lashMat = new THREE.MeshStandardMaterial({ color: '#18100C', roughness: 0.82 });
+      const caruncleMat = new THREE.MeshStandardMaterial({ color: '#AD6B5F', roughness: 0.70 });
 
       this.eyes = [];
       this.lids = [];
       this.lowerLids = [];
+      this.blinkLids = [];
       for (const s of [-1, 1]) {
+        const eyeX = s * 0.0325, eyeY = 0.140, eyeZ = 0.068;
         const e = new THREE.Group();
-        e.position.set(s * 0.040, 0.126, 0.091);
+        e.position.set(eyeX, eyeY, eyeZ);
         this.head.add(e);
         this.eyes.push(e);
 
-        const ball = new THREE.Mesh(new THREE.SphereGeometry(0.0218, 32, 24), eyeMat);
+        const ball = new THREE.Mesh(new THREE.SphereGeometry(0.0195, 32, 24), eyeMat);
         ball.rotation.y = -Math.PI / 2;
         ball.castShadow = false; ball.receiveShadow = false;
         e.add(ball); track(ball);
 
-        // Alert confident almond upper eyelid grazing top edge of iris (castShadow = false!)
+        // Sculpted upper almond eyelid shell hugging eyeball + fused matte dark lash line!
         const lidPivot = new THREE.Group();
-        lidPivot.position.set(s * 0.040, 0.126, 0.091);
+        lidPivot.position.set(eyeX, eyeY, eyeZ);
         this.head.add(lidPivot);
-        const lid = new THREE.Mesh(
-          new THREE.SphereGeometry(0.0229, 28, 14, 0, Math.PI * 2, 0, Math.PI * 0.37),
+        const upLid = new THREE.Mesh(
+          buildAlmondLidGeo(s, true, { R: 0.0206, hw: 0.0156, openY: 0.0044, lowY: -0.0056, thick: 0.0014 }),
           lidMat
         );
-        lid.castShadow = false; lid.receiveShadow = false;
-        lidPivot.add(lid); track(lid);
+        upLid.castShadow = false; upLid.receiveShadow = false;
+        lidPivot.add(upLid); track(upLid);
 
-        // Bold crisp dark lash rim along upper eyelid edge (moves with blink)
-        const lash = new THREE.Mesh(
-          new THREE.TorusGeometry(0.0231, 0.0024, 6, 22, Math.PI * 0.70),
+        const upLash = new THREE.Mesh(
+          buildLashRibbonGeo(s, true, { R: 0.0209, hw: 0.0156, openY: 0.0044, lowY: -0.0056 }),
           lashMat
         );
-        lash.rotation.set(Math.PI * 0.10, 0, Math.PI * 0.15);
-        lash.position.set(0, 0.0074, 0.0018);
-        lash.castShadow = false;
-        lidPivot.add(lash); track(lash);
+        upLash.castShadow = false; upLash.receiveShadow = false;
+        lidPivot.add(upLash); track(upLash);
         this.lids.push(lidPivot);
 
-        // Fixed subtle dark upper-almond lash liner framing top of eye so SHOCKED stays crisp!
-        const staticLash = new THREE.Mesh(
-          new THREE.TorusGeometry(0.0226, 0.0019, 6, 22, Math.PI * 0.64),
-          lashMat
-        );
-        staticLash.position.set(s * 0.040, 0.1298, 0.0942);
-        staticLash.rotation.set(0.04, s * -0.08, Math.PI * 0.18);
-        staticLash.castShadow = false;
-        this.head.add(staticLash); track(staticLash);
-
-        const low = new THREE.Mesh(
-          new THREE.SphereGeometry(0.0227, 28, 12, 0, Math.PI * 2, Math.PI * 0.76, Math.PI * 0.24),
+        // Subtle blink curtain behind static upper lid shell so full blink closes cleanly without revealing gap above!
+        const blinkShell = new THREE.Mesh(
+          new THREE.SphereGeometry(0.0202, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.56),
           lidMat
         );
-        low.position.set(s * 0.040, 0.126, 0.091);
-        low.rotation.x = -0.22;
-        low.castShadow = false; low.receiveShadow = false;
-        this.head.add(low); track(low);
-        this.lowerLids.push(low);
+        blinkShell.position.set(eyeX, eyeY, eyeZ);
+        blinkShell.rotation.x = -Math.PI * 0.45;
+        blinkShell.castShadow = false; blinkShell.receiveShadow = false;
+        blinkShell.visible = false;
+        this.head.add(blinkShell); track(blinkShell);
+        this.blinkLids.push(blinkShell);
+
+        // Sculpted lower almond eyelid shell hugging bottom edge of iris + faint outer lash contour
+        const lowLidPivot = new THREE.Group();
+        lowLidPivot.position.set(eyeX, eyeY, eyeZ);
+        this.head.add(lowLidPivot);
+        const lowLid = new THREE.Mesh(
+          buildAlmondLidGeo(s, false, { R: 0.0205, hw: 0.0156, openY: 0.0044, lowY: -0.0056, thick: 0.0012 }),
+          lidMat
+        );
+        lowLid.castShadow = false; lowLid.receiveShadow = false;
+        lowLidPivot.add(lowLid); track(lowLid);
+
+        const lowLash = new THREE.Mesh(
+          buildLashRibbonGeo(s, false, { R: 0.0208, hw: 0.0156, openY: 0.0044, lowY: -0.0056 }),
+          lashMat
+        );
+        lowLash.castShadow = false; lowLash.receiveShadow = false;
+        lowLidPivot.add(lowLash); track(lowLash);
+        this.lowerLids.push(lowLidPivot);
+
+        // Subtle inner tear-duct caruncle dot
+        const caruncle = new THREE.Mesh(new THREE.SphereGeometry(0.0018, 10, 8), caruncleMat);
+        caruncle.scale.set(1.2, 0.85, 0.7);
+        caruncle.position.set(eyeX - s * 0.0145, eyeY - 0.0014, eyeZ + 0.0138);
+        caruncle.castShadow = false;
+        this.head.add(caruncle); track(caruncle);
       }
 
-      // Bold, thick, sharp-angled dark espresso Eyebrows (closer to eyes, matching avatar.png!)
+      // Bold Low-Set Angled Matte Espresso Brows (closer inner glabella, thicker flat heroic shape matching avatar.png!)
       this.brows = [];
       for (const s of [-1, 1]) {
         const bg = new THREE.Group();
-        const bCenterZ = surfaceZ(headSDF, s * 0.040, 0.150, 0.04, 0.16, 28);
-        bg.position.set(s * 0.040, 0.150, bCenterZ + 0.0018);
-        const browPts = [
-          [-s * 0.025, -0.004, 0.004],
-          [-s * 0.006, 0.003, 0.002],
-          [s * 0.014, 0.006, -0.003],
-          [s * 0.027, -0.002, -0.013],
-        ];
-        const browGeo = taperedTube(
-          browPts,
-          (u) => [lerp(0.0080, 0.0032, u * u), lerp(0.0070, 0.0035, u)],
-          16, 10
+        bg.position.set(0, 0, 0);
+        const browGeo = sdfFlushSlab(
+          headSDF, 18, 4,
+          (u, v) => {
+            const thInner = s * 0.068;
+            const thOuter = s * 0.600;
+            const theta = lerp(thInner, thOuter, u);
+            // Straight determined upward angle matching close-up target (minimal outer hook!)
+            const yMid = u < 0.78
+              ? lerp(0.1536, 0.1646, u / 0.78)
+              : lerp(0.1646, 0.1604, (u - 0.78) / 0.22);
+            const halfH = u < 0.78
+              ? lerp(0.0066, 0.0054, u / 0.78)
+              : lerp(0.0054, 0.0020, Math.pow((u - 0.78) / 0.22, 0.85));
+            const y = yMid + (v - 0.5) * 2 * halfH;
+            return [theta, y];
+          },
+          (u, v) => {
+            const edgeV = Math.sin(v * Math.PI);
+            const edgeU = sstep(0.0, 0.08, u) * (1 - sstep(0.88, 1.0, u));
+            return 0.0005 + 0.0022 * Math.pow(edgeV, 0.60) * edgeU;
+          },
+          { zCenter: 0.010, bury: 0.0012 }
         );
         const bm = new THREE.Mesh(browGeo, this.facialHairMat);
         bm.castShadow = false; bm.receiveShadow = false;
         bg.add(bm); track(bm);
         this.head.add(bg);
-        this.brows.push({ group: bg, side: s, baseY: 0.150, baseX: s * 0.040 });
+        this.brows.push({ group: bg, side: s, baseY: 0, baseX: 0, pivotY: 0.159, pivotX: s * 0.026 });
       }
 
-      // Sculpted Swept-Back Dark Espresso Hair with smooth vertex-color golden highlight ridge (#A86E34)!
+      // ── Arcane/Pixar Matte Espresso Hair with Razor Rectangular Hairline & Rim Bevel Tint ──
       const cBase = new THREE.Color(hairCol);
       const cHi = new THREE.Color(hairHiCol);
       const cRim = new THREE.Color(TONY_PALETTE.hairRim);
-      const applyHairVertexColors = (geo, boost = 1.0) => {
-        const pAttr = geo.attributes.position;
-        const cols = new Float32Array(pAttr.count * 3);
-        const col = new THREE.Color();
-        for (let i = 0; i < pAttr.count; i++) {
-          const x = pAttr.getX(i), y = pAttr.getY(i), z = pAttr.getZ(i);
-          if (!showHighlights) {
-            col.copy(cBase);
-          } else {
-            const crest = sstep(0.245, 0.308, y) * sstep(-0.04, 0.07, z + 0.02);
-            const rightRim = sstep(0.052, 0.105, x) * sstep(0.165, 0.255, y) * sstep(-0.06, 0.05, z);
-            const waveBand = Math.pow(Math.max(0, Math.sin(x * 76 + z * 28)), 2.2) * sstep(0.215, 0.295, y);
-            const tHi = clamp((crest * 0.56 + waveBand * 0.34) * boost, 0, 0.72);
-            const tRim = clamp(rightRim * 0.52 * boost, 0, 0.58);
-            col.copy(cBase).lerp(cHi, tHi).lerp(cRim, tRim);
-          }
-          cols[i * 3] = col.r; cols[i * 3 + 1] = col.g; cols[i * 3 + 2] = col.b;
-        }
-        geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-        return geo;
-      };
       const hairColorFn = (p) => {
         if (!showHighlights) return [cBase.r, cBase.g, cBase.b];
         const x = p[0], y = p[1], z = p[2];
-        const crest = sstep(0.245, 0.308, y) * sstep(-0.04, 0.07, z + 0.02);
-        const rightRim = sstep(0.052, 0.105, x) * sstep(0.165, 0.255, y) * sstep(-0.06, 0.05, z);
-        const waveBand = Math.pow(Math.max(0, Math.sin(x * 76 + z * 28)), 2.2) * sstep(0.215, 0.295, y);
-        const tHi = clamp(crest * 0.56 + waveBand * 0.34, 0, 0.72);
-        const tRim = clamp(rightRim * 0.52, 0, 0.58);
+        // Subtle warm bronze rim tint strictly on outer swept edges & carved ridge crests!
+        const ridgeSharp = Math.pow(Math.abs(Math.sin(x * 88 + z * 36)), 4.0) * sstep(0.215, 0.275, y);
+        const backRightRim = sstep(0.062, 0.102, x) * sstep(0.15, 0.255, y) * (1 - sstep(0.02, 0.082, z));
+        const topCrest = sstep(0.262, 0.285, y) * sstep(-0.04, 0.06, z + 0.02);
+        const tHi = clamp(ridgeSharp * 0.38 + topCrest * 0.28, 0, 0.46);
+        const tRim = clamp(backRightRim * 0.50, 0, 0.54);
+        const col = cBase.clone().lerp(cHi, tHi).lerp(cRim, tRim);
+        return [col.r, col.g, col.b];
+      };
+      const lockColClean = (x, y, z, ridgeTag) => {
+        if (!showHighlights) return [cBase.r, cBase.g, cBase.b];
+        const bevel = Math.pow(ridgeTag, 1.8);
+        const rightRim = sstep(0.050, 0.096, x) * sstep(0.16, 0.25, y) * (1 - sstep(0.02, 0.080, z));
+        const tHi = clamp(bevel * (0.34 + 0.18 * sstep(0.22, 0.275, y)), 0, 0.48);
+        const tRim = clamp((rightRim * 0.48 + bevel * rightRim * 0.28), 0, 0.58);
         const col = cBase.clone().lerp(cHi, tHi).lerp(cRim, tRim);
         return [col.r, col.g, col.b];
       };
 
       const hairSDF = (p) => {
-        let d = ellipsoid(p, [0, 0.180, -0.016], [0.114, 0.126, 0.122]);
-        // Strong squared-off swept-back pompadour volume
-        d = smin(d, rbox(p, [0.002, 0.258, 0.026], [0.082, 0.042, 0.072], 0.030), 0.030);
-        d = smin(d, ellipsoid(p, [-0.016, 0.268, 0.046], [0.072, 0.044, 0.068]), 0.028);
-        d = smin(d, ellipsoid(p, [0.040, 0.250, 0.022], [0.064, 0.046, 0.074]), 0.028);
-        d += 0.0048 * Math.sin(p[0] * 78 + p[2] * 26) * sstep(0.16, 0.26, p[1]);
-        d += 0.0036 * noise3(p[0] * 42, p[1] * 24, p[2] * 38);
-
-        const frontBack = clamp((p[2] + 0.035) / 0.125);
-        const sideDrop = sstep(0.066, 0.104, Math.abs(p[0]));
-        const hairlineY = 0.042 + 0.162 * frontBack - 0.034 * sideDrop * frontBack;
-        d = smax(d, -(p[1] - hairlineY), 0.012);
-
+        const x = p[0], y = p[1], z = p[2];
+        // Full snug cranial wrap around 0.092 skull with lush side temple framing!
+        let d = ellipsoid(p, [0, 0.176, -0.016], [0.104, 0.108, 0.114]);
+        // Swept-back angular rectangular crown slightly fuller on sides matching target close-up
+        d = smin(d, rbox(p, [0.002, 0.242, 0.006], [0.088, 0.033, 0.070], 0.021), 0.020);
+        d = smin(d, rbox(p, [-0.024, 0.252, 0.020], [0.064, 0.028, 0.056], 0.018), 0.018);
+        d = smin(d, ellipsoid(p, [0.046, 0.238, 0.004], [0.064, 0.033, 0.068]), 0.020);
+        // Full side temple hair volume bridging smoothly down in front of ears (ZERO side gap!)
         for (const s of [-1, 1]) {
-          d = ssub(d, ellipsoid(p, [s * 0.108, 0.108, -0.005], [0.028, 0.040, 0.030]), 0.010);
+          d = smin(d, ellipsoid(p, [s * 0.088, 0.168, 0.010], [0.018, 0.044, 0.036]), 0.016);
+        }
+        // Crisp carved diagonal swept-back wave ridges (clearly readable from front & 3/4!)
+        const flow = (x * 84 + z * 34 - y * 16) + Math.sin(z * 22) * 0.9;
+        d -= 0.0062 * (1 - Math.abs(Math.sin(flow * 0.60))) * sstep(0.18, 0.225, y) * sstep(-0.08, 0.08, z + 0.035);
+        d += 0.0018 * noise3(x * 38, y * 24, z * 34);
+
+        // Razor-crisp masculine rectangular hairline at y=0.203, crisp 90-degree temple steps!
+        const ax = Math.abs(x);
+        const frontMask = sstep(0.014, 0.056, z);
+        const templeDrop = sstep(0.064, 0.076, ax) * 0.054 + sstep(0.078, 0.092, ax) * 0.044;
+        const backNapeY = 0.072 + 0.132 * sstep(-0.062, 0.054, z);
+        const frontLineY = 0.203 - templeDrop * frontMask;
+        const hairlineY = lerp(backNapeY, frontLineY, frontMask);
+        d = smax(d, -(y - hairlineY), 0.0065);
+
+        // Clean ear cutouts so ears stay crisp and unobstructed
+        for (const s of [-1, 1]) {
+          d = ssub(d, ellipsoid(p, [s * 0.096, 0.124, -0.012], [0.022, 0.035, 0.025]), 0.0065);
         }
         return d;
       };
       add(
         this.head,
-        sculpt(`tony-hair-crown-v4-${hairCol}-${hairHiCol}-${showHighlights}`, hairSDF, [[-0.145, 0.025, -0.155], [0.145, 0.335, 0.155]], 0.0052, hairColorFn),
+        sculpt(`tony-hair-crown-v7-${hairCol}-${hairHiCol}-${showHighlights}`, hairSDF, [[-0.128, 0.055, -0.140], [0.128, 0.300, 0.132]], 0.0040, hairColorFn),
         this.hairMat,
         { cast: true, recv: true }
       );
 
-      // Solid sculpted swept-back hair lock waves with seamless golden ridge vertex tint (ZERO protruding blobs!)
+      // Bold clearly separated diagonal swept-back Arcane/Pixar hair wave locks!
       const lockSpecs = [
-        { pts: [[-0.078, 0.214, 0.072], [-0.072, 0.268, 0.046], [-0.056, 0.284, -0.012], [-0.048, 0.246, -0.080]], r: [0.016, 0.011] },
-        { pts: [[-0.046, 0.228, 0.090], [-0.038, 0.288, 0.066], [-0.016, 0.304, 0.006], [-0.008, 0.262, -0.076]], r: [0.020, 0.013] },
-        { pts: [[-0.008, 0.232, 0.095], [0.004, 0.296, 0.072], [0.022, 0.308, 0.008], [0.030, 0.262, -0.076]], r: [0.021, 0.014] },
-        { pts: [[0.030, 0.226, 0.088], [0.048, 0.284, 0.060], [0.062, 0.292, -0.004], [0.064, 0.248, -0.076]], r: [0.019, 0.013] },
-        { pts: [[0.064, 0.208, 0.070], [0.086, 0.252, 0.032], [0.095, 0.242, -0.030], [0.084, 0.190, -0.088]], r: [0.016, 0.011] },
-        { pts: [[-0.088, 0.196, 0.048], [-0.100, 0.232, 0.008], [-0.098, 0.214, -0.052]], r: [0.014, 0.010] },
+        { pts: [[-0.080, 0.208, 0.058], [-0.072, 0.256, 0.032], [-0.052, 0.272, -0.020], [-0.042, 0.236, -0.080]], w: 0.020, h: 0.015 },
+        { pts: [[-0.050, 0.214, 0.076], [-0.038, 0.266, 0.052], [-0.012, 0.282, -0.004], [-0.004, 0.246, -0.078]], w: 0.024, h: 0.016 },
+        { pts: [[-0.012, 0.218, 0.082], [0.004, 0.274, 0.056], [0.028, 0.284, -0.002], [0.034, 0.246, -0.078]], w: 0.024, h: 0.016 },
+        { pts: [[0.026, 0.214, 0.076], [0.048, 0.266, 0.048], [0.064, 0.274, -0.010], [0.064, 0.234, -0.078]], w: 0.021, h: 0.015 },
+        { pts: [[0.060, 0.206, 0.060], [0.086, 0.244, 0.022], [0.092, 0.234, -0.036], [0.080, 0.186, -0.086]], w: 0.018, h: 0.013 },
+        { pts: [[-0.086, 0.198, 0.040], [-0.098, 0.228, -0.002], [-0.094, 0.208, -0.058]], w: 0.017, h: 0.012 },
       ];
       for (const ls of lockSpecs) {
-        const lg = applyHairVertexColors(
-          taperedTube(ls.pts, (u) => [ls.r[0] * (0.38 + 0.72 * Math.sin(u * Math.PI)), ls.r[1] * (0.35 + 0.72 * Math.sin(u * Math.PI))], 18, 10),
-          1.12
+        const lg = sculptedHairLock(
+          ls.pts,
+          (u) => ls.w * (0.48 + 0.62 * Math.sin(u * Math.PI)),
+          (u) => ls.h * (0.44 + 0.68 * Math.sin(u * Math.PI)),
+          18,
+          lockColClean
         );
         add(this.head, lg, this.hairMat, { cast: false, recv: true });
       }
 
-      // Sharp tapered Sideburns flush in front of ears
+      // Broad clean tapered Sideburns tightly fused into temple hair down to mid-ear
       for (const s of [-1, 1]) {
-        const sbPts = [
-          [s * 0.092, 0.194, 0.030],
-          [s * 0.095, 0.144, 0.026],
-          [s * 0.093, 0.102, 0.024],
-          [s * 0.088, 0.074, 0.026],
-        ];
-        add(
-          this.head,
-          taperedTube(sbPts, (u) => [lerp(0.0110, 0.0034, u * u), lerp(0.0155, 0.0042, u)], 14, 10),
-          this.facialHairMat,
-          { cast: false, recv: true }
+        const sbGeo = sdfFlushSlab(
+          headSDF, 12, 3,
+          (u, v) => {
+            const theta = s * lerp(1.06, 1.30, u);
+            const yMid = lerp(0.196, 0.106, u);
+            const halfW = lerp(0.190, 0.040, Math.pow(u, 0.90));
+            return [theta + s * (v - 0.5) * 2 * halfW, yMid];
+          },
+          (u, v) => 0.0006 + 0.0024 * Math.sin(v * Math.PI) * (1 - u * 0.40),
+          { zCenter: -0.006, bury: 0.0014 }
         );
+        add(this.head, sbGeo, this.facialHairMat, { cast: false, recv: true });
       }
 
-      // Signature single curved forehead strand (smooth glossy espresso w/ subtle golden top sheen!)
+      // Signature thin tapered single dark forehead strand curving down-left from hairline (-X)
       const strandPts = [
-        [-0.022, 0.232, 0.094],
-        [-0.035, 0.214, 0.111],
-        [-0.043, 0.192, 0.115],
-        [-0.036, 0.168, 0.113],
-      ];
-      const strandGeo = applyHairVertexColors(
-        taperedTube(strandPts, (u) => [lerp(0.0096, 0.0020, Math.pow(u, 1.15)), lerp(0.0076, 0.0022, Math.pow(u, 1.15))], 18, 10),
-        0.65
+        [-0.019, 0.214],
+        [-0.025, 0.199],
+        [-0.030, 0.184],
+        [-0.029, 0.171],
+      ].map(([sx, sy], i) => {
+        const sz = surfaceZ(headSDF, sx, sy, 0.04, 0.14, 30);
+        return [sx, sy, sz + (i === 0 ? 0.0048 : 0.0020)];
+      });
+      const strandGeo = sculptedHairLock(
+        strandPts,
+        (u) => lerp(0.0046, 0.0009, Math.pow(u, 1.05)),
+        (u) => lerp(0.0034, 0.0010, Math.pow(u, 1.05)),
+        16,
+        () => [cBase.r * 0.85, cBase.g * 0.85, cBase.b * 0.85]
       );
       add(this.head, strandGeo, this.hairMat, { cast: false, recv: false });
 
-      // ── Thick Sculpted Dark Chevron Mustache (cleanly separated from anchor goatee, matching avatar.png!) ──
+      // ── Tighter Philtrum + Bold Sculpted Chevron Mustache matching target close-up! ──
       if (showFacialHair) {
-        const mustXs = [-0.040, -0.032, -0.021, -0.010, 0.000, 0.010, 0.021, 0.032, 0.040];
-        const mustYs = [0.048, 0.060, 0.067, 0.071, 0.069, 0.071, 0.067, 0.060, 0.048];
-        const mustPts = mustXs.map((mx, i) => {
-          const mz = surfaceZ(headSDF, mx, mustYs[i], 0.03, 0.16, 28);
-          return [mx, mustYs[i], mz + 0.0030];
-        });
-        add(
-          this.head,
-          taperedTube(mustPts, (u) => {
-            const center = Math.sin(u * Math.PI);
-            const dip = 1 - 0.18 * Math.exp(-Math.pow((u - 0.5) / 0.10, 2));
-            return [0.0036 + 0.0058 * center * dip, 0.0046 + 0.0064 * center * dip];
-          }, 26, 12),
-          this.facialHairMat,
-          { cast: false, recv: true }
+        const mustGeo = sdfFlushSlab(
+          headSDF, 24, 5,
+          (u, v) => {
+            const xNorm = lerp(-1, 1, u);
+            const ax = Math.abs(xNorm);
+            const theta = xNorm * 0.50;
+            // Tighter under nose — full sculpted chevron with blunt downward tips!
+            const yTop = 0.0835 - 0.0245 * Math.pow(ax, 1.78);
+            const yBot = 0.0668 - 0.0145 * Math.pow(ax, 1.98);
+            const y = lerp(yBot, yTop, v);
+            return [theta, y];
+          },
+          (u, v) => {
+            const xNorm = lerp(-1, 1, u);
+            const endTaper = sstep(0.0, 0.06, 1 - Math.abs(xNorm));
+            const vBevel = Math.pow(Math.sin(v * Math.PI), 0.48);
+            return 0.0004 + 0.0022 * vBevel * (0.58 + 0.42 * endTaper);
+          },
+          { zCenter: 0.012, bury: 0.0014 }
         );
+        add(this.head, mustGeo, this.facialHairMat, { cast: false, recv: true });
       }
 
-      // ── Articulated Jaw + Bold Angular Anchor Goatee (clean seamless silhouette!) ──
+      // ── Articulated Jaw + Crisp Anchor Goatee + Sharp Jaw-Strap Tabs (avatar.png exact!) ──
       this.jawGroup = new THREE.Group();
       this.jawGroup.position.set(0, 0, 0);
       this.head.add(this.jawGroup);
 
       if (showFacialHair) {
-        // Compact centered soul patch stem blending cleanly into squared chin bar
-        const spTopZ = surfaceZ(headSDF, 0, 0.034, 0.04, 0.16, 26);
-        const spBotZ = surfaceZ(headSDF, 0, 0.010, 0.04, 0.16, 26);
-        add(
-          this.jawGroup,
-          taperedTube(
-            [[0, 0.034, spTopZ + 0.0018], [0, 0.022, Math.max(spTopZ, spBotZ) + 0.0028], [0, 0.008, spBotZ + 0.0020]],
-            (u) => [lerp(0.0092, 0.0195, u), 0.0058],
-            12, 10
-          ),
-          this.facialHairMat,
-          { cast: false, recv: true }
+        // 1. Wide flat-top soul-patch tab tapering cleanly via hourglass stem into square chin beard (zero Z-fight!)
+        const stemGeo = sdfFlushSlab(
+          headSDF, 14, 4,
+          (u, v) => {
+            const y = lerp(0.0498, 0.012, u);
+            const halfTh = u < 0.28
+              ? lerp(0.175, 0.098, u / 0.28)
+              : u < 0.62
+                ? lerp(0.098, 0.120, (u - 0.28) / 0.34)
+                : lerp(0.120, 0.290, (u - 0.62) / 0.38);
+            const theta = lerp(-halfTh, halfTh, v);
+            return [theta, y];
+          },
+          (u, v) => 0.0005 + 0.0022 * Math.pow(Math.sin(v * Math.PI), 0.48),
+          { zCenter: 0.012, bury: 0.0014 }
         );
-        // Sculpted angular anchor chin wings (tight, symmetric, clean skin gap below mustache corners)
-        const anchorPts = [
-          [-0.033, 0.025], [-0.030, 0.016], [-0.022, 0.007], [-0.011, 0.002], [0.000, 0.001],
-          [0.011, 0.002], [0.022, 0.007], [0.030, 0.016], [0.033, 0.025],
-        ].map(([gx, gy]) => {
-          const gz = surfaceZ(headSDF, gx, gy, 0.02, 0.16, 28);
-          return [gx, gy, gz + 0.0022];
-        });
-        add(
-          this.jawGroup,
-          taperedTube(anchorPts, (u) => {
-            const cW = Math.sin(u * Math.PI);
-            return [0.0040 + 0.0072 * cW, 0.0044 + 0.0064 * cW];
-          }, 26, 12),
-          this.facialHairMat,
-          { cast: false, recv: true }
+        add(this.jawGroup, stemGeo, this.facialHairMat, { cast: false, recv: true });
+
+        // 2. Square-trimmed hero chin beard wrapping cleanly to chin underside
+        const chinGeo = sdfFlushSlab(
+          headSDF, 18, 5,
+          (u, v) => {
+            const xNorm = lerp(-1, 1, u);
+            const theta = xNorm * 0.36;
+            const yTop = 0.0265 - 0.0055 * Math.pow(Math.abs(xNorm), 2.3);
+            const yBot = 0.0024 + 0.0020 * Math.pow(Math.abs(xNorm), 2.2);
+            return [theta, lerp(yBot, yTop, v)];
+          },
+          (u, v) => {
+            const xNorm = lerp(-1, 1, u);
+            const uTap = sstep(0.0, 0.12, 1 - Math.abs(xNorm));
+            return 0.0004 + 0.0020 * Math.pow(Math.sin(v * Math.PI), 0.45) * (0.6 + 0.4 * uTap);
+          },
+          { zCenter: 0.010, bury: 0.0015 }
         );
-        // Smooth flush squared chin beard fill (zero gap between stem and chin bar!)
-        const chinZ = surfaceZ(headSDF, 0, 0.008, 0.02, 0.16, 26);
-        const chinPatch = add(
-          this.jawGroup,
-          new THREE.SphereGeometry(0.023, 18, 14),
-          this.facialHairMat,
-          { pos: [0, 0.008, chinZ - 0.005], cast: false, recv: true }
-        );
-        chinPatch.scale.set(1.18, 0.56, 0.52);
+        add(this.jawGroup, chinGeo, this.facialHairMat, { cast: false, recv: true });
+
+        // 3. Sleek jawline whisker strips flaring into sharp upward squared/triangular tab near jaw corner!
+        for (const s of [-1, 1]) {
+          const strapGeo = sdfFlushSlab(
+            headSDF, 18, 4,
+            (u, v) => {
+              const theta = s * lerp(0.28, 0.94, u);
+              const yMid = lerp(0.0095, 0.048, Math.pow(u, 1.02));
+              const halfH = u < 0.72
+                ? lerp(0.0056, 0.0044, u / 0.72)
+                : u < 0.90
+                  ? lerp(0.0044, 0.0086, (u - 0.72) / 0.18)
+                  : lerp(0.0086, 0.0038, (u - 0.90) / 0.10);
+              return [theta, yMid + (v - 0.5) * 2 * halfH];
+            },
+            (u, v) => 0.0004 + 0.0016 * Math.pow(Math.sin(v * Math.PI), 0.55),
+            { zCenter: 0.008, bury: 0.0013 }
+          );
+          add(this.jawGroup, strapGeo, this.facialHairMat, { cast: false, recv: true });
+        }
       }
 
-      // ── Articulated 3D Mouth Assembly (curves flush along front lower face!) ──
-      const mouthCenterY = 0.0495;
-      const mouthZ = surfaceZ(headSDF, 0, mouthCenterY, 0.04, 0.16, 30);
+      // ── Subtle Flush Natural Masculine Lips & Restrained Speech Cavity ──
+      const mouthCenterY = 0.0612;
+      const mouthZ = surfaceZ(headSDF, 0, mouthCenterY, 0.04, 0.14, 30);
       this.mouthGroup = new THREE.Group();
-      this.mouthGroup.position.set(0, mouthCenterY, mouthZ + 0.001);
+      this.mouthGroup.position.set(0, mouthCenterY, mouthZ + 0.0004);
       this.head.add(this.mouthGroup);
 
       const cavityMat = new THREE.MeshBasicMaterial({ color: TONY_PALETTE.mouthDark });
-      const teethMat = new THREE.MeshPhysicalMaterial({ color: TONY_PALETTE.teeth, roughness: 0.24, clearcoat: 0.45, emissive: '#FFFFFF', emissiveIntensity: 0.06 });
-      const lowTeethMat = new THREE.MeshPhysicalMaterial({ color: TONY_PALETTE.teethLow, roughness: 0.30, clearcoat: 0.35 });
-      const tongueMat = new THREE.MeshPhysicalMaterial({ color: TONY_PALETTE.tongue, roughness: 0.38, clearcoat: 0.32, emissive: '#7C2030', emissiveIntensity: 0.14 });
-      const lipUpMat = new THREE.MeshPhysicalMaterial({ color: TONY_PALETTE.lipUpper, roughness: 0.54, sheen: 0.16, sheenColor: '#f0baa6' });
-      const lipLoMat = new THREE.MeshPhysicalMaterial({ color: TONY_PALETTE.lipLower, roughness: 0.54, sheen: 0.16, sheenColor: '#f0baa6' });
-      const lipSeamMat = new THREE.MeshBasicMaterial({ color: '#5A2820' });
+      const teethMat = new THREE.MeshPhysicalMaterial({ color: TONY_PALETTE.teeth, roughness: 0.34, clearcoat: 0.12, emissive: '#D8D4CC', emissiveIntensity: 0.04 });
+      const lowTeethMat = new THREE.MeshPhysicalMaterial({ color: TONY_PALETTE.teethLow, roughness: 0.40, clearcoat: 0.08 });
+      const tongueMat = new THREE.MeshPhysicalMaterial({ color: TONY_PALETTE.tongue, roughness: 0.56, clearcoat: 0.0, emissive: '#5C1C26', emissiveIntensity: 0.08 });
+      const lipUpMat = new THREE.MeshPhysicalMaterial({ color: TONY_PALETTE.lipUpper, roughness: 0.72, sheen: 0.14, sheenRoughness: 0.82, sheenColor: '#E5B29E', clearcoat: 0.0, envMapIntensity: 0.25 });
+      const lipLoMat = new THREE.MeshPhysicalMaterial({ color: TONY_PALETTE.lipLower, roughness: 0.72, sheen: 0.14, sheenRoughness: 0.82, sheenColor: '#E5B29E', clearcoat: 0.0, envMapIntensity: 0.25 });
+      const lipSeamMat = new THREE.MeshBasicMaterial({ color: '#582920' });
 
       this.mouthCavity = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), cavityMat);
-      this.mouthCavity.scale.set(0.020, 0.001, 0.004);
-      this.mouthCavity.position.set(0, -0.001, 0.0012);
+      this.mouthCavity.scale.set(0.017, 0.001, 0.0025);
+      this.mouthCavity.position.set(0, -0.0006, 0.0004);
       this.mouthGroup.add(this.mouthCavity); track(this.mouthCavity);
 
-      const upperTeethGeo = new THREE.CylinderGeometry(0.021, 0.021, 0.0052, 16, 1, true, -0.78, 1.56);
+      const upperTeethGeo = new THREE.CylinderGeometry(0.0185, 0.0185, 0.0038, 16, 1, true, -0.76, 1.52);
       this.upperTeeth = new THREE.Mesh(upperTeethGeo, teethMat);
       this.upperTeeth.material.side = THREE.DoubleSide;
-      this.upperTeeth.position.set(0, 0.0038, -0.0170);
+      this.upperTeeth.position.set(0, 0.0024, -0.0156);
       this.mouthGroup.add(this.upperTeeth); track(this.upperTeeth);
 
-      const lowerTeethGeo = new THREE.CylinderGeometry(0.0195, 0.0195, 0.0042, 14, 1, true, -0.68, 1.36);
+      const lowerTeethGeo = new THREE.CylinderGeometry(0.0170, 0.0170, 0.0030, 14, 1, true, -0.66, 1.32);
       this.lowerTeeth = new THREE.Mesh(lowerTeethGeo, lowTeethMat);
       this.lowerTeeth.material.side = THREE.DoubleSide;
-      this.lowerTeeth.position.set(0, -0.0056, -0.0158);
+      this.lowerTeeth.position.set(0, -0.0038, -0.0146);
       this.mouthGroup.add(this.lowerTeeth); track(this.lowerTeeth);
 
-      this.tongue = new THREE.Mesh(new THREE.SphereGeometry(0.0105, 16, 12), tongueMat);
-      this.tongue.scale.set(1.18, 0.42, 0.65);
-      this.tongue.position.set(0, -0.0045, -0.001);
+      this.tongue = new THREE.Mesh(new THREE.SphereGeometry(0.0085, 16, 12), tongueMat);
+      this.tongue.scale.set(1.12, 0.36, 0.58);
+      this.tongue.position.set(0, -0.0034, -0.0008);
       this.mouthGroup.add(this.tongue); track(this.tongue);
 
+      // Softly toned masculine flush lips hugging maxilla curvature (slightly fuller, zero protruding bars!)
       const baseLipPts = [
-        [-0.021, 0.0, -0.0062],
-        [-0.011, 0.0, -0.0005],
-        [0.000, 0.0, 0.0020],
-        [0.011, 0.0, -0.0005],
-        [0.021, 0.0, -0.0062],
+        [-0.0225, 0.0, -0.0056],
+        [-0.0115, 0.0, -0.0006],
+        [0.000, 0.0, 0.0011],
+        [0.0115, 0.0, -0.0006],
+        [0.0225, 0.0, -0.0056],
       ];
-      this.upperLip = new THREE.Mesh(taperedTube(baseLipPts, (u) => 0.0015 + 0.0013 * Math.sin(u * Math.PI), 18, 8), lipUpMat);
-      this.upperLip.position.set(0, 0.0015, 0.0024);
+      this.upperLip = new THREE.Mesh(
+        taperedTube(baseLipPts, (u) => {
+          const bow = Math.sin(u * Math.PI);
+          return [0.0011 + 0.0015 * bow, 0.0009 + 0.0010 * bow];
+        }, 18, 8),
+        lipUpMat
+      );
+      this.upperLip.position.set(0, 0.0015, 0.0010);
       this.upperLip.castShadow = false;
       this.mouthGroup.add(this.upperLip); track(this.upperLip);
 
-      this.lowerLip = new THREE.Mesh(taperedTube(baseLipPts, (u) => 0.0016 + 0.0017 * Math.sin(u * Math.PI), 18, 8), lipLoMat);
-      this.lowerLip.position.set(0, -0.0017, 0.0024);
+      this.lowerLip = new THREE.Mesh(
+        taperedTube(baseLipPts, (u) => {
+          const bow = Math.sin(u * Math.PI);
+          return [0.0012 + 0.0019 * bow, 0.0010 + 0.0012 * bow];
+        }, 18, 8),
+        lipLoMat
+      );
+      this.lowerLip.position.set(0, -0.0017, 0.0010);
       this.lowerLip.castShadow = false;
       this.mouthGroup.add(this.lowerLip); track(this.lowerLip);
 
-      this.lipSeam = new THREE.Mesh(taperedTube(baseLipPts, (u) => 0.0009 + 0.0003 * Math.sin(u * Math.PI), 14, 6), lipSeamMat);
-      this.lipSeam.position.set(0, -0.0002, 0.0038);
+      this.lipSeam = new THREE.Mesh(
+        taperedTube(baseLipPts, (u) => [0.00045 + 0.00025 * Math.sin(u * Math.PI), 0.00040], 14, 6),
+        lipSeamMat
+      );
+      this.lipSeam.position.set(0, -0.0002, 0.0018);
       this.mouthGroup.add(this.lipSeam); track(this.lipSeam);
     }
 
@@ -1175,46 +1587,46 @@ export class Human {
     this._lastMouth = key;
 
     if (this.jawGroup) {
-      this.jawGroup.position.set(0, -op * 0.0075, -op * 0.0010);
-      this.jawGroup.rotation.x = op * 0.040;
+      this.jawGroup.position.set(0, -op * 0.0042, -op * 0.0008);
+      this.jawGroup.rotation.x = op * 0.024;
     }
 
-    const cavH = Math.max(0.0005, h * 0.0102);
-    const cavW = sp.w * 0.0176;
+    const cavH = Math.max(0.0004, h * 0.0068);
+    const cavW = sp.w * 0.0156;
     const showInterior = h > 0.045;
 
     this.mouthCavity.visible = showInterior;
-    this.mouthCavity.scale.set(cavW, cavH, 0.0036);
-    this.mouthCavity.position.set(sp.skew * 0.0018, -op * 0.0034, -0.0006);
+    this.mouthCavity.scale.set(cavW, cavH, 0.0026);
+    this.mouthCavity.position.set(sp.skew * 0.0014, -op * 0.0018, -0.0004);
 
     const teethVis = showInterior && (openOverride != null ? op > 0.14 : sp.teeth > 0.05);
     this.upperTeeth.visible = teethVis;
-    this.upperTeeth.scale.set(sp.w * 0.84, clamp(sp.teeth + op * 0.4, 0.45, 1.02), 1);
-    this.upperTeeth.position.set(0, sp.upY + cavH * 0.62 - 0.0028, -0.0176);
+    this.upperTeeth.scale.set(sp.w * 0.80, clamp(sp.teeth * 0.9 + op * 0.3, 0.42, 0.96), 1);
+    this.upperTeeth.position.set(0, sp.upY + cavH * 0.60 - 0.0018, -0.0152);
 
     this.lowerTeeth.visible = showInterior && (openOverride != null ? op > 0.45 : sp.lowTeeth > 0.12);
-    this.lowerTeeth.scale.set(sp.w * 0.80, 0.88, 1);
-    this.lowerTeeth.position.set(0, sp.loY - cavH * 0.42 + 0.0016, -0.0164);
+    this.lowerTeeth.scale.set(sp.w * 0.76, 0.82, 1);
+    this.lowerTeeth.position.set(0, sp.loY - cavH * 0.42 + 0.0010, -0.0142);
 
-    this.tongue.visible = showInterior && (openOverride != null ? op > 0.28 : sp.tongue > 0.12);
-    this.tongue.scale.set(sp.w * 0.88, 0.34 + op * 0.22, 0.60);
-    this.tongue.position.set(0, -cavH * 0.54 - op * 0.0018, -0.0008);
+    this.tongue.visible = showInterior && (openOverride != null ? op > 0.30 : sp.tongue > 0.12);
+    this.tongue.scale.set(sp.w * 0.78, 0.30 + op * 0.16, 0.54);
+    this.tongue.position.set(0, -cavH * 0.50 - op * 0.0012, -0.0008);
 
     this.upperLip.scale.set(sp.w, 1, 1);
-    this.upperLip.position.set(sp.skew * 0.0016, sp.upY + cavH * 0.86 + 0.0010, 0.0025);
-    this.upperLip.rotation.z = sp.skew * 0.12;
-    this.upperLip.rotation.x = -sp.curl * 0.20;
+    this.upperLip.position.set(sp.skew * 0.0012, sp.upY + cavH * 0.82 + 0.0008, 0.0013);
+    this.upperLip.rotation.z = sp.skew * 0.10;
+    this.upperLip.rotation.x = -sp.curl * 0.16;
 
     this.lowerLip.scale.set(sp.w * 0.98, 1, 1);
-    this.lowerLip.position.set(sp.skew * 0.0016, sp.loY - cavH * 0.84 - 0.0012, 0.0025);
-    this.lowerLip.rotation.z = sp.skew * 0.12;
-    this.lowerLip.rotation.x = -sp.curl * 0.26;
+    this.lowerLip.position.set(sp.skew * 0.0012, sp.loY - cavH * 0.82 - 0.0010, 0.0013);
+    this.lowerLip.rotation.z = sp.skew * 0.10;
+    this.lowerLip.rotation.x = -sp.curl * 0.22;
 
-    this.lipSeam.visible = !showInterior || h < 0.12;
-    this.lipSeam.scale.set(sp.w * 0.98, 1, 1);
-    this.lipSeam.position.set(sp.skew * 0.0020, sp.curl * 0.0008, 0.0040);
-    this.lipSeam.rotation.z = sp.skew * 0.16;
-    this.lipSeam.rotation.x = -sp.curl * 0.34;
+    this.lipSeam.visible = !showInterior || h < 0.10;
+    this.lipSeam.scale.set(sp.w * 0.96, 1, 1);
+    this.lipSeam.position.set(sp.skew * 0.0015, sp.curl * 0.0006, 0.0022);
+    this.lipSeam.rotation.z = sp.skew * 0.12;
+    this.lipSeam.rotation.x = -sp.curl * 0.26;
   }
 
   /**
@@ -1253,19 +1665,30 @@ export class Human {
     r3(this.leg.R.hip, [-(q.hipR?.[0] ?? 0), q.hipR?.[1] ?? 0, q.hipR?.[2] ?? 2]);
     this.leg.R.kn.rotation.set(D(q.knR ?? 2), 0, 0);
 
-    // Confident slightly hooded upper eyelid resting default (0.20) matching avatar.png gaze!
+    // Sleek almond eyelids: rest calmly over top ~27% of iris; shock widens modestly (never doll circles!)
     if (this.lids) {
       let lidL = q.lid ?? 0, lidR = q.lid ?? 0;
-      if (q.eyes === 'wide') { lidL = -0.45; lidR = -0.45; }
+      if (q.eyes === 'wide') { lidL = -0.35; lidR = -0.35; }
       else if (q.eyes === 'closed') { lidL = 1.0; lidR = 1.0; }
-      else if (q.eyes === 'squint') { lidL = 0.45; lidR = 0.45; }
+      else if (q.eyes === 'squint') { lidL = 0.38; lidR = 0.38; }
       else if (q.eyes === 'wink') { lidR = 1.0; }
-      this.lids[0].rotation.x = 0.04 + lidL * 1.12;
-      this.lids[1].rotation.x = 0.04 + lidR * 1.12;
+      const lidAng = (v) => v < 0 ? Math.max(-0.145, v * 0.28) : Math.min(0.45, v * 0.44);
+      this.lids[0].rotation.x = lidAng(lidL);
+      this.lids[1].rotation.x = lidAng(lidR);
+      if (this.blinkLids) {
+        this.blinkLids[0].visible = lidL > 0.25;
+        this.blinkLids[0].rotation.x = -Math.PI * 0.45 + clamp((lidL - 0.25) / 0.75, 0, 1) * 0.85;
+        this.blinkLids[1].visible = lidR > 0.25;
+        this.blinkLids[1].rotation.x = -Math.PI * 0.45 + clamp((lidR - 0.25) / 0.75, 0, 1) * 0.85;
+      }
+      if (this.lowerLids) {
+        this.lowerLids[0].rotation.x = lidL < 0 ? Math.min(0.06, -lidL * 0.10) : Math.max(-0.12, -lidL * 0.12);
+        this.lowerLids[1].rotation.x = lidR < 0 ? Math.min(0.06, -lidR * 0.10) : Math.max(-0.12, -lidR * 0.12);
+      }
     }
 
     if (q.look != null && this.eyes) {
-      const lx = Array.isArray(q.look) ? (q.look[0] || 0) : q.look * 12;
+      const lx = Array.isArray(q.look) ? (q.look[0] || 0) : q.look * 10;
       const ly = Array.isArray(q.look) ? (q.look[1] || 0) : 0;
       this.eyes.forEach((e) => e.rotation.set(D(ly), D(lx), 0));
     }
@@ -1276,10 +1699,16 @@ export class Human {
       const fr = q.frown ? (typeof q.frown === 'number' ? q.frown : 1) : 0;
       for (const b of this.brows) {
         const s = b.side;
-        const dy = br * 0.0085 + (s > 0 ? sm * 0.0068 : -sm * 0.0020) - fr * 0.0038;
-        const tilt = (s * fr * 0.24) + (s > 0 ? -sm * 0.14 : sm * 0.10) + (s * -br * 0.06);
-        b.group.position.set(b.baseX, b.baseY + dy, b.group.position.z);
+        const dy = br * 0.0062 + (s > 0 ? sm * 0.0052 : -sm * 0.0016) - fr * 0.0032;
+        const tilt = (s * fr * 0.12) + (s > 0 ? -sm * 0.08 : sm * 0.06) + (s * -br * 0.04);
+        // Pivot around brow center (b.pivotX, b.pivotY) in head space
+        b.group.position.set(b.pivotX, b.pivotY + dy, 0);
         b.group.rotation.z = tilt;
+        // Counter-translate mesh inside group if not already offset
+        if (!b.group.userData.centered) {
+          b.group.children.forEach((ch) => ch.position.set(-b.pivotX, -b.pivotY, 0));
+          b.group.userData.centered = true;
+        }
       }
     }
 
