@@ -1806,20 +1806,21 @@ export class Human {
       this.shirtMat,
       { body: true }
     );
-    // Solid rear neck-collar bridge + thicker collar ring + fitted tee rear cowl closing Panel 04 cleanly (ZERO black/skin notch!)
+    // Short inner neck-bridge (stays inside neck & above collar, bottom y=0.508) + 360° collar skirt sealing into chest/back even under head pitch
     add(
       this.spine,
-      new THREE.CylinderGeometry(0.056, 0.062, 0.118, 28),
+      new THREE.CylinderGeometry(0.048, 0.052, 0.072, 28),
       this.skinMat,
-      { pos: [0, 0.526, -0.008], body: true }
+      { pos: [0, 0.544, -0.010], body: true }
     );
     const backCollarCap = add(
       this.spine,
-      new THREE.CylinderGeometry(0.068, 0.092, 0.044, 28),
+      new THREE.CylinderGeometry(0.072, 0.086, 0.064, 36),
       this.shirtMat,
-      { pos: [0, 0.496, -0.012], body: true, decor: true }
+      { pos: [0, 0.482, -0.008], body: true, decor: true }
     );
-    backCollarCap.scale.set(1.06, 1.0, 0.92);
+    backCollarCap.rotation.x = 0.08;
+    backCollarCap.scale.set(1.05, 1.0, 0.99);
     const collar = add(
       this.spine,
       new THREE.TorusGeometry(0.069, 0.0175, 14, 42),
