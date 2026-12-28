@@ -335,30 +335,30 @@ function torsoShirtSDF(p) {
 function headBaseSDF(p, face = true) {
   let d = ellipsoid(p, [0, 0.158, -0.008], [0.104, 0.120, 0.112]);
   if (!face) return smin(d, capsule(p, [0, -0.03, 0], [0, 0.06, 0.008], 0.052), 0.045);
-  // Chiseled masculine mid-face & cheekbones (matches avatar.png!)
-  d = smin(d, ellipsoid(p, [0, 0.098, 0.032], [0.089, 0.072, 0.084]), 0.040);
-  // Strong angular chin + squared jaw corners
-  d = smin(d, rbox(p, [0, 0.022, 0.056], [0.024, 0.020, 0.030], 0.020), 0.026);
+  // Silky Pixar-smooth chiseled mid-face & cheeks (generous smin radii = ZERO vertical hollows!)
+  d = smin(d, ellipsoid(p, [0, 0.098, 0.032], [0.091, 0.074, 0.085]), 0.054);
+  // Smooth strong angular chin blended seamlessly into jaw
+  d = smin(d, rbox(p, [0, 0.022, 0.056], [0.025, 0.020, 0.030], 0.021), 0.040);
   for (const s of [-1, 1]) {
-    // Crisp mandibular jawline bar from ear angle to chin
-    d = smin(d, capsule(p, [s * 0.078, 0.070, 0.018], [s * 0.036, 0.016, 0.066], 0.027, 0.022), 0.020);
-    // Cheekbone structure
-    d = smin(d, ellipsoid(p, [s * 0.055, 0.096, 0.071], [0.031, 0.023, 0.026]), 0.022);
+    // Seamless mandibular jawline bar from ear angle to chin
+    d = smin(d, capsule(p, [s * 0.076, 0.070, 0.018], [s * 0.036, 0.018, 0.066], 0.028, 0.024), 0.036);
+    // Softly blended cheekbone prominence (no crease edge!)
+    d = smin(d, ellipsoid(p, [s * 0.050, 0.094, 0.068], [0.036, 0.030, 0.028]), 0.034);
     // Ears
     let ear = ellipsoid(p, [s * 0.104, 0.108, -0.006], [0.016, 0.033, 0.022]);
     ear = ssub(ear, sphere(p, [s * 0.116, 0.108, 0.001], 0.013), 0.006);
     d = smin(d, ear, 0.010);
     // Gentle shallow orbital plane (ZERO deep dark brow caves!)
-    d = ssub(d, ellipsoid(p, [s * 0.040, 0.126, 0.118], [0.026, 0.018, 0.017]), 0.010);
+    d = ssub(d, ellipsoid(p, [s * 0.040, 0.126, 0.119], [0.026, 0.018, 0.016]), 0.014);
   }
   // Sharp straight-backed nose bridge + defined tip + alae wings
-  d = smin(d, capsule(p, [0, 0.136, 0.100], [0, 0.090, 0.123], 0.009, 0.012), 0.014);
+  d = smin(d, capsule(p, [0, 0.136, 0.100], [0, 0.090, 0.123], 0.009, 0.012), 0.015);
   d = smin(d, ellipsoid(p, [0, 0.086, 0.116], [0.0125, 0.0095, 0.012]), 0.009);
-  for (const s of [-1, 1]) d = smin(d, sphere(p, [s * 0.0125, 0.082, 0.109], 0.0082), 0.006);
-  // Smooth mouth/chin mound (no dark carved hole!)
-  d = smin(d, ellipsoid(p, [0, 0.048, 0.094], [0.033, 0.019, 0.018]), 0.014);
+  for (const s of [-1, 1]) d = smin(d, sphere(p, [s * 0.0125, 0.082, 0.109], 0.0082), 0.007);
+  // Smooth mouth/chin mound blended cleanly with lower cheeks
+  d = smin(d, ellipsoid(p, [0, 0.048, 0.094], [0.034, 0.020, 0.018]), 0.026);
   // Strong athletic neck joining jawline cleanly
-  return smin(d, capsule(p, [0, -0.055, -0.010], [0, 0.048, 0.004], 0.056, 0.051), 0.034);
+  return smin(d, capsule(p, [0, -0.055, -0.010], [0, 0.048, 0.004], 0.056, 0.051), 0.038);
 }
 
 // Mouth shape morph targets
@@ -469,20 +469,36 @@ export class Human {
 
     this.mat = SKIN_MAT(skinCol);
     this.skinMat = this.mat;
-    // Rich dark espresso hair (#24150E) with warm golden sheen & subtle rim — never washed-out brown or crushed black!
+    // Rich dark espresso hair (#24150E) with smooth vertex-color golden sheen along pompadour ridge!
     this.hairMat = new THREE.MeshPhysicalMaterial({
+      color: '#FFFFFF',
+      vertexColors: true,
+      roughness: 0.34,
+      metalness: 0.08,
+      normalMap: hNrm,
+      normalScale: new THREE.Vector2(0.30, 0.30),
+      sheen: 0.42,
+      sheenRoughness: 0.38,
+      sheenColor: new THREE.Color('#C9893C'),
+      clearcoat: 0.36,
+      clearcoatRoughness: 0.28,
+      emissive: new THREE.Color('#180C06'),
+      emissiveIntensity: 0.09,
+    });
+    // Dedicated solid espresso material for brows, sideburns, mustache, goatee (no vertex colors needed!)
+    this.facialHairMat = new THREE.MeshPhysicalMaterial({
       color: hairCol,
-      roughness: 0.48,
+      roughness: 0.46,
       metalness: 0.04,
       normalMap: hNrm,
-      normalScale: new THREE.Vector2(0.32, 0.32),
-      sheen: 0.26,
-      sheenRoughness: 0.48,
-      sheenColor: new THREE.Color('#B57632'),
-      clearcoat: 0.16,
-      clearcoatRoughness: 0.42,
-      emissive: new THREE.Color('#180C06'),
-      emissiveIntensity: 0.08,
+      normalScale: new THREE.Vector2(0.22, 0.22),
+      sheen: 0.22,
+      sheenRoughness: 0.50,
+      sheenColor: new THREE.Color('#A86E34'),
+      clearcoat: 0.14,
+      clearcoatRoughness: 0.40,
+      emissive: new THREE.Color('#140905'),
+      emissiveIntensity: 0.06,
     });
     this.hairHiMat = new THREE.MeshPhysicalMaterial({
       color: hairHiCol,
@@ -683,7 +699,7 @@ export class Human {
     const headSDF = (p) => headBaseSDF(p, face);
     add(
       this.head,
-      sculpt(`tony-head-v3-${face}`, headSDF, [[-0.14, -0.07, -0.14], [0.14, 0.30, 0.16]], 0.0042),
+      sculpt(`tony-head-v4-${face}`, headSDF, [[-0.14, -0.07, -0.14], [0.14, 0.30, 0.16]], 0.0038),
       this.skinMat,
       { cast: true, recv: true }
     );
@@ -733,7 +749,7 @@ export class Human {
         lid.castShadow = false; lid.receiveShadow = false;
         lidPivot.add(lid); track(lid);
 
-        // Bold crisp dark lash rim along upper eyelid edge (matches avatar.png!)
+        // Bold crisp dark lash rim along upper eyelid edge (moves with blink)
         const lash = new THREE.Mesh(
           new THREE.TorusGeometry(0.0231, 0.0024, 6, 22, Math.PI * 0.70),
           lashMat
@@ -743,6 +759,16 @@ export class Human {
         lash.castShadow = false;
         lidPivot.add(lash); track(lash);
         this.lids.push(lidPivot);
+
+        // Fixed subtle dark upper-almond lash liner framing top of eye so SHOCKED stays crisp!
+        const staticLash = new THREE.Mesh(
+          new THREE.TorusGeometry(0.0226, 0.0019, 6, 22, Math.PI * 0.64),
+          lashMat
+        );
+        staticLash.position.set(s * 0.040, 0.1298, 0.0942);
+        staticLash.rotation.set(0.04, s * -0.08, Math.PI * 0.18);
+        staticLash.castShadow = false;
+        this.head.add(staticLash); track(staticLash);
 
         const low = new THREE.Mesh(
           new THREE.SphereGeometry(0.0227, 28, 12, 0, Math.PI * 2, Math.PI * 0.76, Math.PI * 0.24),
@@ -772,14 +798,50 @@ export class Human {
           (u) => [lerp(0.0080, 0.0032, u * u), lerp(0.0070, 0.0035, u)],
           16, 10
         );
-        const bm = new THREE.Mesh(browGeo, this.hairMat);
+        const bm = new THREE.Mesh(browGeo, this.facialHairMat);
         bm.castShadow = false; bm.receiveShadow = false;
         bg.add(bm); track(bm);
         this.head.add(bg);
         this.brows.push({ group: bg, side: s, baseY: 0.150, baseX: s * 0.040 });
       }
 
-      // Sculpted Swept-Back Dark Espresso Hair (squared-off masculine pompadour matching avatar.png!)
+      // Sculpted Swept-Back Dark Espresso Hair with smooth vertex-color golden highlight ridge (#A86E34)!
+      const cBase = new THREE.Color(hairCol);
+      const cHi = new THREE.Color(hairHiCol);
+      const cRim = new THREE.Color(TONY_PALETTE.hairRim);
+      const applyHairVertexColors = (geo, boost = 1.0) => {
+        const pAttr = geo.attributes.position;
+        const cols = new Float32Array(pAttr.count * 3);
+        const col = new THREE.Color();
+        for (let i = 0; i < pAttr.count; i++) {
+          const x = pAttr.getX(i), y = pAttr.getY(i), z = pAttr.getZ(i);
+          if (!showHighlights) {
+            col.copy(cBase);
+          } else {
+            const crest = sstep(0.245, 0.308, y) * sstep(-0.04, 0.07, z + 0.02);
+            const rightRim = sstep(0.052, 0.105, x) * sstep(0.165, 0.255, y) * sstep(-0.06, 0.05, z);
+            const waveBand = Math.pow(Math.max(0, Math.sin(x * 76 + z * 28)), 2.2) * sstep(0.215, 0.295, y);
+            const tHi = clamp((crest * 0.56 + waveBand * 0.34) * boost, 0, 0.72);
+            const tRim = clamp(rightRim * 0.52 * boost, 0, 0.58);
+            col.copy(cBase).lerp(cHi, tHi).lerp(cRim, tRim);
+          }
+          cols[i * 3] = col.r; cols[i * 3 + 1] = col.g; cols[i * 3 + 2] = col.b;
+        }
+        geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+        return geo;
+      };
+      const hairColorFn = (p) => {
+        if (!showHighlights) return [cBase.r, cBase.g, cBase.b];
+        const x = p[0], y = p[1], z = p[2];
+        const crest = sstep(0.245, 0.308, y) * sstep(-0.04, 0.07, z + 0.02);
+        const rightRim = sstep(0.052, 0.105, x) * sstep(0.165, 0.255, y) * sstep(-0.06, 0.05, z);
+        const waveBand = Math.pow(Math.max(0, Math.sin(x * 76 + z * 28)), 2.2) * sstep(0.215, 0.295, y);
+        const tHi = clamp(crest * 0.56 + waveBand * 0.34, 0, 0.72);
+        const tRim = clamp(rightRim * 0.52, 0, 0.58);
+        const col = cBase.clone().lerp(cHi, tHi).lerp(cRim, tRim);
+        return [col.r, col.g, col.b];
+      };
+
       const hairSDF = (p) => {
         let d = ellipsoid(p, [0, 0.180, -0.016], [0.114, 0.126, 0.122]);
         // Strong squared-off swept-back pompadour volume
@@ -801,12 +863,12 @@ export class Human {
       };
       add(
         this.head,
-        sculpt('tony-hair-crown-v3', hairSDF, [[-0.145, 0.025, -0.155], [0.145, 0.335, 0.155]], 0.0055),
+        sculpt(`tony-hair-crown-v4-${hairCol}-${hairHiCol}-${showHighlights}`, hairSDF, [[-0.145, 0.025, -0.155], [0.145, 0.335, 0.155]], 0.0052, hairColorFn),
         this.hairMat,
         { cast: true, recv: true }
       );
 
-      // Solid sculpted swept-back hair lock waves (verified outward normals!)
+      // Solid sculpted swept-back hair lock waves with seamless golden ridge vertex tint (ZERO protruding blobs!)
       const lockSpecs = [
         { pts: [[-0.078, 0.214, 0.072], [-0.072, 0.268, 0.046], [-0.056, 0.284, -0.012], [-0.048, 0.246, -0.080]], r: [0.016, 0.011] },
         { pts: [[-0.046, 0.228, 0.090], [-0.038, 0.288, 0.066], [-0.016, 0.304, 0.006], [-0.008, 0.262, -0.076]], r: [0.020, 0.013] },
@@ -816,32 +878,11 @@ export class Human {
         { pts: [[-0.088, 0.196, 0.048], [-0.100, 0.232, 0.008], [-0.098, 0.214, -0.052]], r: [0.014, 0.010] },
       ];
       for (const ls of lockSpecs) {
-        add(
-          this.head,
+        const lg = applyHairVertexColors(
           taperedTube(ls.pts, (u) => [ls.r[0] * (0.38 + 0.72 * Math.sin(u * Math.PI)), ls.r[1] * (0.35 + 0.72 * Math.sin(u * Math.PI))], 18, 10),
-          this.hairMat,
-          { cast: false, recv: true }
+          1.12
         );
-      }
-
-      // Warm golden specular highlight streaks (#A86E34 / #D4944A) visibly gleaming on crown crest & right rim!
-      if (showHighlights) {
-        const hiSpecs = [
-          { pts: [[-0.018, 0.268, 0.104], [0.004, 0.312, 0.070], [0.028, 0.318, 0.008]], r: 0.0066, m: this.hairHiMat },
-          { pts: [[0.022, 0.260, 0.098], [0.046, 0.302, 0.062], [0.066, 0.300, -0.004]], r: 0.0064, m: this.hairHiMat },
-          { pts: [[0.064, 0.236, 0.076], [0.092, 0.268, 0.032], [0.102, 0.246, -0.032]], r: 0.0060, m: this.hairRimMat },
-          { pts: [[0.082, 0.200, 0.052], [0.106, 0.214, 0.014], [0.108, 0.174, -0.036]], r: 0.0048, m: this.hairRimMat },
-          { pts: [[-0.052, 0.262, 0.092], [-0.036, 0.302, 0.060], [-0.010, 0.312, 0.004]], r: 0.0052, m: this.hairHiMat },
-          { pts: [[0.004, 0.244, 0.108], [0.026, 0.268, 0.100], [0.052, 0.258, 0.082]], r: 0.0042, m: this.hairRimMat },
-        ];
-        for (const hs of hiSpecs) {
-          add(
-            this.head,
-            taperedTube(hs.pts, (u) => hs.r * (0.28 + 0.85 * Math.sin(u * Math.PI)), 16, 8),
-            hs.m,
-            { cast: false, recv: false }
-          );
-        }
+        add(this.head, lg, this.hairMat, { cast: false, recv: true });
       }
 
       // Sharp tapered Sideburns flush in front of ears
@@ -855,36 +896,23 @@ export class Human {
         add(
           this.head,
           taperedTube(sbPts, (u) => [lerp(0.0110, 0.0034, u * u), lerp(0.0155, 0.0042, u)], 14, 10),
-          this.hairMat,
+          this.facialHairMat,
           { cast: false, recv: true }
         );
       }
 
-      // Signature single curved forehead strand (viewer's left / character's right, matching avatar.png!)
+      // Signature single curved forehead strand (smooth glossy espresso w/ subtle golden top sheen!)
       const strandPts = [
         [-0.022, 0.232, 0.094],
         [-0.035, 0.214, 0.111],
         [-0.043, 0.192, 0.115],
         [-0.036, 0.168, 0.113],
       ];
-      add(
-        this.head,
+      const strandGeo = applyHairVertexColors(
         taperedTube(strandPts, (u) => [lerp(0.0096, 0.0020, Math.pow(u, 1.15)), lerp(0.0076, 0.0022, Math.pow(u, 1.15))], 18, 10),
-        this.hairMat,
-        { cast: false, recv: false }
+        0.65
       );
-      if (showHighlights) {
-        add(
-          this.head,
-          taperedTube([
-            [-0.020, 0.230, 0.098],
-            [-0.032, 0.214, 0.115],
-            [-0.039, 0.194, 0.118],
-          ], (u) => 0.0022 * (1 - u * 0.65), 12, 8),
-          this.hairHiMat,
-          { cast: false, recv: false }
-        );
-      }
+      add(this.head, strandGeo, this.hairMat, { cast: false, recv: false });
 
       // ── Thick Sculpted Dark Chevron Mustache (cleanly separated from anchor goatee, matching avatar.png!) ──
       if (showFacialHair) {
@@ -901,56 +929,56 @@ export class Human {
             const dip = 1 - 0.18 * Math.exp(-Math.pow((u - 0.5) / 0.10, 2));
             return [0.0036 + 0.0058 * center * dip, 0.0046 + 0.0064 * center * dip];
           }, 26, 12),
-          this.hairMat,
+          this.facialHairMat,
           { cast: false, recv: true }
         );
       }
 
-      // ── Articulated Jaw + Bold Angular Anchor Goatee (clean skin gap at mouth corners, matching avatar.png!) ──
+      // ── Articulated Jaw + Bold Angular Anchor Goatee (clean seamless silhouette!) ──
       this.jawGroup = new THREE.Group();
       this.jawGroup.position.set(0, 0, 0);
       this.head.add(this.jawGroup);
 
       if (showFacialHair) {
-        // Bold vertical soul patch directly under lower lip connecting cleanly into angular chin anchor
-        const spTopZ = surfaceZ(headSDF, 0, 0.033, 0.04, 0.16, 26);
-        const spBotZ = surfaceZ(headSDF, 0, 0.009, 0.04, 0.16, 26);
+        // Compact centered soul patch stem blending cleanly into squared chin bar
+        const spTopZ = surfaceZ(headSDF, 0, 0.034, 0.04, 0.16, 26);
+        const spBotZ = surfaceZ(headSDF, 0, 0.010, 0.04, 0.16, 26);
         add(
           this.jawGroup,
           taperedTube(
-            [[0, 0.033, spTopZ + 0.0022], [0, 0.021, Math.max(spTopZ, spBotZ) + 0.0036], [0, 0.008, spBotZ + 0.0026]],
-            (u) => [lerp(0.0076, 0.0175, u), 0.0062],
+            [[0, 0.034, spTopZ + 0.0018], [0, 0.022, Math.max(spTopZ, spBotZ) + 0.0028], [0, 0.008, spBotZ + 0.0020]],
+            (u) => [lerp(0.0092, 0.0195, u), 0.0058],
             12, 10
           ),
-          this.hairMat,
+          this.facialHairMat,
           { cast: false, recv: true }
         );
-        // Sculpted angular anchor chin wings (tapered sharply lower than mustache tails so mouth corners show clean skin!)
+        // Sculpted angular anchor chin wings (tight, symmetric, clean skin gap below mustache corners)
         const anchorPts = [
-          [-0.036, 0.028], [-0.033, 0.018], [-0.024, 0.008], [-0.012, 0.001], [0.000, -0.001],
-          [0.012, 0.001], [0.024, 0.008], [0.033, 0.018], [0.036, 0.028],
+          [-0.033, 0.025], [-0.030, 0.016], [-0.022, 0.007], [-0.011, 0.002], [0.000, 0.001],
+          [0.011, 0.002], [0.022, 0.007], [0.030, 0.016], [0.033, 0.025],
         ].map(([gx, gy]) => {
           const gz = surfaceZ(headSDF, gx, gy, 0.02, 0.16, 28);
-          return [gx, gy, gz + 0.0028];
+          return [gx, gy, gz + 0.0022];
         });
         add(
           this.jawGroup,
           taperedTube(anchorPts, (u) => {
             const cW = Math.sin(u * Math.PI);
-            return [0.0040 + 0.0076 * cW, 0.0046 + 0.0070 * cW];
+            return [0.0040 + 0.0072 * cW, 0.0044 + 0.0064 * cW];
           }, 26, 12),
-          this.hairMat,
+          this.facialHairMat,
           { cast: false, recv: true }
         );
-        // Squared angular chin beard base
+        // Smooth flush squared chin beard fill (zero gap between stem and chin bar!)
         const chinZ = surfaceZ(headSDF, 0, 0.008, 0.02, 0.16, 26);
         const chinPatch = add(
           this.jawGroup,
-          new THREE.SphereGeometry(0.024, 18, 14),
-          this.hairMat,
-          { pos: [0, 0.007, chinZ - 0.004], cast: false, recv: true }
+          new THREE.SphereGeometry(0.023, 18, 14),
+          this.facialHairMat,
+          { pos: [0, 0.008, chinZ - 0.005], cast: false, recv: true }
         );
-        chinPatch.scale.set(1.24, 0.62, 0.54);
+        chinPatch.scale.set(1.18, 0.56, 0.52);
       }
 
       // ── Articulated 3D Mouth Assembly (curves flush along front lower face!) ──
@@ -997,13 +1025,13 @@ export class Human {
         [0.011, 0.0, -0.0005],
         [0.021, 0.0, -0.0062],
       ];
-      this.upperLip = new THREE.Mesh(taperedTube(baseLipPts, (u) => 0.0019 + 0.0015 * Math.sin(u * Math.PI), 16, 8), lipUpMat);
-      this.upperLip.position.set(0, 0.0015, 0.0020);
+      this.upperLip = new THREE.Mesh(taperedTube(baseLipPts, (u) => 0.0015 + 0.0013 * Math.sin(u * Math.PI), 18, 8), lipUpMat);
+      this.upperLip.position.set(0, 0.0015, 0.0024);
       this.upperLip.castShadow = false;
       this.mouthGroup.add(this.upperLip); track(this.upperLip);
 
-      this.lowerLip = new THREE.Mesh(taperedTube(baseLipPts, (u) => 0.0020 + 0.0021 * Math.sin(u * Math.PI), 16, 8), lipLoMat);
-      this.lowerLip.position.set(0, -0.0018, 0.0020);
+      this.lowerLip = new THREE.Mesh(taperedTube(baseLipPts, (u) => 0.0016 + 0.0017 * Math.sin(u * Math.PI), 18, 8), lipLoMat);
+      this.lowerLip.position.set(0, -0.0017, 0.0024);
       this.lowerLip.castShadow = false;
       this.mouthGroup.add(this.lowerLip); track(this.lowerLip);
 
@@ -1151,36 +1179,36 @@ export class Human {
       this.jawGroup.rotation.x = op * 0.040;
     }
 
-    const cavH = Math.max(0.0005, h * 0.0110);
-    const cavW = sp.w * 0.0200;
+    const cavH = Math.max(0.0005, h * 0.0102);
+    const cavW = sp.w * 0.0176;
     const showInterior = h > 0.045;
 
     this.mouthCavity.visible = showInterior;
-    this.mouthCavity.scale.set(cavW, cavH, 0.0040);
-    this.mouthCavity.position.set(sp.skew * 0.0022, -op * 0.0036, 0.0016);
+    this.mouthCavity.scale.set(cavW, cavH, 0.0036);
+    this.mouthCavity.position.set(sp.skew * 0.0018, -op * 0.0034, -0.0006);
 
     const teethVis = showInterior && (openOverride != null ? op > 0.14 : sp.teeth > 0.05);
     this.upperTeeth.visible = teethVis;
-    this.upperTeeth.scale.set(sp.w * 0.92, clamp(sp.teeth + op * 0.4, 0.45, 1.05), 1);
-    this.upperTeeth.position.set(0, sp.upY + cavH * 0.62 - 0.0028, -0.0168);
+    this.upperTeeth.scale.set(sp.w * 0.84, clamp(sp.teeth + op * 0.4, 0.45, 1.02), 1);
+    this.upperTeeth.position.set(0, sp.upY + cavH * 0.62 - 0.0028, -0.0176);
 
     this.lowerTeeth.visible = showInterior && (openOverride != null ? op > 0.45 : sp.lowTeeth > 0.12);
-    this.lowerTeeth.scale.set(sp.w * 0.88, 0.9, 1);
-    this.lowerTeeth.position.set(0, sp.loY - cavH * 0.42 + 0.0016, -0.0156);
+    this.lowerTeeth.scale.set(sp.w * 0.80, 0.88, 1);
+    this.lowerTeeth.position.set(0, sp.loY - cavH * 0.42 + 0.0016, -0.0164);
 
     this.tongue.visible = showInterior && (openOverride != null ? op > 0.28 : sp.tongue > 0.12);
-    this.tongue.scale.set(sp.w * 0.98, 0.34 + op * 0.24, 0.65);
-    this.tongue.position.set(0, -cavH * 0.58 - op * 0.0020, 0.0005);
+    this.tongue.scale.set(sp.w * 0.88, 0.34 + op * 0.22, 0.60);
+    this.tongue.position.set(0, -cavH * 0.54 - op * 0.0018, -0.0008);
 
     this.upperLip.scale.set(sp.w, 1, 1);
-    this.upperLip.position.set(sp.skew * 0.0018, sp.upY + cavH * 0.88 + 0.0012, 0.0022);
-    this.upperLip.rotation.z = sp.skew * 0.13;
-    this.upperLip.rotation.x = -sp.curl * 0.22;
+    this.upperLip.position.set(sp.skew * 0.0016, sp.upY + cavH * 0.86 + 0.0010, 0.0025);
+    this.upperLip.rotation.z = sp.skew * 0.12;
+    this.upperLip.rotation.x = -sp.curl * 0.20;
 
     this.lowerLip.scale.set(sp.w * 0.98, 1, 1);
-    this.lowerLip.position.set(sp.skew * 0.0018, sp.loY - cavH * 0.86 - 0.0014, 0.0022);
-    this.lowerLip.rotation.z = sp.skew * 0.13;
-    this.lowerLip.rotation.x = -sp.curl * 0.28;
+    this.lowerLip.position.set(sp.skew * 0.0016, sp.loY - cavH * 0.84 - 0.0012, 0.0025);
+    this.lowerLip.rotation.z = sp.skew * 0.12;
+    this.lowerLip.rotation.x = -sp.curl * 0.26;
 
     this.lipSeam.visible = !showInterior || h < 0.12;
     this.lipSeam.scale.set(sp.w * 0.98, 1, 1);
@@ -1210,12 +1238,13 @@ export class Human {
     const r3 = (g, a = [0, 0, 0]) => g.rotation.set(D(a[0] || 0), D(a[1] || 0), D(a[2] || 0));
     r3(this.spine, q.spine || q.chest);
     r3(this.head, q.head);
-    r3(this.arm.L.sh, [-(q.shL?.[0] ?? 0), q.shL?.[1] ?? 0, -(q.shL?.[2] ?? 6)]);
-    this.arm.L.el.rotation.set(-D(q.elL ?? 10), 0, 0);
-    r3(this.arm.R.sh, [-(q.shR?.[0] ?? 0), q.shR?.[1] ?? 0, q.shR?.[2] ?? 6]);
-    this.arm.R.el.rotation.set(-D(q.elR ?? 10), 0, 0);
-    if (q.wrL) r3(this.hands.L.wrist, q.wrL); else this.hands.L.wrist.rotation.set(0, 0, 0);
-    if (q.wrR) r3(this.hands.R.wrist, q.wrR); else this.hands.R.wrist.rotation.set(0, 0, 0);
+    r3(this.arm.L.sh, [-(q.shL?.[0] ?? 4), q.shL?.[1] ?? 0, -(q.shL?.[2] ?? 9)]);
+    this.arm.L.el.rotation.set(-D(q.elL ?? 16), 0, 0);
+    r3(this.arm.R.sh, [-(q.shR?.[0] ?? 4), q.shR?.[1] ?? 0, q.shR?.[2] ?? 9]);
+    this.arm.R.el.rotation.set(-D(q.elR ?? 16), 0, 0);
+    // Natural athletic inward palm orientation on rest pose
+    if (q.wrL) r3(this.hands.L.wrist, q.wrL); else this.hands.L.wrist.rotation.set(0, D(42), 0);
+    if (q.wrR) r3(this.hands.R.wrist, q.wrR); else this.hands.R.wrist.rotation.set(0, D(-42), 0);
     if (q.handL) setHandPose(this.hands.L, q.handL);
     if (q.handR) setHandPose(this.hands.R, q.handR);
 
@@ -1357,8 +1386,9 @@ export class Human {
         p = {
           spine: [1.5 + breath * 1.2, sway * 2.0, 0],
           head: [-1.5 + Math.sin(t * 1.3) * 1.4, sway * 2.8, sway * 0.8],
-          shL: [8 + breath * 1.5, 0, 10], elL: 18 + breath * 2,
-          shR: [8 - breath * 1.5, 0, 10], elR: 20 - breath * 2,
+          shL: [6 + breath * 1.5, 0, 10], elL: 18 + breath * 2,
+          shR: [6 - breath * 1.5, 0, 10], elR: 18 - breath * 2,
+          wrL: [0, 42, 0], wrR: [0, -42, 0],
           handL: 'relax', handR: 'relax',
           brow: 0.08, smirk: 0.45, mouth: 'smile', lid: blink,
         };
