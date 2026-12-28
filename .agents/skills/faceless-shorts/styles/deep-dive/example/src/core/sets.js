@@ -2,7 +2,7 @@
 // Every set is calibrated for crisp studio lighting (warm key + cool fill + cyan rim so faces never crush black),
 // PBR normal/roughness/AO maps, volumetric cones, HDRI reflections, and time-pure deterministic animations.
 import * as THREE from 'three';
-import { rbox, ellipsoid, capsule, smin, sphere, mesh, noise3 } from './sdf.js';
+import { rbox, ellipsoid, capsule, smin, smax, ssub, sphere, mesh, noise3 } from './sdf.js';
 import { lightRig } from './engine.js';
 import { proceduralMaps, pbrMaterial, sssMaterial } from './pbr.js';
 import * as FX from './fx3d.js';
@@ -877,9 +877,42 @@ export function xrayMaterial(color = '#4FD1E8', strength = 1) {
     uniforms: { uCol: { value: new THREE.Color(color) }, uS: { value: strength } },
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    vertexShader: 'varying vec3 vN; varying vec3 vV; varying float vY; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vY = position.y; gl_Position = projectionMatrix * mv; }',
-    fragmentShader: 'uniform vec3 uCol; uniform float uS; varying vec3 vN; varying vec3 vV; varying float vY; void main(){ float ndv = clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0); float f = pow(1.0 - ndv, 2.05); float scan = 0.90 + 0.10 * sin(vY * 95.0); gl_FragColor = vec4(uCol * (0.045 + f * 1.45) * scan * uS, 1.0); }',
+    side: THREE.FrontSide,
+    blending: THREE.NormalBlending,
+    vertexShader: `
+      varying vec3 vN;
+      varying vec3 vV;
+      varying vec3 vW;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vec4 mv = viewMatrix * wp;
+        vW = wp.xyz;
+        vN = normalize(normalMatrix * normal);
+        vV = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uCol;
+      uniform float uS;
+      varying vec3 vN;
+      varying vec3 vV;
+      varying vec3 vW;
+      void main() {
+        vec3 n = normalize(vN);
+        vec3 v = normalize(vV);
+        float ndv = clamp(abs(dot(n, v)), 0.0, 1.0);
+        float rim = pow(1.0 - ndv, 2.35);
+        float outerEdge = pow(1.0 - ndv, 5.0);
+        float topSheen = pow(max(dot(n, normalize(vec3(0.28, 0.78, 0.56))), 0.0), 6.0) * 0.16;
+        float scan = 0.94 + 0.06 * sin(vW.y * 135.0);
+        vec3 coreTint = uCol * 0.42;
+        vec3 rimGlow = mix(uCol * 1.15, vec3(0.76, 0.97, 1.0), outerEdge * 0.42) * uS;
+        vec3 col = mix(coreTint, rimGlow, clamp(rim * 0.95 + outerEdge * 0.35, 0.0, 1.0)) * scan + uCol * topSheen * uS;
+        float alpha = clamp((0.055 + rim * 0.56 + outerEdge * 0.24 + topSheen * 0.35) * clamp(uS, 0.4, 1.4), 0.0, 0.84);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
   });
 }
 
@@ -961,24 +994,850 @@ export function xrayStage(E) {
   };
 }
 
-/** bones + organs to put inside a Human's torso (add to human.spine). Returns { group, stomach, heart, lungs } */
+// ── Medical Anatomy Geometry Helpers (strictly contained inside human.spine local space) ──
+function anatTubeGeo(points, rFn, tubularSegs = 24, radialSegs = 10, upRefVec = [0, 1, 0]) {
+  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(p[0], p[1], p[2])));
+  const upRef = new THREE.Vector3(...upRefVec).normalize();
+  const pos = [], uvs = [], idx = [], centers = [];
+  let prevN = null;
+
+  for (let i = 0; i <= tubularSegs; i++) {
+    const u = i / tubularSegs;
+    const c = curve.getPointAt(u);
+    const tan = curve.getTangentAt(u).normalize();
+    let n;
+    if (upRefVec) {
+      // Stable upright-oriented frame (keeps flat ribs vertically aligned with zero Frenet twist)
+      const proj = upRef.clone().addScaledVector(tan, -upRef.dot(tan));
+      if (proj.lengthSq() > 1e-4) {
+        n = proj.normalize();
+      } else if (prevN) {
+        n = prevN.clone().addScaledVector(tan, -prevN.dot(tan)).normalize();
+      } else {
+        n = new THREE.Vector3(1, 0, 0).addScaledVector(tan, -tan.x).normalize();
+      }
+    } else {
+      n = prevN ? prevN.clone().addScaledVector(tan, -prevN.dot(tan)).normalize()
+        : new THREE.Vector3(0, 1, 0).addScaledVector(tan, -tan.y).normalize();
+    }
+    prevN = n.clone();
+    const b = new THREE.Vector3().crossVectors(tan, n).normalize();
+    const rRaw = rFn(u);
+    const rN = Math.max(0.0006, Array.isArray(rRaw) ? rRaw[0] : rRaw); // along up/vertical normal
+    const rB = Math.max(0.0006, Array.isArray(rRaw) ? rRaw[1] : rRaw); // radial thickness
+    centers.push(c);
+    for (let j = 0; j <= radialSegs; j++) {
+      const a = (j / radialSegs) * Math.PI * 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      pos.push(
+        c.x + n.x * ca * rN + b.x * sa * rB,
+        c.y + n.y * ca * rN + b.y * sa * rB,
+        c.z + n.z * ca * rN + b.z * sa * rB,
+      );
+      uvs.push(u, j / radialSegs);
+    }
+  }
+
+  const stride = radialSegs + 1;
+  const midI = Math.floor(tubularSegs * 0.5);
+  const ia = midI * stride, ib = (midI + 1) * stride, ic = midI * stride + 1;
+  const pA = new THREE.Vector3(pos[ia * 3], pos[ia * 3 + 1], pos[ia * 3 + 2]);
+  const pB = new THREE.Vector3(pos[ib * 3], pos[ib * 3 + 1], pos[ib * 3 + 2]);
+  const pC = new THREE.Vector3(pos[ic * 3], pos[ic * 3 + 1], pos[ic * 3 + 2]);
+  const triN = pB.clone().sub(pA).cross(pC.clone().sub(pA));
+  const outV = pA.clone().add(pB).add(pC).multiplyScalar(1 / 3).sub(centers[midI]);
+  const flip = triN.dot(outV) < 0;
+
+  for (let i = 0; i < tubularSegs; i++) {
+    for (let j = 0; j < radialSegs; j++) {
+      const a = i * stride + j, b = (i + 1) * stride + j, c = (i + 1) * stride + (j + 1), d = i * stride + (j + 1);
+      if (flip) idx.push(a, d, b, b, d, c);
+      else idx.push(a, b, d, b, c, d);
+    }
+  }
+  const sC = pos.length / 3;
+  pos.push(centers[0].x, centers[0].y, centers[0].z); uvs.push(0, 0.5);
+  const eC = pos.length / 3;
+  pos.push(centers[tubularSegs].x, centers[tubularSegs].y, centers[tubularSegs].z); uvs.push(1, 0.5);
+  for (let j = 0; j < radialSegs; j++) {
+    if (flip) idx.push(sC, j, j + 1);
+    else idx.push(sC, j + 1, j);
+    const base = tubularSegs * stride;
+    if (flip) idx.push(eC, base + j + 1, base + j);
+    else idx.push(eC, base + j, base + j + 1);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+const _insidesCache = new Map();
+function cachedMesh(key, f, bounds, step) {
+  if (!_insidesCache.has(key)) _insidesCache.set(key, mesh(f, bounds, step));
+  return _insidesCache.get(key);
+}
+
+/**
+ * Medical-grade 3D X-Ray torso skeleton & internal organs (in human.spine local coordinates, origin [0, 0.97, 0]).
+ * Strictly contained inside Tony's torso/shoulder/pelvis shell (clavicles |x| <= 0.162, ribs |x| <= 0.158, pelvis |x| <= 0.136).
+ * Returns { group, skeleton, spine, ribs, pelvis, trachea, lungs, heart, liver, stomach, intestines, kidneys, vessels }.
+ */
 export function insides() {
   const g = new THREE.Group();
-  const bone = new THREE.MeshPhysicalMaterial({ color: '#E8F7FF', emissive: '#7FDDF2', emissiveIntensity: 0.34, roughness: 0.30, clearcoat: 0.45 });
-  const spineGeo = new THREE.CylinderGeometry(0.018, 0.02, 0.03, 16);
-  for (let i = 0; i < 17; i++) { const v = new THREE.Mesh(spineGeo, bone); v.position.set(0, -0.05 + i * 0.034, -0.085 + Math.sin(i / 16 * Math.PI) * 0.015); g.add(v); }
-  for (let i = 0; i < 9; i++) { const r = 0.12 + Math.sin(Math.min(1, i / 4) * 1.4) * 0.05 - (i > 5 ? (i - 5) * 0.012 : 0); const rib = new THREE.Mesh(new THREE.TorusGeometry(r, 0.0085, 8, 48, Math.PI * 1.55), bone); rib.rotation.set(Math.PI / 2 + 0.3, 0, Math.PI * 0.725); rib.scale.set(1.2, 0.85, 1); rib.position.set(0, 0.47 - i * 0.04, -0.02); g.add(rib); }
-  const sternum = new THREE.Mesh(new THREE.CapsuleGeometry(0.014, 0.18, 6, 12), bone); sternum.position.set(0, 0.33, 0.1); g.add(sternum);
-  for (const s of [-1, 1]) { const cl = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.14, 6, 12), bone); cl.rotation.z = Math.PI / 2 + s * 0.15; cl.position.set(s * 0.09, 0.47, 0.06); g.add(cl); }
-  const pelvis = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.02, 10, 40, Math.PI), bone); pelvis.rotation.x = Math.PI / 2 + 0.6; pelvis.position.set(0, -0.06, 0); g.add(pelvis);
-  const organ = (col) => sssMaterial(col, { sheenColor: '#FFD6DF', emissive: col, emissiveIntensity: 0.28, roughness: 0.24, clearcoat: 0.9, transmission: 0.24, thickness: 0.22, opacity: 0.96, preset: 'organic' });
-  const stomach = new THREE.Mesh(mesh((p) => { let d = capsule(p, [-0.02, 0.1, 0], [-0.07, 0.02, 0.01], 0.045, 0.06); d = smin(d, capsule(p, [-0.07, 0.02, 0.01], [0.03, -0.03, 0.02], 0.06, 0.045), 0.04); d = smin(d, capsule(p, [0.03, -0.03, 0.02], [0.07, 0.02, 0.02], 0.045, 0.028), 0.03); return smin(d, capsule(p, [-0.02, 0.1, 0], [-0.01, 0.2, -0.02], 0.016), 0.02); }, [[-0.15, -0.11, -0.09], [0.13, 0.24, 0.1]], 0.005), organ('#E87A8C'));
-  stomach.position.set(0.03, 0.14, 0.02); g.add(stomach);
-  const heart = new THREE.Mesh(mesh((p) => smin(smin(sphere(p, [-0.018, 0.02, 0], 0.035), sphere(p, [0.018, 0.02, 0], 0.035), 0.02), ellipsoid(p, [0, -0.02, 0], [0.04, 0.05, 0.035]), 0.03), [[-0.07, -0.08, -0.06], [0.07, 0.07, 0.06]], 0.004), organ('#D62839'));
-  heart.position.set(0.025, 0.36, 0.03); heart.rotation.z = -0.4; g.add(heart);
-  const lungs = [];
-  for (const s of [-1, 1]) { const lung = new THREE.Mesh(mesh((p) => ellipsoid(p, [0, 0, 0], [0.06, 0.11, 0.07]), [[-0.08, -0.13, -0.09], [0.08, 0.13, 0.09]], 0.008), new THREE.MeshPhysicalMaterial({ color: '#F2A3AE', roughness: 0.44, transparent: true, opacity: 0.52, emissive: '#F2A3AE', emissiveIntensity: 0.18, sheen: 0.6 })); lung.position.set(s * 0.085, 0.36, 0); g.add(lung); lungs.push(lung); }
-  g.position.y = 0.04; return { group: g, stomach, heart, lungs };
+  const skeleton = new THREE.Group();
+  const spine = new THREE.Group();
+  const ribs = new THREE.Group();
+  const pelvis = new THREE.Group();
+  const trachea = new THREE.Group();
+  const heart = new THREE.Group();
+  const intestines = new THREE.Group();
+  const kidneys = new THREE.Group();
+  const vessels = new THREE.Group();
+
+  // ── Diagnostic Medical Materials (rich contrast under ACES bloom & translucent cyan X-Ray shell) ──
+  const boneMat = new THREE.MeshPhysicalMaterial({
+    color: '#D4F2FF',
+    emissive: '#38B2D8',
+    emissiveIntensity: 0.36,
+    roughness: 0.28,
+    metalness: 0.04,
+    clearcoat: 0.55,
+    clearcoatRoughness: 0.22,
+    sheen: 0.35,
+    sheenColor: new THREE.Color('#B4F6FF'),
+  });
+  const ribBoneMat = new THREE.MeshPhysicalMaterial({
+    color: '#B6EBFF',
+    emissive: '#2DA2CC',
+    emissiveIntensity: 0.28,
+    roughness: 0.26,
+    metalness: 0.04,
+    clearcoat: 0.48,
+    transparent: true,
+    opacity: 0.68,
+    depthWrite: false,
+  });
+  const cartilageMat = new THREE.MeshPhysicalMaterial({
+    color: '#6ED6F0',
+    emissive: '#289EC4',
+    emissiveIntensity: 0.26,
+    roughness: 0.24,
+    clearcoat: 0.60,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+  });
+  const sternumMat = new THREE.MeshPhysicalMaterial({
+    color: '#BCEEFF',
+    emissive: '#32A8CF',
+    emissiveIntensity: 0.28,
+    roughness: 0.26,
+    clearcoat: 0.55,
+    transparent: true,
+    opacity: 0.56,
+    depthWrite: false,
+  });
+  const discMat = new THREE.MeshPhysicalMaterial({
+    color: '#4EC2E0',
+    emissive: '#2490B8',
+    emissiveIntensity: 0.34,
+    roughness: 0.32,
+    transparent: true,
+    opacity: 0.72,
+  });
+  const scapulaMat = new THREE.MeshPhysicalMaterial({
+    color: '#B8E4FF',
+    emissive: '#309CC4',
+    emissiveIntensity: 0.24,
+    roughness: 0.32,
+    transparent: true,
+    opacity: 0.44,
+    depthWrite: false,
+  });
+
+  const organMat = (col, emCol = col, emI = 0.34, extra = {}) => sssMaterial(col, {
+    sheenColor: '#FFE0E8',
+    emissive: emCol,
+    emissiveIntensity: emI,
+    roughness: 0.22,
+    clearcoat: 0.92,
+    transmission: 0.0,
+    thickness: 0.24,
+    opacity: 1.0,
+    preset: 'organic',
+    ...extra,
+  });
+
+  // ── 1. Articulated Spine (C1–C7 Cervical, T1–T12 Thoracic, L1–L5 Lumbar, Discs, Processes & Sacrum) ──
+  const spineCenterZ = (y) => {
+    // True sagittal S-curve safely inset from posterior torso wall (max back z <= -0.092)
+    if (y >= 0.44) return -0.020 - 0.018 * (1 - Math.min(1, (y - 0.44) / 0.10));
+    if (y >= 0.17) {
+      const u = (y - 0.17) / 0.27;
+      return -0.046 - 0.014 * Math.sin(u * Math.PI); // peaks -0.060 mid-thoracic
+    }
+    const u = Math.max(0, Math.min(1, (y + 0.01) / 0.18));
+    return -0.052 + 0.014 * Math.sin(u * Math.PI); // gentle lumbar anterior curve around -0.038
+  };
+
+  const vSpecs = [
+    // Cervical C1–C7 (y = 0.545 down to 0.449)
+    ...Array.from({ length: 7 }, (_, i) => ({ y: 0.545 - i * 0.016, r: 0.0105 + i * 0.0007, h: 0.0105, tp: 0.019 + i * 0.001, spLen: 0.014, spDrop: -0.004 })),
+    // Thoracic T1–T12 (y = 0.431 down to 0.178)
+    ...Array.from({ length: 12 }, (_, i) => ({ y: 0.431 - i * 0.023, r: 0.0155 + i * 0.00055, h: 0.0162, tp: 0.025 + Math.sin((i / 11) * Math.PI) * 0.005, spLen: 0.022, spDrop: -0.012 })),
+    // Lumbar L1–L5 (y = 0.150 down to 0.026)
+    ...Array.from({ length: 5 }, (_, i) => ({ y: 0.150 - i * 0.031, r: 0.0220 + i * 0.0009, h: 0.0215, tp: 0.032, spLen: 0.020, spDrop: -0.005 })),
+  ];
+
+  const vBodyGeo = new THREE.CylinderGeometry(1, 1.04, 1, 14);
+  const vDiscGeo = new THREE.CylinderGeometry(0.98, 0.98, 1, 14);
+  const vSpinGeo = new THREE.CapsuleGeometry(0.0038, 1, 4, 8);
+
+  vSpecs.forEach((v, i) => {
+    const z = spineCenterZ(v.y);
+    const body = new THREE.Mesh(vBodyGeo, boneMat);
+    body.scale.set(v.r * 1.15, v.h, v.r * 0.88);
+    body.position.set(0, v.y, z);
+    spine.add(body);
+
+    // Subtle posterior arch + spinous process
+    const sp = new THREE.Mesh(vSpinGeo, boneMat);
+    sp.scale.set(1, v.spLen, 1);
+    sp.position.set(0, v.y + v.spDrop * 0.45, z - v.r * 0.85 - v.spLen * 0.42);
+    sp.rotation.x = Math.PI * 0.5 + (v.spDrop < -0.008 ? 0.58 : 0.25);
+    spine.add(sp);
+
+    // Bilateral transverse processes
+    const tp = new THREE.Mesh(new THREE.CapsuleGeometry(0.0032, v.tp * 2, 4, 8), boneMat);
+    tp.rotation.z = Math.PI / 2;
+    tp.position.set(0, v.y + 0.001, z - v.r * 0.62);
+    spine.add(tp);
+
+    // Translucent cyan intervertebral disc between vertebral bodies
+    if (i < vSpecs.length - 1) {
+      const ny = vSpecs[i + 1].y;
+      const nz = spineCenterZ(ny);
+      const disc = new THREE.Mesh(vDiscGeo, discMat);
+      disc.scale.set(v.r * 1.08, Math.max(0.004, (v.y - ny) - v.h * 0.88), v.r * 0.82);
+      disc.position.set(0, (v.y + ny) * 0.5, (z + nz) * 0.5);
+      spine.add(disc);
+    }
+  });
+
+  // Sculpted Sacrum & Coccyx bridging L5 seamlessly down to y = -0.095
+  const sacrumMesh = new THREE.Mesh(
+    cachedMesh('anat-sacrum-v2', (p) => {
+      const x = p[0], y = p[1], z = p[2];
+      const u = Math.max(0, Math.min(1, (0.015 - y) / 0.115));
+      const halfW = 0.046 * (1 - u * 0.72) + 0.004;
+      const curveZ = -0.056 - Math.sin(u * Math.PI * 0.88) * 0.018 + u * 0.014;
+      let d = ellipsoid([x, y, z], [0, -0.025, curveZ], [halfW, 0.058, 0.016]);
+      d = smin(d, capsule(p, [0, -0.068, -0.060], [0, -0.096, -0.046], 0.011, 0.005), 0.014);
+      // Slight lateral sacral wings (alae) locking into SI joints
+      for (const s of [-1, 1]) {
+        d = smin(d, ellipsoid(p, [s * 0.036, -0.006, -0.058], [0.024, 0.026, 0.016]), 0.016);
+      }
+      // Median sacral crest ridge on back
+      d = smin(d, capsule(p, [0, 0.010, -0.072], [0, -0.068, -0.074], 0.0055, 0.0038), 0.008);
+      // 3 paired subtle sacral foramina dimples
+      for (const s of [-1, 1]) {
+        for (const fy of [-0.012, -0.034, -0.056]) {
+          d = ssub(d, sphere(p, [s * 0.017, fy, -0.050], 0.0052), 0.0028);
+        }
+      }
+      return d;
+    }, [[-0.075, -0.11, -0.095], [0.075, 0.028, -0.028]], 0.0045),
+    boneMat,
+  );
+  spine.add(sacrumMesh);
+
+  // ── 2. Faceted 3-Part Sternum (Manubrium + Gladiolus Body + Xiphoid Cartilage) ──
+  const sternumMesh = new THREE.Mesh(
+    cachedMesh('anat-sternum-v3', (p) => {
+      // Manubrium shield (flared upper hexagonal plate tilted backward slightly at top)
+      let d = rbox([p[0], p[1], p[2] - (0.37 - p[1]) * 0.13], [0, 0.418, 0.072], [0.026, 0.025, 0.0055], 0.005);
+      d = ssub(d, sphere(p, [0, 0.448, 0.064], 0.013), 0.004); // Jugular notch
+      // Sternal angle ridge + sleek tapered gladiolus body
+      d = smin(d, rbox([p[0], p[1], p[2] - (0.37 - p[1]) * 0.06], [0, 0.344, 0.080], [0.0145, 0.056, 0.0050], 0.0045), 0.009);
+      return d;
+    }, [[-0.038, 0.278, 0.048], [0.038, 0.454, 0.098]], 0.0038),
+    sternumMat,
+  );
+  ribs.add(sternumMesh);
+  const xiphoid = new THREE.Mesh(new THREE.ConeGeometry(0.0085, 0.026, 8), cartilageMat);
+  xiphoid.rotation.x = Math.PI;
+  xiphoid.scale.set(1.15, 1.0, 0.42);
+  xiphoid.position.set(0, 0.276, 0.083);
+  ribs.add(xiphoid);
+
+  // ── 3. Strictly Contained S-Curved Clavicles (x = ±0.024..±0.160, y = +0.438..+0.448) + Bilateral Scapulae ──
+  for (const s of [-1, 1]) {
+    const clavGeo = anatTubeGeo([
+      [s * 0.024, 0.436, 0.062],  // sternoclavicular head at manubrium notch
+      [s * 0.064, 0.442, 0.061],  // medial anterior convexity
+      [s * 0.114, 0.447, 0.036],  // mid-shaft curve sweeping back & gently upward
+      [s * 0.158, 0.448, 0.004],  // acromial end strictly inside shoulder! (|x| <= 0.162)
+    ], (u) => {
+      const endFlare = 1 + 0.36 * Math.exp(-Math.pow(u / 0.14, 2)) + 0.30 * Math.exp(-Math.pow((1 - u) / 0.14, 2));
+      return [0.0056 * endFlare, 0.0070 * endFlare];
+    }, 24, 10, [0, 1, 0]);
+    skeleton.add(new THREE.Mesh(clavGeo, boneMat));
+
+    // Scapula plate tucked cleanly behind upper ribs 2–7 + spine ridge meeting lateral clavicle
+    const scapGeo = cachedMesh(`anat-scapula-v3-${s}`, (p) => {
+      const sx = p[0] * s;
+      const u = Math.max(0, Math.min(1, (0.432 - p[1]) / 0.155)); // 0=top border, 1=inferior angle
+      const innerX = 0.056 + u * 0.034;
+      const outerX = 0.144 - u * 0.054;
+      const midX = (innerX + outerX) * 0.5;
+      const halfW = Math.max(0.008, (outerX - innerX) * 0.5);
+      const bladeZ = -0.072 + (sx - 0.095) * 0.14 + u * 0.008;
+      let d = ellipsoid([sx, p[1], p[2]], [midX, p[1], bladeZ], [halfW, 0.022, 0.0050]);
+      d = smax(d, p[1] - 0.432, 0.012);
+      d = smax(d, -(p[1] - 0.278), 0.012);
+      d = smin(d, capsule([sx, p[1], p[2]], [0.058, 0.400, -0.076], [0.150, 0.440, -0.028], 0.0055, 0.007), 0.010);
+      d = smin(d, capsule([sx, p[1], p[2]], [0.150, 0.440, -0.028], [0.158, 0.446, -0.002], 0.0065, 0.007), 0.008);
+      d = smin(d, ellipsoid([sx, p[1], p[2]], [0.148, 0.412, -0.018], [0.011, 0.017, 0.013]), 0.008);
+      return d;
+    }, s < 0 ? [[-0.172, 0.268, -0.096], [-0.044, 0.456, 0.010]] : [[0.044, 0.268, -0.096], [0.172, 0.456, 0.010]], 0.0065);
+    skeleton.add(new THREE.Mesh(scapGeo, scapulaMat));
+  }
+
+  // ── 4. Tapered Anatomical 10-Pair Ribcage + Costal Cartilage Arch (|x| <= 0.158) ──
+  const ribSpecs = [
+    // [yBack, yLat, yAnt, rx, zPost, zLat, zAnt, sternX, sternY, falseArch?]
+    [0.446, 0.432, 0.428, 0.082, -0.050, -0.006, 0.056, 0.022, 0.428, false], // 1 (tight top!)
+    [0.426, 0.404, 0.398, 0.108, -0.064, -0.008, 0.069, 0.020, 0.398, false], // 2
+    [0.404, 0.376, 0.368, 0.126, -0.072, -0.006, 0.076, 0.017, 0.368, false], // 3
+    [0.381, 0.348, 0.340, 0.138, -0.077, -0.003, 0.080, 0.017, 0.340, false], // 4
+    [0.357, 0.320, 0.312, 0.145, -0.080,  0.000, 0.083, 0.017, 0.312, false], // 5
+    [0.333, 0.292, 0.286, 0.147, -0.080,  0.002, 0.084, 0.017, 0.286, false], // 6 (widest!)
+    [0.309, 0.264, 0.262, 0.145, -0.078,  0.002, 0.082, 0.016, 0.270, false], // 7
+    [0.284, 0.236, 0.228, 0.140, -0.074,  0.000, 0.076, 0.044, 0.264, true],  // 8 (false costal arch)
+    [0.259, 0.212, 0.200, 0.132, -0.070, -0.004, 0.066, 0.068, 0.246, true],  // 9
+    [0.234, 0.188, 0.178, 0.122, -0.066, -0.010, 0.052, 0.088, 0.224, true],  // 10
+  ];
+
+  ribSpecs.forEach(([yB, yL, yA, rx, zP, zL, zA, sX, sY, isFalse], idx) => {
+    const thickV = 0.0052 + (idx === 0 ? 0.0006 : 0) - (idx > 7 ? 0.0006 : 0);
+    const thickR = 0.0034;
+    const zSpin = spineCenterZ(yB);
+    for (const s of [-1, 1]) {
+      // Posterior & lateral bony rib arc stopping cleanly at costochondral junction
+      const ccX = s * (isFalse ? rx * 0.78 : Math.max(sX + 0.028, rx * 0.56));
+      const ccY = isFalse ? yA + 0.004 : yA + 0.002;
+      const ccZ = isFalse ? zA * 0.88 : zA * 0.96;
+
+      const bonePts = [
+        [s * 0.018, yB, zSpin - 0.008],
+        [s * rx * 0.56, (yB + yL) * 0.54, zP - 0.008],
+        [s * rx * 0.94, (yB * 0.35 + yL * 0.65), (zP + zL) * 0.45],
+        [s * rx, yL, zL + 0.008],
+        [s * rx * 0.92, (yL * 0.42 + ccY * 0.58), (zL + ccZ) * 0.58],
+        [ccX, ccY, ccZ],
+      ];
+      ribs.add(new THREE.Mesh(
+        anatTubeGeo(bonePts, () => [thickV, thickR], 24, 8, [0, 1, 0]),
+        ribBoneMat,
+      ));
+
+      // Translucent anterior costal cartilage arch joining sternum or rib 7 margin
+      const cartPts = isFalse
+        ? [
+            [ccX, ccY, ccZ],
+            [s * (Math.abs(ccX) * 0.62 + sX * 0.38), (ccY + sY) * 0.5 - 0.006, (ccZ + zA) * 0.5 + 0.004],
+            [s * sX, sY, zA * 0.96],
+          ]
+        : [
+            [ccX, ccY, ccZ],
+            [s * (Math.abs(ccX) * 0.48 + sX * 0.52), (ccY + sY) * 0.5 - 0.001, zA + 0.002],
+            [s * sX, sY, idx === 0 ? 0.068 : idx === 1 ? 0.075 : 0.082],
+          ];
+      ribs.add(new THREE.Mesh(
+        anatTubeGeo(cartPts, () => [thickV * 0.90, thickR * 0.92], 12, 8, [0, 1, 0]),
+        cartilageMat,
+      ));
+    }
+  });
+
+  // ── 5. Sculpted Pelvic Girdle (Iliac Wings, Acetabulum Sockets, Obturator Foramina & Pubic Symphysis) ──
+  const pelvisGeo = cachedMesh('anat-pelvis-v3', (p) => {
+    const x = Math.abs(p[0]), y = p[1], z = p[2];
+    let d = 1e9;
+
+    // Flared concave iliac wing (smooth butterfly ala sweeping from SI joint out-forward to ASIS)
+    const wingU = Math.max(0, Math.min(1, (y + 0.048) / 0.082));
+    const wingCenterZ = -0.054 + (x - 0.036) * 0.68 + wingU * 0.005;
+    const tz = (z - wingCenterZ) * 0.96;
+    const wx = x - (0.042 + wingU * 0.012);
+    const wingPlate = ellipsoid([wx, y, tz], [0.042, -0.006, 0.0], [0.046, 0.043, 0.010]);
+    const wingSupport = capsule([x, y, z], [0.038, -0.006, -0.056], [0.118, 0.020, 0.016], 0.013, 0.014);
+    const wing = smin(wingPlate, wingSupport, 0.016);
+    // Thickened rounded S-curved iliac crest rim peaking at |x| = 0.125, y = +0.026
+    const crest1 = capsule([x, y, z], [0.038, 0.008, -0.060], [0.092, 0.028, -0.042], 0.0105, 0.012);
+    const crest2 = capsule([x, y, z], [0.092, 0.028, -0.042], [0.124, 0.022, -0.004], 0.012, 0.0115);
+    const crest3 = capsule([x, y, z], [0.124, 0.022, -0.004], [0.112, -0.014, 0.030], 0.0115, 0.010);
+    // Lower iliac pillar bridging wing smoothly into acetabulum hip socket
+    const pillar = capsule([x, y, z], [0.090, -0.014, -0.018], [0.086, -0.060, -0.002], 0.021, 0.023);
+    const siBridge = capsule([x, y, z], [0.036, -0.018, -0.056], [0.072, -0.042, -0.036], 0.019, 0.017);
+    d = smin(wing, smin(crest1, smin(crest2, crest3, 0.016), 0.016), 0.018);
+    d = smin(d, smin(pillar, siBridge, 0.018), 0.020);
+
+    // Acetabulum hip socket bump + carved hemispherical cup (at x = ±0.092, y = -0.062, z = -0.002)
+    const hipBoss = sphere([x, y, z], [0.088, -0.062, -0.002], 0.028);
+    d = smin(d, hipBoss, 0.014);
+
+    // Superior pubic ramus sweeping forward-inward to pubic symphysis
+    const supRamus = capsule([x, y, z], [0.078, -0.068, 0.008], [0.016, -0.096, 0.048], 0.013, 0.015);
+    // Ischial spine / tuberosity dropping down-back
+    const ischium = capsule([x, y, z], [0.080, -0.068, -0.010], [0.056, -0.118, -0.012], 0.016, 0.016);
+    // Inferior ischiopubic ramus sweeping forward-up to pubic body (frames the open obturator foramen!)
+    const infRamus = capsule([x, y, z], [0.056, -0.118, -0.012], [0.016, -0.112, 0.044], 0.012, 0.013);
+    // Central pubic body
+    const pubis = rbox([p[0], y, z], [0, -0.104, 0.048], [0.020, 0.018, 0.011], 0.007);
+    d = smin(d, smin(supRamus, smin(ischium, infRamus, 0.014), 0.014), 0.014);
+    d = smin(d, pubis, 0.010);
+
+    // Carve concave anterior iliac fossa slightly so wing catches medical rim shading
+    d = ssub(d, ellipsoid([x, y, z], [0.078, -0.004, 0.020], [0.032, 0.030, 0.022]), 0.010);
+    // Carve open lateral acetabulum hip sockets cleanly
+    d = ssub(d, sphere([x, y, z], [0.108, -0.066, 0.004], 0.021), 0.005);
+    // Carve true open oval obturator foramina between superior & inferior rami
+    d = ssub(d, ellipsoid([x, y, z], [0.044, -0.098, 0.020], [0.018, 0.016, 0.046]), 0.004);
+    // Subtle posterior notch framing SI joint without colliding with sacrum
+    d = ssub(d, sphere([x, y, z], [0.018, -0.012, -0.020], 0.028), 0.010);
+    return Math.max(d, Math.abs(p[0]) - 0.142);
+  }, [[-0.148, -0.142, -0.088], [0.148, 0.052, 0.074]], 0.005);
+  pelvis.add(new THREE.Mesh(pelvisGeo, boneMat));
+
+  // Pubic symphysis fibrocartilage pad right at center front
+  const symphDisc = new THREE.Mesh(new THREE.BoxGeometry(0.007, 0.028, 0.018), cartilageMat);
+  symphDisc.position.set(0, -0.104, 0.048);
+  pelvis.add(symphDisc);
+
+  skeleton.add(spine, ribs, pelvis);
+
+  // ── 6. Trachea, Larynx Shield & Carina Bronchi (splitting into left & right lung hila) ──
+  const trachWallMat = new THREE.MeshPhysicalMaterial({
+    color: '#A8DCED',
+    emissive: '#3CA4C4',
+    emissiveIntensity: 0.28,
+    roughness: 0.34,
+    transparent: true,
+    opacity: 0.68,
+  });
+  const trachTube = new THREE.Mesh(
+    anatTubeGeo([[0, 0.518, 0.010], [0, 0.455, 0.014], [0, 0.376, 0.008]], () => 0.0088, 16, 10, [0, 0, 1]),
+    trachWallMat,
+  );
+  trachea.add(trachTube);
+
+  // Thyroid/larynx cartilage collar near top of neck
+  const larynx = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.0115, 0.024, 14), cartilageMat);
+  larynx.scale.set(1.12, 1.0, 0.88);
+  larynx.position.set(0, 0.496, 0.013);
+  trachea.add(larynx);
+
+  // 13 crisp C-shaped cartilage rings along trachea
+  for (let i = 0; i < 13; i++) {
+    const ty = 0.480 - i * 0.0084;
+    const tz = 0.0135 - (i / 12) * 0.0045;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.010, 0.0018, 6, 18, Math.PI * 1.45), boneMat);
+    ring.rotation.set(Math.PI / 2, 0, -Math.PI * 0.225);
+    ring.position.set(0, ty, tz);
+    trachea.add(ring);
+  }
+  // Primary carina bronchi feeding right (-X) and left (+X) lungs
+  for (const s of [-1, 1]) {
+    const bPts = s < 0
+      ? [[0, 0.378, 0.007], [-0.028, 0.358, 0.004], [-0.056, 0.344, 0.002]] // right bronchus (shorter, steeper)
+      : [[0, 0.378, 0.007], [0.032, 0.360, 0.003], [0.062, 0.348, 0.000]];  // left bronchus (slightly longer)
+    trachea.add(new THREE.Mesh(anatTubeGeo(bPts, (u) => 0.0078 - u * 0.0018, 12, 8, [0, 1, 0]), trachWallMat));
+  }
+
+  // ── 7. Bilateral Translucent Sculpted Lungs (3-lobed Right, 2-lobed Left w/ Cardiac Notch + Bronchial Trees) ──
+  const lungShaderMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uCore: { value: new THREE.Color('#2894C8') },
+      uRim: { value: new THREE.Color('#8EEEFF') },
+      uTint: { value: new THREE.Color('#E88FA8') },
+    },
+    transparent: true,
+    depthWrite: false,
+    side: THREE.FrontSide,
+    vertexShader: `
+      varying vec3 vN;
+      varying vec3 vV;
+      varying vec3 vL;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vN = normalize(normalMatrix * normal);
+        vV = normalize(-mv.xyz);
+        vL = position;
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uCore, uRim, uTint;
+      varying vec3 vN, vV, vL;
+      void main() {
+        float ndv = clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0);
+        float rim = pow(1.0 - ndv, 1.85);
+        float veins = 0.5 + 0.5 * sin(vL.y * 85.0 + sin(vL.x * 58.0 + vL.z * 42.0) * 2.2);
+        float micro = smoothstep(0.68, 0.98, veins) * 0.16;
+        vec3 base = mix(uCore, uTint, 0.28 + 0.24 * clamp(vL.y * 6.0 + 0.5, 0.0, 1.0));
+        vec3 col = mix(base, uRim, rim * 0.88) + uRim * micro;
+        float alpha = clamp(0.18 + rim * 0.58 + micro * 0.35, 0.0, 0.78);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+
+  const branchMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color('#9DF0FF'),
+    transparent: true,
+    opacity: 0.44,
+    depthWrite: false,
+  });
+
+  const buildLungGroup = (side) => {
+    const isRight = side < 0; // anatomical right lung = viewer left (-X)
+    const lg = new THREE.Group();
+    const cx = isRight ? -0.072 : 0.074;
+    const cy = 0.338;
+    lg.position.set(cx, cy, 0.002);
+
+    const lGeo = cachedMesh(`anat-lung-v2-${isRight ? 'R' : 'L'}`, (p) => {
+      const x = p[0], y = p[1], z = p[2];
+      // Tapered anatomical cone-dome: rounded apex above, broad flat/concave base below
+      const rx = isRight ? 0.056 : 0.052;
+      const ry = isRight ? 0.104 : 0.108;
+      let d = ellipsoid(p, [0, 0.0, -0.006], [rx, ry, 0.062]);
+      // Round superior apex rising cleanly beneath clavicle
+      d = smin(d, ellipsoid(p, [side * -0.012, 0.072, -0.008], [0.032, 0.048, 0.040]), 0.026);
+      // Broaden inferior lateral base curving smoothly inside ribcage
+      d = smin(d, ellipsoid(p, [side * 0.008, -0.052, -0.006], [rx * 0.96, 0.052, 0.058]), 0.028);
+      // Flatten medial face facing heart/mediastinum
+      d = smax(d, (side < 0 ? x - 0.038 : -x - 0.034), 0.022);
+      // Concave diaphragmatic dome underside (higher on right above liver!)
+      const domeShift = isRight ? -0.108 : -0.118;
+      d = ssub(d, ellipsoid(p, [side * -0.006, domeShift, 0.002], [0.068, 0.042, 0.074]), 0.018);
+
+      // Left lung distinct cardiac notch cradling the heart apex
+      if (!isRight) {
+        d = ssub(d, ellipsoid(p, [-0.046, -0.038, 0.024], [0.044, 0.052, 0.056]), 0.018);
+      }
+      // Crisp subtle interlobar fissures (oblique on both + horizontal on right 3-lobed lung)
+      const oblique = Math.abs((y + 0.008) - (-side * 0.25 * x + 0.42 * z));
+      if (oblique < 0.008 && z > -0.03) d += 0.0032 * (1 - oblique / 0.008);
+      if (isRight) {
+        const horiz = Math.abs(y - 0.016);
+        if (horiz < 0.007 && z > -0.012 && x < 0.028) d += 0.0030 * (1 - horiz / 0.007);
+      }
+      return d;
+    }, [[-0.082, -0.125, -0.082], [0.082, 0.132, 0.078]], 0.0055);
+
+    const lMesh = new THREE.Mesh(lGeo, lungShaderMat);
+    lg.add(lMesh);
+    lg.userData.mesh = lMesh;
+
+    // Delicate glowing internal bronchial tree branching from lung hilum
+    const hilum = [side * -0.018, 0.012, 0.000];
+    const tips = isRight
+      ? [[0.004, 0.068, 0.002], [0.026, 0.030, 0.014], [0.028, -0.028, 0.006], [0.006, -0.056, -0.018], [-0.012, -0.042, 0.016]]
+      : [[0.000, 0.072, 0.000], [0.024, 0.028, 0.012], [0.024, -0.026, 0.004], [0.012, -0.064, -0.016]];
+    tips.forEach((tip, ti) => {
+      const mid = [hilum[0] * 0.45 + tip[0] * 0.55, hilum[1] * 0.45 + tip[1] * 0.55 + 0.006, hilum[2] * 0.5 + tip[2] * 0.5];
+      lg.add(new THREE.Mesh(anatTubeGeo([hilum, mid, tip], (u) => 0.0046 * (1 - u * 0.65), 10, 6, [0, 1, 0]), branchMat));
+      if (ti < 3) {
+        const subTip = [tip[0] * 0.85 + side * 0.012, tip[1] + 0.016, tip[2] + (ti % 2 ? 0.012 : -0.012)];
+        lg.add(new THREE.Mesh(anatTubeGeo([mid, subTip], (u) => 0.0026 * (1 - u * 0.6), 6, 5, [0, 1, 0]), branchMat));
+      }
+    });
+    return lg;
+  };
+  const lungs = [buildLungGroup(-1), buildLungGroup(1)];
+
+  // ── 8. Detailed 3D Heart + Coronary Vessels + Aortic Arch & Great Vessels (left-leaning apex!) ──
+  heart.position.set(0.018, 0.318, 0.024);
+  const heartMat = organMat('#C81E38', '#E02848', 0.54, { sheenColor: '#FF8498', roughness: 0.18, clearcoat: 0.96 });
+  const arteryMat = new THREE.MeshPhysicalMaterial({ color: '#DC2C3E', emissive: '#D62839', emissiveIntensity: 0.38, roughness: 0.22, clearcoat: 0.88 });
+  const veinMat = new THREE.MeshPhysicalMaterial({ color: '#2B6FE0', emissive: '#2864D0', emissiveIntensity: 0.38, roughness: 0.24, clearcoat: 0.85 });
+
+  const heartCore = new THREE.Mesh(
+    cachedMesh('anat-heart-v3', (p) => {
+      const x = p[0], y = p[1], z = p[2];
+      // Clenched-fist anatomical cone tilting smoothly toward left apex (+X, -Y, +Z)
+      let d = ellipsoid(p, [0.002, 0.002, 0.002], [0.036, 0.038, 0.032]);
+      d = smin(d, capsule(p, [-0.008, 0.008, 0.000], [0.026, -0.038, 0.014], 0.031, 0.018), 0.026);
+      d = smin(d, ellipsoid(p, [-0.024, 0.016, -0.002], [0.024, 0.025, 0.025]), 0.018);
+      d = smin(d, ellipsoid(p, [0.018, 0.022, -0.008], [0.022, 0.021, 0.021]), 0.016);
+      const sulcus = Math.abs((x - 0.002) - (0.018 - y) * 0.42);
+      if (z > 0.012 && y < 0.022 && sulcus < 0.006) d += 0.0024 * (1 - sulcus / 0.006);
+      return d;
+    }, [[-0.062, -0.068, -0.052], [0.060, 0.062, 0.054]], 0.0038),
+    heartMat,
+  );
+  heart.add(heartCore);
+
+  // Subtle anterior coronary artery & vein along interventricular sulcus
+  heart.add(new THREE.Mesh(
+    anatTubeGeo([[-0.004, 0.020, 0.026], [0.008, 0.000, 0.032], [0.022, -0.024, 0.028], [0.028, -0.036, 0.020]], () => 0.0020, 12, 6, [0, 1, 0]),
+    arteryMat,
+  ));
+  heart.add(new THREE.Mesh(
+    anatTubeGeo([[0.002, 0.018, 0.025], [0.014, -0.002, 0.030], [0.026, -0.022, 0.026]], () => 0.0016, 10, 6, [0, 1, 0]),
+    veinMat,
+  ));
+
+  // Ascending aorta + aortic arch curving cleanly over carina + 3 superior branches
+  const archGeo = anatTubeGeo([
+    [-0.002, 0.026, 0.006],
+    [-0.004, 0.058, 0.008],
+    [0.008, 0.080, -0.002],
+    [0.022, 0.072, -0.022],
+    [0.012, 0.042, -0.038],
+  ], (u) => 0.0096 - u * 0.0014, 20, 10, [0, 0, 1]);
+  heart.add(new THREE.Mesh(archGeo, arteryMat));
+  // 3 classic aortic arch branches (brachiocephalic, left carotid, left subclavian)
+  [
+    [[-0.003, 0.072, 0.004], [-0.012, 0.106, 0.004]],
+    [[0.006, 0.079, -0.002], [0.010, 0.114, -0.002]],
+    [[0.017, 0.076, -0.012], [0.026, 0.108, -0.012]],
+  ].forEach(([a, b]) => {
+    heart.add(new THREE.Mesh(anatTubeGeo([a, b], (u) => 0.0038 - u * 0.0008, 8, 7, [0, 0, 1]), arteryMat));
+  });
+
+  // Pulmonary trunk crossing anterior to aorta & splitting to both lungs
+  heart.add(new THREE.Mesh(
+    anatTubeGeo([[-0.006, 0.024, 0.018], [0.006, 0.050, 0.016], [0.038, 0.052, 0.004]], () => 0.0074, 14, 8, [0, 1, 0]),
+    veinMat,
+  ));
+  heart.add(new THREE.Mesh(
+    anatTubeGeo([[0.004, 0.048, 0.014], [-0.034, 0.048, -0.002]], () => 0.0064, 10, 8, [0, 1, 0]),
+    veinMat,
+  ));
+  // Superior vena cava descending into right atrium (-X)
+  heart.add(new THREE.Mesh(
+    anatTubeGeo([[-0.026, 0.098, -0.002], [-0.026, 0.056, 0.000], [-0.024, 0.022, -0.002]], () => 0.0080, 12, 8, [0, 0, 1]),
+    veinMat,
+  ));
+
+  // ── 9. Major Thoracic & Abdominal Great Vessels (stationary in `vessels` Group) ──
+  // Descending aorta (+X) + bifurcation into bilateral common iliac arteries
+  vessels.add(new THREE.Mesh(
+    anatTubeGeo([
+      [0.028, 0.342, -0.018],
+      [0.014, 0.250, -0.036],
+      [0.010, 0.140, -0.036],
+      [0.008, 0.022, -0.028],
+    ], () => 0.0078, 22, 8, [0, 0, 1]),
+    arteryMat,
+  ));
+  // Inferior vena cava (-X) + bifurcation into bilateral common iliac veins
+  vessels.add(new THREE.Mesh(
+    anatTubeGeo([
+      [-0.014, 0.255, -0.030],
+      [-0.015, 0.140, -0.032],
+      [-0.013, 0.022, -0.026],
+    ], () => 0.0082, 18, 8, [0, 0, 1]),
+    veinMat,
+  ));
+  for (const s of [-1, 1]) {
+    // Common iliac arteries & veins entering pelvic ring
+    vessels.add(new THREE.Mesh(
+      anatTubeGeo([[0.008, 0.022, -0.028], [s * 0.034, -0.032, -0.018], [s * 0.068, -0.072, -0.002]], (u) => 0.0056 - u * 0.0012, 12, 7, [0, 0, 1]),
+      arteryMat,
+    ));
+    vessels.add(new THREE.Mesh(
+      anatTubeGeo([[-0.013, 0.022, -0.026], [s * 0.042, -0.034, -0.014], [s * 0.074, -0.074, 0.002]], (u) => 0.0058 - u * 0.0012, 12, 7, [0, 0, 1]),
+      veinMat,
+    ));
+    // Subtle subclavian arteries/veins tucked strictly inside clavicle curve (|x| <= 0.13)
+    vessels.add(new THREE.Mesh(
+      anatTubeGeo([[s * 0.012, 0.415, 0.016], [s * 0.062, 0.432, 0.016], [s * 0.128, 0.422, 0.004]], (u) => 0.0038 - u * 0.001, 10, 6, [0, 1, 0]),
+      arteryMat,
+    ));
+    vessels.add(new THREE.Mesh(
+      anatTubeGeo([[s * 0.016, 0.408, 0.018], [s * 0.068, 0.424, 0.020], [s * 0.126, 0.414, 0.008]], (u) => 0.0040 - u * 0.001, 10, 6, [0, 1, 0]),
+      veinMat,
+    ));
+    // Renal vessels feeding kidney hila
+    const ky = s < 0 ? 0.094 : 0.112;
+    vessels.add(new THREE.Mesh(anatTubeGeo([[0.010, ky + 0.003, -0.034], [s * 0.042, ky + 0.002, -0.034]], () => 0.0034, 8, 6, [0, 1, 0]), arteryMat));
+    vessels.add(new THREE.Mesh(anatTubeGeo([[-0.015, ky - 0.003, -0.030], [s * 0.042, ky - 0.003, -0.032]], () => 0.0036, 8, 6, [0, 1, 0]), veinMat));
+  }
+
+  // ── 10. Sculpted Liver Wedge (#8F2E28 under right diaphragm) + Attached Gallbladder ──
+  const liverMat = organMat('#8F2E28', '#7C201C', 0.34, { sheenColor: '#E07E74', roughness: 0.22, clearcoat: 0.90 });
+  const liver = new THREE.Mesh(
+    cachedMesh('anat-liver-v3', (p) => {
+      let d = ellipsoid(p, [-0.030, 0.010, 0.002], [0.062, 0.048, 0.044]);
+      d = smin(d, ellipsoid(p, [-0.010, -0.016, 0.006], [0.048, 0.036, 0.038]), 0.024);
+      d = smin(d, capsule(p, [-0.008, 0.018, 0.012], [0.088, 0.030, 0.010], 0.034, 0.012), 0.026);
+      const planeCut = (p[1] + 0.046) - (p[0] + 0.072) * 0.50;
+      d = smax(d, -planeCut, 0.016);
+      d = ssub(d, capsule(p, [0.022, 0.058, 0.044], [0.026, -0.012, 0.040], 0.006, 0.004), 0.006);
+      return d;
+    }, [[-0.108, -0.070, -0.055], [0.108, 0.074, 0.060]], 0.005),
+    liverMat,
+  );
+  liver.position.set(-0.040, 0.224, 0.016);
+  // Emerald-olive gallbladder tucked snugly into inferior hepatic border (zero floating gap!)
+  const gb = new THREE.Mesh(
+    new THREE.SphereGeometry(0.011, 14, 10),
+    organMat('#5E8C4A', '#4B7836', 0.34, { sheenColor: '#A8E08A', roughness: 0.22, clearcoat: 0.88 }),
+  );
+  gb.scale.set(0.82, 1.38, 0.82);
+  gb.position.set(-0.012, -0.022, 0.022);
+  gb.rotation.z = -0.22;
+  liver.add(gb);
+
+  // ── 11. Detailed J-Curved Stomach (#F09A6A glowing diagnostic coral-gold) ──
+  const stomach = new THREE.Group();
+  stomach.position.set(0.032, 0.140, 0.016); // matches shots.js org.stomach.position.y = 0.14 + spasm!
+  const stomachMat = organMat('#F09A6A', '#E88246', 0.44, { sheenColor: '#FFE2BA', roughness: 0.22, clearcoat: 0.90, opacity: 1.0 });
+  const stomachMesh = new THREE.Mesh(
+    cachedMesh('anat-stomach-v3', (p) => {
+      // Smooth seamless J-sac shifted +0.018 up inside Group so fundus kisses left diaphragm dome!
+      const q = [p[0], p[1] - 0.016, p[2]];
+      let d = ellipsoid(q, [0.022, 0.062, -0.004], [0.031, 0.031, 0.027]); // fundus dome
+      d = smin(d, capsule(q, [0.022, 0.056, -0.002], [0.040, 0.000, 0.009], 0.031, 0.035), 0.030); // smooth greater curve
+      d = smin(d, capsule(q, [0.040, 0.000, 0.009], [0.004, -0.030, 0.017], 0.035, 0.028), 0.030); // antrum curve
+      d = smin(d, capsule(q, [0.004, -0.030, 0.017], [-0.032, -0.010, 0.008], 0.025, 0.016), 0.024); // pylorus
+      d = smin(d, capsule(q, [-0.032, -0.010, 0.008], [-0.048, 0.020, -0.008], 0.014, 0.012), 0.016); // duodenum C-loop
+      d = smin(d, capsule(q, [-0.004, 0.052, -0.010], [-0.022, 0.105, -0.020], 0.013, 0.0085), 0.016); // cardia
+      return d;
+    }, [[-0.072, -0.068, -0.048], [0.092, 0.138, 0.062]], 0.0045),
+    stomachMat,
+  );
+  stomach.add(stomachMesh);
+
+  // Esophagus continuing up behind trachea to throat
+  trachea.add(new THREE.Mesh(
+    anatTubeGeo([[0, 0.505, -0.004], [0, 0.390, -0.012], [0.008, 0.245, -0.006]], () => 0.0068, 16, 8, [0, 0, 1]),
+    organMat('#D47D72', '#C2645A', 0.24, { roughness: 0.36, opacity: 0.88 }),
+  ));
+
+  // ── 12. Coiled Intestines (Haustrated Colon Arch + Convoluted Small Bowel) ──
+  const colonMat = organMat('#C97168', '#B85A52', 0.30, { sheenColor: '#F6B8AE', roughness: 0.28, clearcoat: 0.80 });
+  const smallMat = organMat('#E09588', '#D67C6C', 0.32, { sheenColor: '#FFD6CA', roughness: 0.24, clearcoat: 0.84 });
+
+  const colonPts = [
+    [-0.076, -0.018, 0.002], // cecum (patient's lower right)
+    [-0.086,  0.036, 0.004], // ascending colon
+    [-0.082,  0.092, 0.010], // hepatic flexure
+    [-0.036,  0.106, 0.022], // transverse colon R
+    [ 0.028,  0.088, 0.028], // subtle transverse dip below stomach
+    [ 0.080,  0.106, 0.014], // splenic flexure
+    [ 0.086,  0.038, 0.004], // descending colon
+    [ 0.076, -0.028, 0.002],
+    [ 0.038, -0.056, -0.006], // sigmoid S-loop
+    [ 0.004, -0.068, -0.018],
+    [ 0.000, -0.108, -0.030], // rectum descending in front of sacrum
+  ];
+  intestines.add(new THREE.Mesh(
+    anatTubeGeo(colonPts, (u) => 0.0155 * (0.86 + 0.16 * Math.sin(u * Math.PI * 30)), 64, 10, [0, 0, 1]),
+    colonMat,
+  ));
+
+  const smallPts = [
+    [-0.042,  0.078, 0.006],
+    [-0.010,  0.062, 0.024],
+    [ 0.036,  0.074, 0.016],
+    [ 0.054,  0.048, 0.028],
+    [ 0.016,  0.038, 0.018],
+    [-0.024,  0.054, 0.028],
+    [-0.056,  0.032, 0.022],
+    [-0.026,  0.012, 0.032],
+    [ 0.022,  0.022, 0.024],
+    [ 0.052,  0.006, 0.030],
+    [ 0.018, -0.014, 0.020],
+    [-0.024,  0.000, 0.028],
+    [-0.052, -0.016, 0.022],
+    [-0.014, -0.032, 0.026],
+    [ 0.026, -0.026, 0.018],
+    [ 0.044, -0.042, 0.012],
+    [-0.002, -0.044, 0.010],
+    [-0.036, -0.022, 0.006],
+  ];
+  intestines.add(new THREE.Mesh(
+    anatTubeGeo(smallPts, (u) => 0.0114 * (0.90 + 0.14 * Math.sin(u * Math.PI * 22)), 96, 9, [0, 0, 1]),
+    smallMat,
+  ));
+
+  // ── 13. Bilateral Bean Kidneys + Adrenal Caps + Ureters + Glowing Bladder ──
+  const kidneyMat = organMat('#A83842', '#B83644', 0.44, { sheenColor: '#FF8492', roughness: 0.22, clearcoat: 0.92 });
+  const ureterMat = new THREE.MeshPhysicalMaterial({ color: '#EBB468', emissive: '#E09A40', emissiveIntensity: 0.34, roughness: 0.26, clearcoat: 0.80 });
+  const adrenalMat = organMat('#E6B264', '#D8963C', 0.32, { roughness: 0.30, clearcoat: 0.75 });
+  const bladderMat = organMat('#EB9E4C', '#F09438', 0.40, { sheenColor: '#FFE4BA', roughness: 0.22, clearcoat: 0.92, opacity: 1.0 });
+
+  for (const s of [-1, 1]) {
+    const ky = s < 0 ? 0.094 : 0.112; // anatomical right kidney sits slightly lower under liver!
+    const kMesh = new THREE.Mesh(
+      cachedMesh(`anat-kidney-v2-${s}`, (p) => {
+        // Bean shape with crisp medial renal hilum indentation facing spine
+        let d = ellipsoid(p, [0, 0, 0], [0.022, 0.036, 0.018]);
+        d = smin(d, ellipsoid(p, [s * 0.008, 0.014, 0], [0.018, 0.020, 0.016]), 0.014);
+        d = smin(d, ellipsoid(p, [s * 0.008, -0.014, 0], [0.018, 0.020, 0.016]), 0.014);
+        d = ssub(d, sphere(p, [-s * 0.022, 0, 0.002], 0.015), 0.007);
+        return d;
+      }, [[-0.036, -0.048, -0.028], [0.036, 0.048, 0.028]], 0.004),
+      kidneyMat,
+    );
+    kMesh.position.set(s * 0.056, ky, -0.034);
+    kMesh.rotation.z = s * -0.14;
+    kidneys.add(kMesh);
+
+    // Subtle adrenal gland cap on superior pole
+    const adr = new THREE.Mesh(new THREE.ConeGeometry(0.011, 0.016, 10), adrenalMat);
+    adr.scale.set(1.15, 0.85, 0.72);
+    adr.position.set(s * 0.050, ky + 0.036, -0.034);
+    adr.rotation.z = s * 0.28;
+    kidneys.add(adr);
+
+    // Slender curved ureter routing retroperitoneally into bladder
+    kidneys.add(new THREE.Mesh(
+      anatTubeGeo([
+        [s * 0.040, ky - 0.004, -0.030],
+        [s * 0.034, 0.020, -0.024],
+        [s * 0.038, -0.048, -0.002],
+        [s * 0.016, -0.080, 0.020],
+      ], () => 0.0032, 18, 6, [0, 0, 1]),
+      ureterMat,
+    ));
+  }
+
+  // Sculpted glowing amber urinary bladder nestled cleanly behind pubic symphysis
+  const bladder = new THREE.Mesh(
+    cachedMesh('anat-bladder-v2', (p) => {
+      let d = ellipsoid(p, [0, 0, 0], [0.024, 0.020, 0.020]);
+      return smin(d, capsule(p, [0, -0.014, 0], [0, -0.032, 0.004], 0.0065, 0.004), 0.006);
+    }, [[-0.032, -0.038, -0.028], [0.032, 0.028, 0.028]], 0.004),
+    bladderMat,
+  );
+  bladder.position.set(0, -0.078, 0.024);
+  kidneys.add(bladder);
+
+  g.add(skeleton, trachea, ...lungs, heart, vessels, liver, stomach, intestines, kidneys);
+  return {
+    group: g,
+    skeleton,
+    spine,
+    ribs,
+    pelvis,
+    trachea,
+    lungs,
+    heart,
+    liver,
+    stomach,
+    intestines,
+    kidneys,
+    vessels,
+  };
 }
 
 // ═════════════════════════ BLOOD VESSEL (Upgraded tunnel depth, rim light & micro-plasma clarity) ═════════════════════════
