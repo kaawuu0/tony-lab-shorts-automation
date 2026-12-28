@@ -6,7 +6,7 @@ import { makeEngine, camera, lightRig } from './core/engine.js';
 import { createTony } from './core/human.js';
 import * as SETS from './core/sets.js';
 import * as Props3D from './core/props3d.js';
-import { caption, label } from './core/look2d.js';
+import { caption } from './core/look2d.js';
 
 await document.fonts.load('900 40px Inter').catch(() => {});
 await document.fonts.load('800 40px Inter').catch(() => {});
@@ -102,14 +102,14 @@ shot(b.x + 6, b.y, 232, () => {
 });
 small('CANONICAL 3D TONY\nIN TONY LAB (#0B1422)', b.x + 264, b.y + 42, 'left', 16, '#E6EEF8');
 small('STUDIO PBR SETS:\nSPACE · PHYSICS · ABYSS', b.x + 264, b.y + 132, 'left', 16, '#A8DFEA');
-small('X-RAY CUTAWAYS &\nMACRO VESSEL TUNNELS', b.x + 264, b.y + 222, 'left', 16, '#E6EEF8');
+small('MARVEL 3D DETAIL &\nMACRO ENVIRONMENTS', b.x + 264, b.y + 222, 'left', 16, '#E6EEF8');
 small('SHALLOW FOCUS, CYAN\n& WARM GOLD RIM LIGHT', b.x + 264, b.y + 312, 'left', 16, '#FFD43B');
 
 // 2 · Palette & Canonical Host Modes (all 3 Tonys framed head-to-toe inside cropped wide box!)
 b = panel(590, 80, 660, 520, 2, 'PALETTE & CAST');
 const yy = swatches(b, [
   ['LAB BG', '#0B1422'], ['CYAN', '#4FD1E8'], ['GOLD', '#FFD43B'], ['TEE', '#273242'],
-  ['SKIN', '#C98C6A'], ['HAIR', '#24150E'], ['ORGAN', '#E87A8C'], ['BLOOD', '#B8283A'],
+  ['SKIN', '#C98C6A'], ['HAIR', '#24150E'], ['NAVY INK', '#121B28'], ['BLOOD', '#B8283A'],
 ]);
 const castScene = new THREE.Scene();
 castScene.background = new THREE.Color('#0B1422');
@@ -155,8 +155,6 @@ castScene.add(cMid.group);
 const cRight = createTony({ scale: 0.96 });
 cRight.group.position.set(0.95, 0, 0);
 cRight.group.rotation.y = -0.24;
-cRight.setBodyMaterial(SETS.xrayMaterial('#4FD1E8', 1.15));
-cRight.spine.add(SETS.insides().group);
 cRight.act('think', 0.5);
 castScene.add(cRight.group);
 
@@ -168,9 +166,9 @@ c2.lookAt(0, 0.90, 0);
 wide({ x: b.x, y: yy + 6, w: b.w, h: 256 }, () => E2.render(castScene, c2, {
   aperture: 0, bloom: 0, exposure: 0.95, contrast: 1.09, shadowLift: 0.012, vignette: 0.24, t: 0.8,
 }));
-small('CANONICAL 3D TONY: POINT · PRESENT · X-RAY CUTAWAY', b.x + b.w / 2, yy + 294, 'center', 13, '#A8DFEA');
+small('CANONICAL 3D TONY: POINT · PRESENT · THINK', b.x + b.w / 2, yy + 294, 'center', 13, '#A8DFEA');
 
-// 3 · Hero 3D Components (Black Hole, Turbine Cutaway, DNA Helix, CT Scanner Rig & Insides)
+// 3 · Hero 3D Components (Black Hole, Turbine Cutaway, DNA Helix, Planet Earth & Plasma Arc)
 b = panel(1260, 80, 640, 520, 3, '3D HERO RIGS');
 {
   const s = new THREE.Scene();
@@ -200,18 +198,18 @@ b = panel(1260, 80, 640, 520, 3, '3D HERO RIGS');
   dna.update(0.8);
   s.add(dna.group);
 
-  const scan = Props3D.scannerRig({ ringCol: '#3AC7D2', beamCol: '#58EAFF' });
-  scan.group.scale.setScalar(0.30);
-  scan.group.position.set(0.02, -0.66, 0.0);
-  scan.update(0.2);
-  s.add(scan.group);
+  const earth = Props3D.planetOrb('earth', { radius: 0.23 });
+  earth.group.position.set(0.0, -0.38, 0.08);
+  earth.update(0.85);
+  s.add(earth.group);
 
-  const ins = SETS.insides();
-  const ht = ins.heart.clone();
-  ht.position.set(0.80, -0.38, 0.12);
-  ht.scale.setScalar(3.3);
-  ht.rotation.y = -0.35;
-  s.add(ht);
+  const arc = Props3D.lightningArc({
+    from: [0, 0.28, 0], to: [0, -0.28, 0],
+    color: '#4FD1E8', branches: 3, segments: 12, jitter: 0.08,
+  });
+  arc.group.position.set(0.80, -0.38, 0.08);
+  arc.update(0.45, 0.9);
+  s.add(arc.group);
 
   const cc = new THREE.PerspectiveCamera(32, 1280 / 860, 0.05, 50);
   cc.position.set(0, 0.02, 3.05);
@@ -222,12 +220,12 @@ b = panel(1260, 80, 640, 520, 3, '3D HERO RIGS');
     tagPill('BLACK HOLE CORE', b.x + b.w * 0.22, b.y + b.h * 0.45, '#FFD43B', 11);
     tagPill('TURBINE CUTAWAY', b.x + b.w * 0.77, b.y + b.h * 0.45, '#4FD1E8', 11);
     tagPill('DNA HELIX', b.x + b.w * 0.20, b.y + b.h - 28, '#CFEFFF', 11);
-    tagPill('CT SCANNER', b.x + b.w * 0.51, b.y + b.h - 28, '#CFEFFF', 11);
-    tagPill('SSS HEART', b.x + b.w * 0.80, b.y + b.h - 28, '#FFD6DF', 11);
+    tagPill('PLANET EARTH', b.x + b.w * 0.50, b.y + b.h - 28, '#CFEFFF', 11);
+    tagPill('PLASMA ARC', b.x + b.w * 0.80, b.y + b.h - 28, '#A8EEFF', 11);
   });
 }
 
-// 4 · Pillar Scenes (Space + Black Hole, Physics + Turbine, X-Ray + Scanner, Vessel, Ocean Abyss)
+// 4 · Pillar Scenes (Space + Black Hole, Physics + Turbine, Lab Hologram + DNA, Vessel, Ocean Abyss)
 b = panel(20, 610, 990, 456, 4, 'PILLAR SCENES');
 const sw = 174;
 const sx = (i) => b.x + i * (sw + 21);
@@ -275,27 +273,25 @@ shot(sx(1), b.y, sw, () => {
   });
 });
 
-// (C) X-Ray Stage + CT Scanner Rig + X-Ray Tony
-const xObj = SETS.xrayStage(E);
-const xTony = createTony({ scale: 0.94 });
-xTony.setBodyMaterial(SETS.xrayMaterial('#4FD1E8', 1.1));
-xTony.spine.add(SETS.insides().group);
-xTony.pose({ head: [4, -8, 0], look: [6, 0], shL: [10, 0, 12], elL: 24, shR: [10, 0, 12], elR: 24 });
-xObj.scene.add(xTony.group);
-const xScan = Props3D.scannerRig({ ringCol: '#38B8CE', beamCol: '#5AE8FF' });
-xScan.group.scale.setScalar(0.84);
-xScan.group.position.set(0, 0.16, -0.32);
-xObj.scene.add(xScan.group);
+// (C) Lab Hologram Plinth + Dressed Marvel Tony + DNA Helix
+const holoObj = Props3D.studioPlinth(E, { color: '#08111F', floorPreset: 'labFloor', beamColor: '#4FD1E8' });
+const holoTony = createTony({ scale: 0.88 });
+holoTony.group.position.set(-0.20, 0.14, 0.06);
+holoTony.group.rotation.y = 0.38;
+holoTony.act('explain', 0.6);
+holoObj.scene.add(holoTony.group);
+const holoDna = Props3D.dnaHelix({ height: 0.72, radius: 0.13, turns: 2.0, pairs: 13 });
+holoDna.group.position.set(0.30, 1.32, -0.24);
+holoObj.scene.add(holoDna.group);
 shot(sx(2), b.y, sw, () => {
-  xScan.update(0.15);
-  xObj.update(0.6);
-  cam.position.set(0.24, 1.30, 3.05);
-  cam.lookAt(0, 1.14, 0);
-  E.render(xObj.scene, cam, {
-    focus: 3.05, aperture: 0.0012, bloom: 0,
+  holoDna.update(0.8);
+  cam.position.set(0.24, 1.42, 3.25);
+  cam.lookAt(0.02, 1.16, -0.04);
+  E.render(holoObj.scene, cam, {
+    focus: 3.25, aperture: 0.0012, bloom: 0,
     shadowLift: 0.012, exposure: 0.95, contrast: 1.09, vignette: 0.24, t: 0.6,
   });
-}, () => label('HEART', 340, 820, 520, 960));
+});
 
 // (D) Blood Vessel Tunnel
 const vsObj = SETS.vessel(E);
@@ -323,7 +319,7 @@ shot(sx(4), b.y, sw, () => {
   E.render(ocObj.scene, cam, { focus: 3.4, aperture: 0.0014, bloom: 0, exposure: 0.95, contrast: 1.09, shadowLift: 0.012, vignette: 0.24, t: 1.6 });
 });
 
-['(A) SPACE', '(B) PHYSICS', '(C) X-RAY', '(D) VESSEL', '(E) ABYSS'].forEach((t, i) => {
+['(A) SPACE', '(B) PHYSICS', '(C) HOLOGRAM', '(D) VESSEL', '(E) ABYSS'].forEach((t, i) => {
   small(t, sx(i) + sw / 2, b.y + (sw * 16) / 9 + 26, 'center', 13, '#A8DFEA');
 });
 
@@ -359,10 +355,10 @@ b = panel(1460, 610, 440, 456, 6, 'RULES');
 rules(b, [
   'OPEN ON THE HOOK IN TONY LAB.',
   'CAMERA MOVES; CUT EVERY 1-2 S.',
-  'REAL SET -> X-RAY -> MACRO.',
+  'TONY LAB -> MACRO -> SCALE.',
   'DARK #0B1422, CYAN & GOLD RIM.',
   'USE createTony() + .talkAt(t).',
-  'NO GORE: X-RAY OR GLOW ONLY.',
+  'MARVEL 3D DETAIL, ZERO GLARE.',
   'FACT-CHECKED & HIGH-RETENTION.',
 ], b.y + 24, 14, 46);
 
