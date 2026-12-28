@@ -1237,17 +1237,17 @@ export function physicsLab(E) {
 export function oceanAbyss(E) {
   const scene = new THREE.Scene();
   scene.environment = E.setEnvMood ? E.setEnvMood('ocean') : E.envMap;
-  scene.environmentIntensity = 0.32;
+  scene.environmentIntensity = 0.38;
   scene.background = canvasTex(64, 512, (g, w, h) => {
     const gr = g.createLinearGradient(0, 0, 0, h);
-    gr.addColorStop(0.0, '#0B3E5E');
-    gr.addColorStop(0.32, '#052038');
-    gr.addColorStop(0.75, '#031222');
-    gr.addColorStop(1.0, '#020812');
+    gr.addColorStop(0.0, '#0F5074');
+    gr.addColorStop(0.32, '#0A2E4C');
+    gr.addColorStop(0.75, '#0A2642');
+    gr.addColorStop(1.0, '#051628');
     g.fillStyle = gr;
     g.fillRect(0, 0, w, h);
   }, [1, 1], false);
-  scene.fog = new THREE.FogExp2('#031222', 0.08);
+  scene.fog = new THREE.FogExp2('#0A2642', 0.048);
 
   // Rugged displaced volcanic basalt seafloor (flat center stage y = 0)
   const fGeo = new THREE.PlaneGeometry(18, 18, 72, 72);
@@ -1262,12 +1262,13 @@ export function oceanAbyss(E) {
   }
   fGeo.computeVertexNormals();
   fGeo.setAttribute('uv2', fGeo.attributes.uv);
-  const floorMat = pbrMaterial('volcanic', { color: '#1F3546', roughness: 0.84, metalness: 0.08, repeat: [6, 6], bump: 3.4, normalScale: 1.25, envMapIntensity: 0.24 });
+  // Pre-compensated sRGB hexes account for pbr.js writing linear Color bytes to an SRGB canvas texture
+  const floorMat = pbrMaterial('volcanic', { color: '#648096', roughness: 0.82, metalness: 0.08, repeat: [6, 6], bump: 3.4, normalScale: 1.25, envMapIntensity: 0.30 });
   const floor = new THREE.Mesh(fGeo, floorMat);
   floor.receiveShadow = true;
   scene.add(floor);
 
-  const rockM = pbrMaterial('volcanic', { color: '#182836', roughness: 0.90, metalness: 0.06, repeat: [2, 2], bump: 3.0, envMapIntensity: 0.22 });
+  const rockM = pbrMaterial('volcanic', { color: '#5B768B', roughness: 0.88, metalness: 0.06, repeat: [2, 2], bump: 3.0, envMapIntensity: 0.28 });
   [
     [-1.85, 0.25, -2.4, 0.65], [1.95, 0.35, -2.6, 0.72],
     [-0.95, 0.12, -3.5, 0.85], [1.1, 0.18, -3.8, 0.60],
@@ -1365,11 +1366,11 @@ export function oceanAbyss(E) {
   scene.add(bubbles.points, snow.points);
 
   const lights = lightRig(scene, {
-    key: '#94D4E8', keyI: 1.78, keyPos: [1.8, 5.2, 2.8],
-    fillCol: '#4B96B2', fillI: 0.72, fillPos: [-2.8, 2.0, 3.4],
-    rimCol: '#3CC2B8', rimI: 0.58, rimPos: [-2.4, 2.4, -2.8],
-    accentCol: '#CC6E42', accentI: 0.38, accentPos: [2.4, 0.8, -3.2],
-    sky: '#408EB2', ground: '#061624', hemiI: 0.50,
+    key: '#94D4E8', keyI: 1.95, keyPos: [1.8, 5.2, 2.8],
+    fillCol: '#56A2BE', fillI: 0.90, fillPos: [-2.8, 2.0, 3.4],
+    rimCol: '#3CC2B8', rimI: 0.66, rimPos: [-2.4, 2.4, -2.8],
+    accentCol: '#CC6E42', accentI: 0.42, accentPos: [2.4, 0.8, -3.2],
+    sky: '#4C9CC2', ground: '#0B2438', hemiI: 0.64,
     shadowBox: 3.4, target: [0, 1.1, 0],
   });
 
@@ -2730,11 +2731,11 @@ export function insides() {
 export function vessel(E) {
   const scene = new THREE.Scene();
   scene.environment = E.setEnvMood ? E.setEnvMood('night') : E.envMap;
-  scene.environmentIntensity = 0.22;
-  scene.background = new THREE.Color('#160205');
-  scene.fog = new THREE.FogExp2('#1A0306', 0.11);
+  scene.environmentIntensity = 0.34;
+  scene.background = new THREE.Color('#320810');
+  scene.fog = new THREE.FogExp2('#320810', 0.062);
 
-  const tubeGeo = new THREE.CylinderGeometry(1.62, 1.62, 42, 96, 200, true);
+  const tubeGeo = new THREE.CylinderGeometry(1.62, 1.62, 56, 96, 220, true);
   const pos = tubeGeo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i), a = Math.atan2(z, x);
@@ -2742,22 +2743,24 @@ export function vessel(E) {
     pos.setXYZ(i, x * n, y, z * n);
   }
   tubeGeo.computeVertexNormals();
-  const orgMaps = proceduralMaps('organic', { repeat: [6, 16], strength: 3.1, baseHex: '#6E121E' });
+  // Use organic preset's sRGB palette directly (baseHex: null) to avoid pbr.js double-gamma crushing wall albedo
+  const orgMaps = proceduralMaps('organic', { repeat: [6, 20], strength: 2.6, baseHex: null });
   const wall = new THREE.Mesh(tubeGeo, new THREE.MeshPhysicalMaterial({
-    color: '#721420',
+    color: '#AC2232',
     map: orgMaps.map,
     normalMap: orgMaps.normalMap,
-    normalScale: new THREE.Vector2(1.25, 1.25),
+    normalScale: new THREE.Vector2(0.85, 0.85),
     roughnessMap: orgMaps.roughnessMap,
-    roughness: 0.48,
-    clearcoat: 0.28,
-    clearcoatRoughness: 0.42,
+    roughness: 0.56,
+    clearcoat: 0.10,
+    clearcoatRoughness: 0.62,
     side: THREE.BackSide,
-    emissive: '#1E0306',
-    emissiveIntensity: 0.14,
+    emissive: '#6B1220',
+    emissiveIntensity: 0.28,
     envMapIntensity: 0.24,
   }));
   wall.rotation.x = Math.PI / 2;
+  wall.position.z = -16;
   scene.add(wall);
 
   const prof = [];
@@ -2768,15 +2771,15 @@ export function vessel(E) {
   }
   const cellGeo = new THREE.LatheGeometry(prof, 48);
   const rbc = new THREE.MeshPhysicalMaterial({
-    color: '#A41626',
-    roughness: 0.44,
-    clearcoat: 0.34,
-    clearcoatRoughness: 0.38,
-    emissive: '#2A0408',
-    emissiveIntensity: 0.12,
+    color: '#D83042',
+    roughness: 0.54,
+    clearcoat: 0.14,
+    clearcoatRoughness: 0.52,
+    emissive: '#6E1422',
+    emissiveIntensity: 0.18,
     side: THREE.DoubleSide,
-    sheen: 0.45,
-    sheenColor: new THREE.Color('#D65266'),
+    sheen: 0.28,
+    sheenColor: new THREE.Color('#E8687A'),
     envMapIntensity: 0.26,
   });
   const N = 48, inst = new THREE.InstancedMesh(cellGeo, rbc, N * 2), seeds = [];
@@ -2785,7 +2788,7 @@ export function vessel(E) {
 
   const NB = 64, bub = new THREE.InstancedMesh(
     new THREE.SphereGeometry(0.068, 20, 14),
-    new THREE.MeshPhysicalMaterial({ color: '#9AC6D6', roughness: 0.24, transparent: true, opacity: 0.60, clearcoat: 0.30, emissive: '#246C84', emissiveIntensity: 0.14 }),
+    new THREE.MeshPhysicalMaterial({ color: '#A8D2E2', roughness: 0.24, transparent: true, opacity: 0.65, clearcoat: 0.30, emissive: '#246C84', emissiveIntensity: 0.18 }),
     NB,
   );
   bub.count = 0;
@@ -2797,11 +2800,11 @@ export function vessel(E) {
   if (plasma.mat) { plasma.mat.blending = THREE.NormalBlending; plasma.mat.opacity = 0.28; }
   scene.add(plasma.points);
 
-  const RED = new THREE.Color('#A41626'), DARK = new THREE.Color('#3A0812');
-  const l1 = new THREE.PointLight('#E69E8E', 5.8, 12, 1.9);
-  const lDepth = new THREE.PointLight('#C84452', 3.4, 14, 1.8);
+  const RED = new THREE.Color('#D83042'), DARK = new THREE.Color('#681220');
+  const l1 = new THREE.PointLight('#FF9AA8', 8.8, 16, 1.35);
+  const lDepth = new THREE.PointLight('#D85A6A', 7.5, 24, 1.35);
   scene.add(l1, lDepth);
-  scene.add(new THREE.HemisphereLight('#B8424A', '#1A0306', 0.44));
+  scene.add(new THREE.HemisphereLight('#D8586C', '#400A14', 0.58));
 
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3(0.5, 0.5, 0.5);
   return {

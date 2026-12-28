@@ -807,10 +807,11 @@ export function scannerRig({ ringCol = '#2B7D92', accentCol = '#16212E', beamCol
  */
 export function turbineCutaway({ blades = 12, radius = 0.42 } = {}) {
   const grp = new THREE.Group();
-  const metalMat = pbrMaterial('metal', { color: '#8A9CAE', roughness: 0.38, metalness: 0.82, clearcoat: 0.16, envMapIntensity: 0.34 });
-  const casingMat = metalMat.clone();
+  // Pre-compensated sRGB hexes target crisp brushed-titanium #9CB2CC (blades) / #7A90AA (shroud) / #3B5068 (dark metal)
+  const metalMat = pbrMaterial('metal', { color: '#CDDAE7', roughness: 0.35, metalness: 0.62, clearcoat: 0.14, envMapIntensity: 0.68 });
+  const casingMat = pbrMaterial('metal', { color: '#B8C6D5', roughness: 0.42, metalness: 0.60, clearcoat: 0.12, envMapIntensity: 0.64 }).clone();
   casingMat.side = THREE.DoubleSide;
-  const darkMetal = pbrMaterial('brushedDark', { color: '#202D3E', roughness: 0.46, metalness: 0.78, envMapIntensity: 0.30 });
+  const darkMetal = pbrMaterial('brushedDark', { color: '#8498AB', roughness: 0.44, metalness: 0.65, envMapIntensity: 0.56 });
   const glassMat = new THREE.MeshPhysicalMaterial({ color: '#4E94AC', roughness: 0.22, metalness: 0.08, clearcoat: 0.28, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
 
   const casing = new THREE.Mesh(new THREE.CylinderGeometry(radius * 1.15, radius * 1.06, 1.48, 40, 1, true, Math.PI * 0.36, Math.PI * 1.28), casingMat);
