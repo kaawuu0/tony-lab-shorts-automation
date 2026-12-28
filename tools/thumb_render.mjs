@@ -62,7 +62,7 @@ function buildBrainRig() {
     transmission: 0.14,
     thickness: 0.28,
   });
-  const nodeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#4FD1E8').multiplyScalar(2.0) });
+  const nodeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#4FD1E8') });
   for (const s of [-1, 1]) {
     const hemi = new THREE.Mesh(new THREE.SphereGeometry(0.18, 28, 22), lobeMat);
     hemi.scale.set(0.76, 0.92, 1.24);
@@ -84,7 +84,7 @@ function buildBrainRig() {
   // Neural cyan glow ring + synapse nodes
   const ring = new THREE.Mesh(
     new THREE.TorusGeometry(0.30, 0.008, 8, 56),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color('#4FD1E8').multiplyScalar(1.75), transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color('#4FD1E8'), transparent: true, opacity: 0.52, depthWrite: false }),
   );
   ring.rotation.set(1.15, 0.28, 0.15);
   grp.add(ring);
@@ -100,8 +100,8 @@ function buildBrainRig() {
 
 function buildAtomRig() {
   const grp = new THREE.Group();
-  const protonM = new THREE.MeshPhysicalMaterial({ color: '#FFD43B', emissive: '#E09214', emissiveIntensity: 0.75, roughness: 0.2, clearcoat: 0.8 });
-  const neutronM = new THREE.MeshPhysicalMaterial({ color: '#4FD1E8', emissive: '#1998C2', emissiveIntensity: 0.65, roughness: 0.22, clearcoat: 0.8 });
+  const protonM = new THREE.MeshPhysicalMaterial({ color: '#FFD43B', emissive: '#B8740E', emissiveIntensity: 0.28, roughness: 0.24, clearcoat: 0.65 });
+  const neutronM = new THREE.MeshPhysicalMaterial({ color: '#4FD1E8', emissive: '#147A9E', emissiveIntensity: 0.24, roughness: 0.26, clearcoat: 0.65 });
   const nucOffsets = [
     [0, 0, 0], [0.055, 0.025, 0.02], [-0.052, -0.02, 0.03], [0.01, -0.052, -0.025],
     [-0.028, 0.052, -0.02], [0.035, 0.015, -0.05], [-0.022, -0.018, -0.048],
@@ -111,9 +111,9 @@ function buildAtomRig() {
     m.position.set(x, y, z);
     grp.add(m);
   });
-  const orbitM = new THREE.MeshBasicMaterial({ color: new THREE.Color('#4FD1E8').multiplyScalar(1.75), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
-  const goldOrbitM = new THREE.MeshBasicMaterial({ color: new THREE.Color('#FFD43B').multiplyScalar(1.65), transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false });
-  const elecM = new THREE.MeshBasicMaterial({ color: new THREE.Color('#FFFFFF').multiplyScalar(2.2) });
+  const orbitM = new THREE.MeshBasicMaterial({ color: new THREE.Color('#4FD1E8'), transparent: true, opacity: 0.62, depthWrite: false });
+  const goldOrbitM = new THREE.MeshBasicMaterial({ color: new THREE.Color('#FFD43B'), transparent: true, opacity: 0.62, depthWrite: false });
+  const elecM = new THREE.MeshBasicMaterial({ color: new THREE.Color('#EAF6FF') });
   const tilts = [[1.15, 0.2, 0.0], [1.15, -0.95, 1.05], [1.15, 0.95, -1.05]];
   tilts.forEach((rot, i) => {
     const rg = new THREE.Group();
@@ -138,7 +138,7 @@ function buildHeartRig() {
   grp.add(ht);
   const ring = new THREE.Mesh(
     new THREE.TorusGeometry(0.31, 0.008, 8, 56),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color('#4FD1E8').multiplyScalar(1.6), transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color('#4FD1E8'), transparent: true, opacity: 0.52, depthWrite: false }),
   );
   ring.rotation.set(1.2, 0.15, -0.2);
   grp.add(ring);
@@ -206,15 +206,17 @@ window.renderThumb = async (hook, badge, prop, mood) => {
   const E = makeEngine(gl, { w: W, h: H, samples: 2, shadowSize: 1024, envMood: 'tonyLab' });
   const envScene = SETS.tonyLab(E);
   envScene.update(1.4);
-  // Gently calm background oscWall & hide distracting flask behind Tony's shoulder for high-CTR hero separation
+  // Calm background oscWall uniforms & hide distracting flask behind Tony's shoulder for crisp hero separation
   if (envScene.oscWall) {
     envScene.oscWall.traverse((o) => {
       if (o.isMesh && o.material && o.material.isShaderMaterial) {
         o.material.transparent = true;
-        if (o.material.uniforms?.uDeep) o.material.uniforms.uDeep.value.multiplyScalar(0.35);
+        if (o.material.uniforms?.uDeep) o.material.uniforms.uDeep.value.multiplyScalar(0.25);
+        if (o.material.uniforms?.uCyan) o.material.uniforms.uCyan.value.multiplyScalar(0.42);
+        if (o.material.uniforms?.uGold) o.material.uniforms.uGold.value.multiplyScalar(0.38);
       }
       if (o.isMesh && o.material && o.material.isMeshBasicMaterial) {
-        o.material.color.multiplyScalar(0.55);
+        o.material.color.multiplyScalar(0.32);
       }
     });
   }
@@ -238,15 +240,8 @@ window.renderThumb = async (hook, badge, prop, mood) => {
   scrimPlane.position.set(propX - 0.08, propY + 0.02, propZ - 0.55);
   envScene.scene.add(scrimPlane);
 
-  // Subtle dark cyan-gold studio mood rim light tucked beside hero prop (never washes out blackhole core)
   propRig.group.position.set(propX, propY, propZ);
   envScene.scene.add(propRig.group);
-  const isBh = String(prop || '').toLowerCase().includes('black');
-  if (!isBh) {
-    const propGlow = new THREE.PointLight(propRig.halo || '#4FD1E8', 1.8, 2.2, 2.0);
-    propGlow.position.set(propX - 0.15, propY + 0.12, propZ + 0.45);
-    envScene.scene.add(propGlow);
-  }
 
   // Canonical 3D Tony in expressive close-up on the right (matching branding/avatar.png identity)
   const tony = createTony({ scale: 1.04 });
@@ -288,12 +283,12 @@ window.renderThumb = async (hook, badge, prop, mood) => {
     focus: 2.58,
     aperture: 0.0010,
     maxblur: 0.005,
-    bloom: 0.22,
-    bloomThreshold: 0.78,
+    bloom: 0,
     warm: 0.02,
-    contrast: 1.12,
-    shadowLift: 0.0,
-    exposure: 0.96,
+    contrast: 1.09,
+    shadowLift: 0.012,
+    vignette: 0.24,
+    exposure: 0.94,
     t: 1.4,
   });
 

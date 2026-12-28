@@ -21,9 +21,6 @@ export function buildShots(E) {
   const hero = createTony({ scale: 0.96 });
   hero.group.position.set(0.0, 0.0, 0.04);
   labObj.scene.add(hero.group);
-  const labWaves = FX3D.wavePulses({ count: 3, color: '#FFD43B', maxRadius: 0.34, spreadZ: 0.48 });
-  labWaves.group.position.set(0.0, 1.24, 0.16);
-  labObj.scene.add(labWaves.group);
 
   // ── 2. X-Ray Diagnostic Stage + CT Scanner Ring + Insides (SSS Organs) ──
   const xObj = SETS.xrayStage(E);
@@ -36,9 +33,6 @@ export function buildShots(E) {
   scanner.group.scale.setScalar(0.88);
   scanner.group.position.set(0, 0.16, -0.26);
   xObj.scene.add(scanner.group);
-  const xWaves = FX3D.wavePulses({ count: 4, color: '#4FD1E8', maxRadius: 0.38, spreadZ: 0.56 });
-  xWaves.group.position.set(0.02, 1.24, 0.1);
-  xObj.scene.add(xWaves.group);
 
   // ── 3. Macro Blood Vessel Tunnel (PBR Organic Endothelium + Subsurface RBCs + CO2 Bubbles) ──
   const vObj = SETS.vessel(E);
@@ -99,12 +93,10 @@ export function buildShots(E) {
         hero.act('present', t, { lipSync: true });
       }
       hero.talkAt(t);
-      labWaves.group.visible = t < L(1);
-      labWaves.update(t);
       labObj.update(t);
       cam.position.set(0.46 - p * 0.34, 1.54 - p * 0.12, (IS_WIDE ? 2.75 : 3.2) - p * 0.42);
       cam.lookAt(0.0, 1.28, 0);
-      E.render(labObj.scene, cam, { focus: 2.75, aperture: 0.0020, bloom: 0.34, warm: 0.03, contrast: 1.08, t });
+      E.render(labObj.scene, cam, { focus: 2.75, aperture: 0.0020, bloom: 0, exposure: 0.94, warm: 0.03, contrast: 1.09, shadowLift: 0.012, vignette: 0.24, t });
       blit();
       K2D.pill('HOLD BREATH', SAFE.cx, 152, clamp(lt / 0.22, 0.2, 1), C.white, 'rgba(11,20,34,0.88)', IS_WIDE ? 44 : 48);
     },
@@ -130,11 +122,10 @@ export function buildShots(E) {
         const breath = 1.08 + Math.sin(t * 1.4) * 0.04;
         org.lungs.forEach((l) => l.scale.set(breath, 1, breath));
         scanner.update(t);
-        xWaves.update(t);
         xObj.update(t);
         cam.position.set(-0.32 + p * 0.48, 1.42 - p * 0.08, (IS_WIDE ? 2.85 : 3.35) - p * 0.45);
         cam.lookAt(0, 1.24, 0);
-        E.render(xObj.scene, cam, { focus: 2.9, aperture: 0.0022, bloom: 0.42, warm: -0.02, contrast: 1.09, t });
+        E.render(xObj.scene, cam, { focus: 2.9, aperture: 0.0022, bloom: 0, exposure: 0.94, warm: -0.02, contrast: 1.09, shadowLift: 0.012, vignette: 0.24, t });
         blit();
         K2D.pill('LUNGS FULL', SAFE.cx, 152, clamp(lt / 0.22, 0.2, 1), '#8CE8FF', 'rgba(8,18,32,0.86)', IS_WIDE ? 44 : 48);
       },
@@ -160,7 +151,7 @@ export function buildShots(E) {
         vCellsParticles.update(t);
         cam.position.set(Math.sin(t * 0.9) * 0.16, Math.cos(t * 0.7) * 0.1, flyZ);
         cam.lookAt(0, 0, flyZ - 3.0);
-        E.render(vObj.scene, cam, { focus: 2.2, aperture: 0.0026, bloom: 0.42, warm: 0.06, contrast: 1.11, motionBlur: 0.35, t });
+        E.render(vObj.scene, cam, { focus: 2.2, aperture: 0.0026, bloom: 0, exposure: 0.94, warm: 0.06, contrast: 1.09, shadowLift: 0.012, vignette: 0.24, motionBlur: 0.35, t });
         blit();
         K2D.pill('CO2 RISES', SAFE.cx, 152, clamp(lt / 0.22, 0.2, 1), '#FFD43B', 'rgba(32,10,14,0.86)', IS_WIDE ? 44 : 48);
       },
@@ -189,11 +180,10 @@ export function buildShots(E) {
         xHuman.pose({ spine: [4 + spasm * 90, 0, 0], shL: [18, 0, 12], elL: 34, shR: [18, 0, 12], elR: 34 });
         xHuman.talkAt(t);
         scanner.update(t);
-        xWaves.update(t);
         xObj.update(t);
         cam.position.set(0.68 - p * 0.14, 1.34 - p * 0.08, (IS_WIDE ? 2.15 : 2.45) - p * 0.25);
         cam.lookAt(0, 1.24, 0);
-        E.render(xObj.scene, cam, { focus: 2.35, aperture: 0.0024, bloom: 0.42, warm: -0.02, contrast: 1.09, t });
+        E.render(xObj.scene, cam, { focus: 2.35, aperture: 0.0024, bloom: 0, exposure: 0.94, warm: -0.02, contrast: 1.09, shadowLift: 0.012, vignette: 0.24, t });
         blit();
         K2D.pill('DIAPHRAGM SPASM', SAFE.cx, 152, clamp(lt / 0.22, 0.2, 1), '#FFD43B', 'rgba(10,16,28,0.86)', IS_WIDE ? 44 : 46);
       },
@@ -227,7 +217,7 @@ export function buildShots(E) {
         plSparks.update(t);
         cam.position.set(Math.sin(t * 0.4) * 0.28, 1.54 - p * 0.1, (IS_WIDE ? 2.8 : 3.35) - p * 0.35);
         cam.lookAt(0, 1.28, 0);
-        E.render(plObj.scene, cam, { focus: 2.9, aperture: 0.0022, bloom: 0.42, warm: 0.02, contrast: 1.1, t });
+        E.render(plObj.scene, cam, { focus: 2.9, aperture: 0.0022, bloom: 0, exposure: 0.94, warm: 0.02, contrast: 1.09, shadowLift: 0.012, vignette: 0.24, t });
         blit();
         const irisK = seg(t, Wd('switches', 7) - 0.05, Le(7) + 0.05);
         if (irisK > 0.01) K2D.blackout(irisK * 0.92);
@@ -258,11 +248,10 @@ export function buildShots(E) {
           xHuman.pose({ spine: [lerp(14, 0, wake), 0, 0], shL: [10, 0, 12], elL: 20, shR: [10, 0, 12], elR: 20 });
           xHuman.talkAt(t);
           scanner.update(t);
-          xWaves.update(t);
           xObj.update(t);
           cam.position.set(-0.62 + p * 0.25, 1.38, (IS_WIDE ? 2.45 : 2.85) - p * 0.25);
           cam.lookAt(0, 1.24, 0);
-          E.render(xObj.scene, cam, { focus: 2.7, aperture: 0.0022, bloom: 0.38, warm: 0.0, contrast: 1.08, t });
+          E.render(xObj.scene, cam, { focus: 2.7, aperture: 0.0022, bloom: 0, exposure: 0.94, warm: 0.0, contrast: 1.09, shadowLift: 0.012, vignette: 0.24, t });
           blit();
           if (wake < 1) K2D.blackout((1 - wake) * 0.85);
           K2D.pill('AUTO BREATHING', SAFE.cx, 152, clamp(lt / 0.22, 0.2, 1), '#5AE8FF', 'rgba(8,18,32,0.86)', IS_WIDE ? 44 : 46);
@@ -282,7 +271,7 @@ export function buildShots(E) {
           ocObj.update(t);
           cam.position.set(Math.sin(t * 0.5) * 0.45, 1.62 - wl * 0.14, (IS_WIDE ? 2.9 : 3.35) - wl * 0.45);
           cam.lookAt(0, 1.32, 0);
-          E.render(ocObj.scene, cam, { focus: 3.0, aperture: 0.0024, bloom: 0.38, warm: -0.04, contrast: 1.1, t });
+          E.render(ocObj.scene, cam, { focus: 3.0, aperture: 0.0024, bloom: 0, exposure: 0.94, warm: -0.04, contrast: 1.09, shadowLift: 0.012, vignette: 0.24, t });
           blit();
           const warnPop = eob(clamp((t - Wd('never', 9)) / 0.24));
           if (warnPop > 0.02) {
