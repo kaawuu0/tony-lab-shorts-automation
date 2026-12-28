@@ -57,7 +57,8 @@ SKILL_DIR = ROOT / ".agents" / "skills" / "faceless-shorts"
 HISTORY_PATH = ROOT / "data" / "history.json"
 PROFILE_PATH = ROOT / "branding" / "channel_profile.json"
 REPO_PROPS_DIR = ROOT / "assets" / "props"
-ALLOWED_STYLES = ("inside-out",)
+ALLOWED_STYLES = ("deep-dive", "inside-out")
+DEFAULT_STYLE = "deep-dive"
 ALLOWED_MUSIC = ("bed", "tension", "wonder", "pulse", "mystery", "epic")
 
 MIX_CUES = (
@@ -481,6 +482,7 @@ def discover_topic(history: dict[str, Any], forced_style: str) -> dict[str, str]
     if viewer_questions:
         viewer_q_block = "\nVIEWER COMMENT QUESTIONS TO CONSIDER:\n" + "\n".join(f"- {q}" for q in viewer_questions) + "\n"
 
+    resolved_style = forced_style if forced_style in ALLOWED_STYLES else DEFAULT_STYLE
     gem_prompt = f"""You are the Head of Content Strategy for a viral US YouTube Shorts channel ("The Tony Lab", Zack D. Films / Kurzgesagt-style fact-based explainers).
 Target content pillar for this slot: {pillar}
 Rotating sub-niche lens: {sub_niche}
@@ -497,11 +499,11 @@ Previous titles: {json.dumps(recent_titles[-30:])}
 Requirements for every candidate:
 - Instant 0.5-second curiosity hook ("What happens if...", "Why does...", "How one...")
 - Broad US mass appeal, advertiser-safe (no gore, no politics, no misinformation)
-- Strongly visual with concrete objects & clear physical cause-and-effect! Available studio sprites/vectors include: {CURATED_SVG_ASSETS}
+- Strongly visual with concrete physical 3D objects, environments & clear cause-and-effect! Available studio cutouts/models include: {CURATED_SVG_ASSETS}
 - Backed by real, verifiable facts from authoritative sources (NASA, Mayo Clinic, NOAA, CDC, Britannica, Smithsonian).
 
 Return ONLY valid JSON array of 5 objects with keys:
-"topic", "style" (always "inside-out"), "hook_question", "key_twist", "visual_anchor", "music_mood" (one of "bed", "tension", "wonder", "pulse"), "sources" (array of 2 real source strings)."""
+"topic", "style" (always "{resolved_style}"), "hook_question", "key_twist", "visual_anchor", "music_mood" (one of "bed", "tension", "wonder", "pulse"), "sources" (array of 2 real source strings)."""
 
     candidates: list[dict[str, Any]] = []
     try:
@@ -532,14 +534,15 @@ Return ONLY valid JSON array of 5 objects with keys:
 
     if not fresh:
         fb = _pick_fallback_topic(all_past, pillar_idx)
+        fb["style"] = resolved_style
         print(f"[topic-fallback] using deterministic evergreen topic: {fb['topic']}", flush=True)
         return fb
 
     candidates = fresh
-    nv_prompt = f"""Score these YouTube Shorts candidates for a US audience (The Tony Lab Studio V4 explainer style) and choose the single #1 viral winner.
+    nv_prompt = f"""Score these YouTube Shorts candidates for a US audience (The Tony Lab 3D PBR / Studio explainer style) and choose the single #1 viral winner.
 Evaluate on:
 1. Scroll-stop curiosity gap in first 2 seconds
-2. Concrete visual clarity (can we animate concrete cause-and-effect cleanly with Tony `K.man` and studio illustrations?)
+2. Concrete visual clarity (can we stage concrete 3D PBR props, volumetric lighting, and clear cause-and-effect cleanly?)
 3. Fact verifiability & broad US shareability
 
 Candidates:
@@ -569,7 +572,7 @@ Return ONLY valid JSON object for the SINGLE winning topic with exact keys:
 
     if _is_duplicate_topic(str(winner.get("topic", "")), all_past):
         winner = dict(candidates[0])
-    winner["style"] = "inside-out"
+    winner["style"] = resolved_style
     if winner.get("music_mood") not in ALLOWED_MUSIC:
         winner["music_mood"] = "bed"
     return winner
@@ -639,7 +642,8 @@ Return ONLY valid JSON array of 5 strings."""
 
 def write_script(topic_info: dict[str, Any]) -> dict[str, Any]:
     """Draft script.json with Gemini and audit/tighten grammar & pacing with NVIDIA NIM."""
-    style = "inside-out"
+    raw_style = str(topic_info.get("style") or "")
+    style = raw_style if raw_style in ALLOWED_STYLES else DEFAULT_STYLE
     topic_info["style"] = style
     style_doc = (SKILL_DIR / "styles" / style / "STYLE.md").read_text(encoding="utf-8")
     ex_script = (SKILL_DIR / "styles" / style / "example" / "script.json").read_text(encoding="utf-8")
@@ -761,17 +765,30 @@ def _build_fallback_storyboard(
     if n_lines <= 0:
         return []
     topic_txt = str(topic_info.get("topic") or "Science Explained")
+    style_fb = str(topic_info.get("style") or "inside-out")
     anatomy = _is_anatomy_topic(topic_txt + " " + " ".join(str(l.get("text") or "") for l in lines))
-    env_cycle = (
-        ("splitHook", "xray", "dioramaScene", "blueprintScene", "clayTownScene", "labScene")
-        if anatomy
-        else ("splitHook", "dioramaScene", "blueprintScene", "clayTownScene", "spaceScene", "labScene")
-    )
-    prop_cycle = (
-        ("K.heart", "K.brain", "K.lungs", "K.stomach", "K.dna", "K.atom")
-        if anatomy
-        else ("K.atom", "K.planet", "K.gauge", "K.explosion", "K.thermometer", "K.dna")
-    )
+    if style_fb == "deep-dive":
+        env_cycle = (
+            ("xrayStage", "monochromeDiorama", "studioPlinth", "vessel", "kitchen", "monochromeDiorama")
+            if anatomy
+            else ("studioPlinth", "monochromeDiorama", "studioPlinth", "xrayStage", "kitchen", "monochromeDiorama")
+        )
+        prop_cycle = (
+            ("SETS.insides", "Props3D.scannerRig", "FX3D.wavePulses", "Props3D.billboardProp", "SETS.vessel", "Props3D.studioPlinth")
+            if anatomy
+            else ("Props3D.planetOrb", "Props3D.turbineCutaway", "Props3D.scannerRig", "Props3D.billboardProp", "FX3D.wavePulses", "Props3D.studioPlinth")
+        )
+    else:
+        env_cycle = (
+            ("splitHook", "xray", "dioramaScene", "blueprintScene", "clayTownScene", "labScene")
+            if anatomy
+            else ("splitHook", "dioramaScene", "blueprintScene", "clayTownScene", "spaceScene", "labScene")
+        )
+        prop_cycle = (
+            ("K.heart", "K.brain", "K.lungs", "K.stomach", "K.dna", "K.atom")
+            if anatomy
+            else ("K.atom", "K.planet", "K.gauge", "K.explosion", "K.thermometer", "K.dna")
+        )
     n_shots = min(6, max(1, min(n_lines, (n_lines + 1) // 2 if n_lines > 4 else n_lines)))
     base, rem = divmod(n_lines, n_shots)
     board: list[dict[str, Any]] = []
@@ -806,7 +823,10 @@ def _build_fallback_storyboard(
 
 
 def plan_storyboard(proj: Path, topic_info: dict[str, Any], aspect: str = "9x16") -> list[dict[str, Any]]:
-    """Design a 5-6 macro-shot Studio V4 storyboard with continuous camera moves & declarative overlays."""
+    """Design a 5-6 macro-shot storyboard (3D PBR deep-dive or Studio V4 inside-out) with overlays."""
+    raw_style = str(topic_info.get("style") or "")
+    style_plan = raw_style if raw_style in ALLOWED_STYLES else DEFAULT_STYLE
+    topic_info["style"] = style_plan
     script_json = (proj / "script.json").read_text(encoding="utf-8")
     lines_data = json.loads((proj / "data" / "lines.json").read_text(encoding="utf-8"))
     lines = lines_data.get("lines", [])
@@ -815,15 +835,66 @@ def plan_storyboard(proj: Path, topic_info: dict[str, Any], aspect: str = "9x16"
         return []
     ctx_blob = f"{topic_info.get('topic', '')} " + " ".join(str(l.get("text", "")) for l in lines)
     sprites = _available_sprites(proj, ctx_blob)
-    sprite_list = ", ".join(sprites) if sprites else "(none — use CURATED_SVG_ASSETS below!)"
+    sprite_list = ", ".join(sprites) if sprites else "(none — use 3D Props3D/SETS rigs below!)"
     target_shots = min(6, max(4, (n_lines + 1) // 2))
-    aspect_note = (
-        "16:9 WIDESCREEN CINEMA (1920x1080): place Tony on left third (K.SAFE.hostX) and wide focal scenes on right two-thirds (K.SAFE.stageX)!"
-        if aspect == "16x9"
-        else "9:16 VERTICAL SHORTS (1080x1920): center focal art inside x=80..1000, y=250..1170 above captions!"
-    )
+    if style_plan == "deep-dive":
+        aspect_note_3d = (
+            "16:9 WIDESCREEN 3D CINEMA (1920x1080): stage hero 3D rig / Human on left or right third with dramatic shallow DOF and wide parallax!"
+            if aspect == "16x9"
+            else "9:16 VERTICAL 3D SHORTS (1080x1920): frame hero 3D subject cleanly in the upper 62% of screen above bottom captions!"
+        )
+        prompt = f"""You are the Lead 3D Animation & Lighting Director for "The Tony Lab" (Real 3D Three.js PBR Deep-Dive Studio).
+Target format: {aspect_note_3d}
+Group these {n_lines} narration lines (indices 0..{n_lines - 1}) into **{target_shots} continuous 3D PBR MACRO SHOTS** (`S01..S{target_shots:02d}`) — continuous cinema camera moves (`orbit`, `push_in`, `macro_sweep`, `drone_swoop`, `dolly_pull`), while word-synced post overlays (`arrow`, `x`, `question`, `pin`, `label`, `card`) deliver crisp punch on every beat!
 
-    prompt = f"""You are the Lead Animation Director for "The Tony Lab" (Studio V4 explainers).
+Topic: {topic_info.get('topic', '')}
+Script:
+{script_json}
+Timed Lines:
+{json.dumps(lines, indent=2)}
+
+AVAILABLE PRELOADED 3D CUTOUT TEXTURES (`Props3D.billboardProp(name, ...)`): {sprite_list}
+AVAILABLE 3D SETS & HERO RIGS: studioPlinth, monochromeDiorama, kitchen, xrayStage, vessel, Props3D.scannerRig, Props3D.turbineCutaway, Props3D.planetOrb, SETS.insides, Human, FX3D.lightCone, FX3D.wavePulses, FX3D.particleSystem, PBR.sssMaterial, PBR.pbrMaterial
+
+CORE 3D PBR CINEMA PRINCIPLES:
+- **MACRO CONTINUITY + VOLUMETRIC DEPTH:** S01 opens on a scroll-stopping hero 3D setup (`Props3D.scannerRig` or `Props3D.studioPlinth` + volumetric `FX3D.lightCone` + orbiting camera ALREADY moving at Frame 0). S02..S{target_shots:02d} each cover a contiguous range `"lines": [start_idx, end_idx]` covering ALL lines `0..{n_lines - 1}` with zero gaps!
+- **PBR MATERIAL & LIGHTING CONTRAST:** Pair subsurface translucent resin/tissue (`PBR.sssMaterial`) with textured floors (`FX3D.texturedFloor`), specular highlights from HDRI reflections, volumetric cones, GPU particles, and shallow DOF bokeh!
+- **OVERLAYS ARE DECLARATIVE (IN `overlays`, NOT BAKED INTO 3D CANVAS):** List 1–2 `overlays` per shot (`arrow`, `x`, `question`, `pin`, `label`, `card`) anchored to an exact `word` and `line`.
+- **ANATOMY vs NON-ANATOMY:** Use `Human.setBodyMaterial(SETS.xrayMaterial(...))` + `SETS.insides()` ONLY on body/organ/biology topics (`organ`: `'heart'|'lungs'|'brain'|'stomach'|'nerves'|'digestive'`). On space, engineering, earth, or tech topics, showcase `Props3D.turbineCutaway`, `Props3D.planetOrb`, `Props3D.scannerRig`, or `Props3D.billboardProp` on `studioPlinth` / `monochromeDiorama`!
+- **STRICTLY BANNED:** consecutive identical `environment`, static frozen cameras, or `xray` on non-anatomy topics!
+
+Return ONLY a valid JSON object:
+{{
+  "kaggle_props": [{{"name": "snake_case_name", "subject": "1-line visual description for 3D Blender/Octane PBR studio cutout on pure solid black or stark background"}}],
+  "shots": [
+    {{
+      "lines": [0, 0],
+      "literal_visual": "Concrete 1-sentence description of the 3D PBR scene, lighting, and hero rig visible with sound off",
+      "environment": "studioPlinth|monochromeDiorama|xrayStage|kitchen|vessel",
+      "focal_layout": "Pedestal Hero|Scanner Rig|X-Ray Cutaway|Diorama Orbit|Turbine Cutaway|Subsurface Macro",
+      "camera_move": "orbit|push_in|macro_sweep|drone_swoop|dolly_pull",
+      "transition": "cut|whip|zoomThrough|xrayScan|irisWipe",
+      "rim_light": "cyan|gold|red|warm",
+      "tony": "full|xray|none",
+      "organ": "none|stomach|heart|lungs|brain|nerves|digestive",
+      "sprites_or_assets": ["Props3D.scannerRig", "FX3D.wavePulses"],
+      "motion": "Specific continuous camera push-in/orbit, particle drift, rotor/laser/pose kinematics",
+      "header_pill": "1-3 WORDS",
+      "overlays": [
+        {{"type": "arrow|x|question|pin|label|card", "word": "exact_word_in_line", "line": 0, "text": "OPTIONAL SHORT LABEL", "style": "red3d|neon|white3d", "placement": "top|left|right|center"}}
+      ]
+    }}
+  ]
+}}
+(`kaggle_props` should list 0-3 novel 3D subjects NOT already in `AVAILABLE PRELOADED 3D CUTOUT TEXTURES` above.)"""
+    else:
+        aspect_note = (
+            "16:9 WIDESCREEN CINEMA (1920x1080): place Tony on left third (K.SAFE.hostX) and wide focal scenes on right two-thirds (K.SAFE.stageX)!"
+            if aspect == "16x9"
+            else "9:16 VERTICAL SHORTS (1080x1920): center focal art inside x=80..1000, y=250..1170 above captions!"
+        )
+
+        prompt = f"""You are the Lead Animation Director for "The Tony Lab" (Studio V4 explainers).
 Target format: {aspect_note}
 Group these {n_lines} narration lines (indices 0..{n_lines - 1}) into **{target_shots} continuous MACRO SHOTS** (`S01..S{target_shots:02d}`) — fewer hard world cuts, longer smooth camera moves (`drone_swoop`, `drift`, `orbit`, `push_in`, `rise_reveal`, `follow`), while word-synced post overlays (`arrow`, `x`, `question`, `pin`, `label`, `card`) deliver the rapid visual punch on every line!
 
@@ -1162,6 +1233,72 @@ def _build_shots_prompt(
             pass
     media_note = f"\nPRELOADED OPEN-ARCHIVE PHOTOS (`K.mediaCard(name, x, y, w, h, {{ t, label, borderCol }}`): {json.dumps(media_cards)}\n" if media_cards else ""
     board_text = json.dumps(storyboard or [], indent=2)
+
+    if style == "deep-dive":
+        wide_rules_3d = (
+            """WIDESCREEN 16:9 3D CINEMA MODE (`IS_WIDE === true`, `W = 1920, H = 1080`):
+- `camera(38)` frames wider horizontal dioramas & side-by-side Human + 3D hero rigs!
+- Keep ALL 2D HUD `K2D.pill` / `K2D.label` above `y = 795` (`SAFE.pillY = 92`) so bottom captions (`y = 820..1020`) stay completely unobstructed."""
+            if aspect == "16x9"
+            else """VERTICAL 9:16 3D SHORTS MODE (`W = 1080, H = 1920`):
+- `camera(30)` frames tall 3D hero rigs centered in the upper 62% (`cam.lookAt(0, 0.72, 0)`), keeping clear space below for bottom captions (`y = 1310..1620`).
+- Keep ALL `K2D.pill` / `K2D.label` cleanly above `y = 1180` (`SAFE.pillY = 165`)."""
+        )
+        return f"""Write a complete, cinema-grade Real 3D Three.js PBR `src/shots.js` ES module for this `deep-dive` YouTube video.
+
+EXACT LINE COUNT: {n_lines} lines (valid indices: 0 through {n_lines - 1} ONLY).
+TARGET SHOT COUNT: {max(1, len(storyboard or [])) or n_lines} continuous 3D PBR macro shots matching the storyboard's `lines` ranges!
+NEVER call cut({n_lines}), L({n_lines}), Le({n_lines}), or Wd(..., {n_lines})!
+
+{wide_rules_3d}
+
+PRELOADED PNG CUTOUT & PLATE TEXTURES IN `assets/props/` & `data/props/` (usable via `Props3D.billboardProp(name, opts)` / `Props3D.backdropPlate(name, opts)` / `K2D.mediaCard`):
+{json.dumps(sprites)}{media_note}
+
+DEEP DIVE V6 3D PBR KIT MANIFEST (`Props3D`, `FX3D`, `PBR`, `SETS`, `Human`, `K2D`):
+{kit_ref}
+
+AVAILABLE `core/lib.js`:
+{lib_js}
+
+REFERENCE `deep-dive/example/src/shots.js`:
+{ex_shots}
+
+STYLE GUIDE:
+{style_md[:1600]}
+
+BESPOKE STORYBOARD FOR THIS VIDEO (IMPLEMENT EVERY SHOT'S 3D ENVIRONMENT, CAMERA MOVE, AND PBR HERO RIG):
+{board_text}
+
+THIS VIDEO'S `script.json`:
+{script_json}
+
+THIS VIDEO'S `data/lines.json`:
+{lines_json}
+
+EXACT AVAILABLE WORDS FOR `Wd(word, line)` (`data/words.txt`):
+{words_txt}
+
+HARD 3D PBR QUALITY & DETERMINISM RULES:
+1. Must export `export function buildShots(E)` returning `{{ shots: S, cues: CUES }}`.
+2. **REQUIRED IMPORTS:**
+   `import * as THREE from 'three';`
+   `import {{ ctx, C, W, H, IS_WIDE, SAFE, clamp, lerp, seg, eo, eio, eob }} from './core/lib.js';`
+   `import {{ camera, lightRig }} from './core/engine.js';`
+   `import * as PBR from './core/pbr.js';`
+   `import * as FX3D from './core/fx3d.js';`
+   `import * as Props3D from './core/props3d.js';`
+   `import {{ Human }} from './core/human.js';`
+   `import * as SETS from './core/sets.js';`
+   `import * as K2D from './core/look2d.js';`
+   `import {{ L, Le, Wd, T }} from './core/timing.js';`
+3. **CONSTRUCT 3D SCENES ONCE, ANIMATE PURELY FROM `(lt, t)` IN `draw(lt, d, t, blit)`:** Build all `THREE.Scene`s, `Human`s, `SETS.*`, `Props3D.*`, `FX3D.*`, `PBR.*` geometries & materials BEFORE returning `shots`. Inside each shot's `draw(lt, d, t, blit)`, ONLY update poses/transforms/camera as pure functions of `lt` or `t` (NO mutable state accumulating between frames!), then call `E.render(scene, cam, {{ focus, aperture: 0.002, bloom: 0.35, warm: 0.05, contrast: 1.07, motionBlur, t }})`, then `blit()`, then concise `K2D.pill(...)`!
+4. **NEVER CALL `K.*` (`./core/kit.js` does NOT exist in `deep-dive`)!** Use `Props3D.studioPlinth`, `Props3D.monochromeDiorama`, `Props3D.scannerRig`, `Props3D.turbineCutaway`, `Props3D.planetOrb`, `Props3D.billboardProp`, `SETS.kitchen`, `SETS.xrayStage`, `SETS.insides`, `SETS.vessel`, `FX3D.lightCone`, `FX3D.particleSystem`, `FX3D.wavePulses`, `PBR.sssMaterial`, `PBR.pbrMaterial`, and `K2D.pill` / `K2D.label`.
+5. **ANATOMY vs NON-ANATOMY RULE:** Use `Human.setBodyMaterial(SETS.xrayMaterial(...))` + `SETS.insides()` ONLY on anatomy/biology topics! On space, ocean, engineering, or physics topics, showcase `Props3D` 3D rigs & billboards on `studioPlinth` / `monochromeDiorama` (with full humanoid `Human` only when illustrating human action).
+6. **S01 SCROLL-STOPPER:** S01 MUST start at `at: 0` with dramatic lighting, volumetric `FX3D.lightCone`, active 3D animation, and smooth orbiting/push-in camera ALREADY moving at Frame 0!
+7. **2D OVERLAYS ARE DECLARATIVE (`data/overlays.json`):** Do NOT manually draw bottom captions (handled by `main.js`). Place at most 1 concise `K2D.pill(label, SAFE.cx, SAFE.pillY, clamp(lt / 0.22, 0.2, 1), C.white, 'rgba(10,16,26,0.84)', IS_WIDE ? 46 : 50)` per shot.
+
+Return ONLY one valid ES module `src/shots.js` in a ```js code block!"""
 
     wide_rules = (
         """WIDESCREEN 16:9 CINEMA MODE (`K.IS_WIDE === true`, `W = 1920, H = 1080`):
@@ -1682,14 +1819,200 @@ def generate_safe_fallback_shots_js(
     )
 
 
+def generate_safe_fallback_deep_dive_shots_js(
+    proj: Path,
+    topic_info: dict[str, Any] | None = None,
+    *,
+    aspect: str = "9x16",
+    storyboard: list[dict[str, Any]] | None = None,
+) -> str:
+    """Build a deterministic Three.js PBR deep-dive shots.js fallback that passes all checks."""
+    lines_list = json.loads((proj / "data" / "lines.json").read_text(encoding="utf-8")).get("lines", [])
+    n_lines = max(1, len(lines_list))
+    topic_text = str((topic_info or {}).get("topic") or "Science Explained")
+    blob = f"{topic_text} " + " ".join(str(ln.get("text") or "") for ln in lines_list)
+    low = blob.lower()
+    anatomy = _is_anatomy_topic(blob)
+    is_space = any(w in low for w in ("black hole", "planet", "sun", "star", "space", "orbit", "galaxy", "moon", "gravity"))
+    avail_sprites = _available_sprites(proj, blob)
+
+    line_ranges: list[tuple[int, int]] = []
+    if storyboard and all(isinstance(s, dict) and isinstance(s.get("lines"), list) and len(s["lines"]) == 2 for s in storyboard):
+        for s in storyboard:
+            a = max(0, min(n_lines - 1, int(s["lines"][0])))
+            b = max(a, min(n_lines - 1, int(s["lines"][1])))
+            line_ranges.append((a, b))
+    if not line_ranges:
+        n_target = min(6, max(3, (n_lines + 1) // 2 if n_lines > 4 else min(n_lines, 4)))
+        base, rem = divmod(n_lines, n_target)
+        cur = 0
+        for i in range(n_target):
+            span = base + (1 if i < rem else 0)
+            if span <= 0:
+                continue
+            line_ranges.append((cur, cur + span - 1))
+            cur += span
+    if not line_ranges:
+        line_ranges = [(0, 0)]
+
+    def _clean_pill(raw: str) -> str:
+        toks = [re.sub(r"[^A-Za-z0-9]", "", w).upper() for w in raw.split()]
+        toks = [w for w in toks if len(w) >= 3][:3]
+        return " ".join(toks) if toks else "KEY FACT"
+
+    shot_blocks: list[str] = []
+    cue_lines: list[str] = ["  cue(0.02, 'whoosh', { gain: 0.72 });"]
+    sprite_expr = json.dumps(avail_sprites)
+    for idx, (a, _b) in enumerate(line_ranges):
+        sid = f"S{idx + 1:02d}"
+        sb_item = storyboard[idx] if (storyboard and idx < len(storyboard) and isinstance(storyboard[idx], dict)) else {}
+        pill_raw = str(sb_item.get("header_pill") or "")
+        if not pill_raw and a < len(lines_list):
+            pill_raw = str(lines_list[a].get("text") or topic_text)
+        pill_lbl = _clean_pill(pill_raw or topic_text).replace("'", "\\'")
+        mode = (
+            ("plinth", "xray", "diorama", "vessel", "plinth_alt", "diorama")[idx % 6]
+            if anatomy
+            else ("scanner", "diorama", "turbine", "planet", "plinth", "diorama")[idx % 6]
+        )
+        sp_name = (avail_sprites[idx % len(avail_sprites)] if avail_sprites else "")
+        sp_js = sp_name.replace("'", "\\'")
+        shot_blocks.append(f"""  {{
+    const st = cut({a});
+    const mode = '{mode}';
+    const spName = '{sp_js}';
+    add({{
+      id: '{sid}',
+      at: st,
+      trans: '{'cut' if idx == 0 else 'whip'}',
+      note: '3D PBR safe shot {sid} ({mode})',
+      draw(lt, d, t, blit) {{
+        const p = seg(lt, 0, Math.max(0.25, d));
+        const sc = clamp(lt / 0.2, 0.2, 1.0);
+        if (mode === 'xray') {{
+          stXray.h.group.rotation.y = Math.sin(t * 0.6) * 0.14;
+          stXray.rig.update(t);
+          stXray.waves.update(t);
+          stXray.stage.update(t);
+          cam.position.set(Math.sin(t * 0.45) * 0.35, 1.28 - p * 0.14, (IS_WIDE ? 2.85 : 3.25) - p * 0.55);
+          cam.lookAt(0, 1.05, 0);
+          E.render(stXray.scene, cam, {{ focus: 3.0, aperture: 0.0022, bloom: 0.42, warm: -0.02, contrast: 1.08, t }});
+        }} else if (mode === 'vessel') {{
+          stVessel.ves.update(t, stVessel.ves.scene ? -t * 1.4 : 0, 0.35, 0.15);
+          cam.position.set(Math.sin(t * 0.5) * 0.16, 0.05, -t * 1.4);
+          cam.lookAt(0, 0, -t * 1.4 - 2.6);
+          E.render(stVessel.scene, cam, {{ focus: 2.2, aperture: 0.0025, bloom: 0.38, warm: 0.06, contrast: 1.1, t }});
+        }} else if (mode === 'diorama') {{
+          stDio.rig.update(t, 8.5);
+          stDio.parts.update(t);
+          stDio.hero.rotation.y = t * 0.45;
+          cam.position.set(Math.sin(p * Math.PI * 0.65 + {idx}) * 0.65, IS_WIDE ? 1.45 : 1.55, (IS_WIDE ? 3.2 : 3.7) - p * 0.5);
+          cam.lookAt(0, 0.62, 0);
+          E.render(stDio.scene, cam, {{ focus: 3.1, aperture: 0.002, bloom: 0.34, warm: 0.06, contrast: 1.08, t }});
+        }} else {{
+          stPlinth.orb.update(t);
+          stPlinth.waves.update(t);
+          stPlinth.parts.update(t);
+          stPlinth.rig.update(t);
+          if (stPlinth.propCard) stPlinth.propCard.rotation.y = Math.sin(t * 0.8) * 0.18;
+          cam.position.set(Math.sin(t * 0.42 + {idx}) * 0.48, IS_WIDE ? 1.12 : 1.24, (IS_WIDE ? 2.9 : 3.4) - p * 0.42);
+          cam.lookAt(0, 0.72, 0);
+          E.render(stPlinth.scene, cam, {{ focus: 2.9, aperture: 0.002, bloom: 0.36, warm: 0.04, contrast: 1.08, t }});
+        }}
+        blit();
+        K2D.pill('{pill_lbl}', SAFE.cx, SAFE.pillY, sc, C.white, 'rgba(10,16,26,0.84)', IS_WIDE ? 46 : 50);
+      }},
+    }});
+    cue(st + 0.25, '{'pop' if idx == 0 else 'whoosh'}', {{ gain: 0.58 }});
+  }}""")
+
+    anatomy_js = "true" if anatomy else "false"
+    space_js = "true" if is_space else "false"
+    first_sprite_js = avail_sprites[0].replace("'", "\\'") if avail_sprites else ""
+    return (
+        "// Auto-generated deterministic 3D PBR safe-fallback shots.js (guaranteed valid render).\n"
+        "import * as THREE from 'three';\n"
+        "import { C, IS_WIDE, SAFE, clamp, seg } from './core/lib.js';\n"
+        "import { camera, lightRig } from './core/engine.js';\n"
+        "import * as PBR from './core/pbr.js';\n"
+        "import * as FX3D from './core/fx3d.js';\n"
+        "import * as Props3D from './core/props3d.js';\n"
+        "import { Human } from './core/human.js';\n"
+        "import * as SETS from './core/sets.js';\n"
+        "import * as K2D from './core/look2d.js';\n"
+        "import { L } from './core/timing.js';\n\n"
+        f"const _FALLBACK_SPRITES = {sprite_expr};\n"
+        f"const _IS_ANATOMY = {anatomy_js};\n"
+        f"const _IS_SPACE = {space_js};\n\n"
+        "export function buildShots(E) {\n"
+        "  const S = [], CUES = [];\n"
+        "  const add = (o) => (S.push(o), o);\n"
+        "  const cue = (t, type, o = {}) => CUES.push({ t: +(Number(t) || 0).toFixed(3), type, ...o });\n"
+        "  const cut = (i) => (i <= 0 ? 0 : Math.max(0, L(i) - 0.08));\n"
+        "  const cam = camera(IS_WIDE ? 38 : 30);\n\n"
+        "  // Stage 1: Studio Pedestal + Volumetric Cone + Wave Pulses + Billboard Prop / Orb\n"
+        "  const plinthObj = Props3D.studioPlinth(E, { color: '#091220', floorPreset: 'tarmac', beamColor: '#4FD1E8' });\n"
+        "  const orb = Props3D.planetOrb(_IS_SPACE ? 'blackhole' : 'earth', { radius: 0.42 });\n"
+        "  orb.group.position.set(_FALLBACK_SPRITES.length ? -0.45 : 0, 0.85, -0.25);\n"
+        "  plinthObj.scene.add(orb.group);\n"
+        "  const rigPlinth = Props3D.scannerRig({ ringCol: '#38B8D8', beamCol: '#4FE8FF' });\n"
+        "  rigPlinth.group.scale.setScalar(0.75);\n"
+        "  rigPlinth.group.position.set(0, 0.18, -0.45);\n"
+        "  plinthObj.scene.add(rigPlinth.group);\n"
+        f"  const propCard = '{first_sprite_js}' ? Props3D.billboardProp('{first_sprite_js}', {{ height: 1.05, pos: [0.35, 0.92, 0.1] }}) : null;\n"
+        "  if (propCard) plinthObj.scene.add(propCard);\n"
+        "  const waves = FX3D.wavePulses({ count: 5, color: '#5AE8FF', maxRadius: 0.65, spreadZ: 0.9 });\n"
+        "  waves.group.position.set(0, 0.82, 0.05);\n"
+        "  plinthObj.scene.add(waves.group);\n"
+        "  const plinthParts = FX3D.particleSystem({ count: 110, mode: _IS_SPACE ? 'stars' : 'sparks', color: '#8BE8FF', size: 0.02, spread: [2.8, 2.2, 2.4], center: [0, 1.1, 0], speed: 0.7 });\n"
+        "  plinthObj.scene.add(plinthParts.points);\n"
+        "  const stPlinth = { scene: plinthObj.scene, orb, rig: rigPlinth, propCard, waves, parts: plinthParts };\n\n"
+        "  // Stage 2: Monochrome Diorama + Cutaway Turbine + Accent Mesh\n"
+        "  const dioObj = Props3D.monochromeDiorama(E, { focusCol: '#FF6A2B', secondCol: '#4FD1E8' });\n"
+        "  const turbine = Props3D.turbineCutaway({ blades: 12, radius: 0.36 });\n"
+        "  turbine.group.position.set(0, 0.78, 0.05);\n"
+        "  dioObj.scene.add(turbine.group);\n"
+        "  const heroCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 1), PBR.sssMaterial('#FF8A42', { emissiveIntensity: 0.25, transmission: 0.5 }));\n"
+        "  heroCrystal.position.set(-0.78, 0.54, 0.18);\n"
+        "  dioObj.scene.add(heroCrystal);\n"
+        "  const dioParts = FX3D.particleSystem({ count: 90, mode: 'airflow', color: '#FFD43B', size: 0.022, spread: [2.4, 1.8, 2.2], center: [0, 0.85, 0], speed: 0.9 });\n"
+        "  dioObj.scene.add(dioParts.points);\n"
+        "  const stDio = { scene: dioObj.scene, rig: turbine, hero: heroCrystal, parts: dioParts };\n\n"
+        "  // Stage 3: Diagnostic X-Ray Stage (organs shown only on anatomy topics)\n"
+        "  const xrayStage = SETS.xrayStage(E);\n"
+        "  const h = new Human({ scale: 0.92 });\n"
+        "  if (_IS_ANATOMY) { h.setBodyMaterial(SETS.xrayMaterial('#4FD1E8', 1.1)); h.spine.add(SETS.insides().group); }\n"
+        "  h.pose({ spine: [3, -6, 0], shL: [14, 0, 12], elL: 28, shR: [18, 0, 16], elR: 35 });\n"
+        "  xrayStage.scene.add(h.group);\n"
+        "  const xrayRig = Props3D.scannerRig({ ringCol: '#4FD1E8' });\n"
+        "  xrayRig.group.scale.setScalar(0.85);\n"
+        "  xrayRig.group.position.set(0, 0.0, -0.2);\n"
+        "  xrayStage.scene.add(xrayRig.group);\n"
+        "  const xrayWaves = FX3D.wavePulses({ count: 4, color: '#4FD1E8', maxRadius: 0.5, spreadZ: 0.7 });\n"
+        "  xrayWaves.group.position.set(0, 1.15, 0.1);\n"
+        "  xrayStage.scene.add(xrayWaves.group);\n"
+        "  const stXray = { scene: xrayStage.scene, stage: xrayStage, h, rig: xrayRig, waves: xrayWaves };\n\n"
+        "  // Stage 4: Vessel Macro Interior\n"
+        "  const vesObj = SETS.vessel(E);\n"
+        "  const stVessel = { scene: vesObj.scene, ves: vesObj };\n\n"
+        + "\n".join(cue_lines) + "\n\n"
+        + "\n\n".join(shot_blocks)
+        + "\n\n  return { shots: S, cues: CUES };\n}\n"
+    )
+
+
 def _shots_has_visuals(code: str) -> bool:
     head_ok = code.lstrip().startswith(("import ", "//", "/*"))
-    return (
-        head_ok
-        and "buildShots" in code
-        and len(code) >= 1400
-        and len(re.findall(r"\bK\.\w+\s*\(", code)) >= 5
-    )
+    if not head_ok or "buildShots" not in code or len(code) < 1100:
+        return False
+    is_3d = bool(re.search(r"\b(?:Props3D|FX3D|SETS|Human|makeEngine)\b|from\s+['\"]three['\"]|buildShots\s*\(\s*E\b", code))
+    if is_3d:
+        return (
+            bool(re.search(r"\bE\.render\s*\(", code))
+            and bool(re.search(r"\bblit\s*\(", code))
+            and len(re.findall(r"\b(?:SETS|Props3D|FX3D|PBR|THREE)\.\w+|new\s+Human\b", code)) >= 3
+        )
+    return len(re.findall(r"\bK\.\w+\s*\(", code)) >= 5
 
 
 MIN_PUBLISH_QA_SCORE = 6
@@ -1738,29 +2061,37 @@ def _lint_shots_visuals(code: str, aspect: str = "9x16") -> list[str]:
     if unknown_kit:
         warnings.append(f"Unknown kit.js helpers (not exported): {', '.join('K.' + k for k in unknown_kit)}.")
     shot_matches = list(re.finditer(r"id:\s*['\"](S\d+)['\"]", code))
-    if not FOCAL_RE.search(code) or len(FOCAL_RE.findall(code)) < 4:
+    is_3d_code = bool(re.search(r"\b(?:Props3D|FX3D|SETS|Human|makeEngine)\b|from\s+['\"]three['\"]|buildShots\s*\(\s*E\b", code))
+    if is_3d_code:
+        if len(re.findall(r"\b(?:SETS|Props3D|FX3D|PBR|THREE)\.\w+|new\s+Human\b", code)) < 3:
+            warnings.append("Too few 3D PBR rigs/sets across shots.")
+    elif not FOCAL_RE.search(code) or len(FOCAL_RE.findall(code)) < 4:
         warnings.append("Too few rich kit/sprite visual primitives across shots.")
     for i, m in enumerate(shot_matches):
         sid = m.group(1)
         start = m.start()
         end = shot_matches[i + 1].start() if i + 1 < len(shot_matches) else len(code)
         block = code[start:end]
-        if not FOCAL_RE.search(block):
-            warnings.append(f"{sid}: empty shot — has no focal K.sprite/K.asset/K.man/diagram primitive.")
-        elif re.search(r"K\.man\s*\(", block) and not PROP_ONLY_RE.search(block):
-            warnings.append(f"{sid}: Tony-only shot — K.man has ZERO paired props/sprites/diagrams! Add a concrete topic visual beside Tony.")
-        if re.search(r"(?:K\.(?:pill|tag)|bigText)\(\s*['\"][^'\"]*[*~][^'\"]*['\"]", block):
-            warnings.append(f"{sid}: literal caption token (* or ~) inside K.pill/K.tag/bigText.")
-        pill_m = re.search(r"K\.pill\(\s*['\"]([^'\"]+)['\"]", block)
+        if is_3d_code:
+            if not re.search(r"(?:\bE\.render\s*\(|\bblit\s*\(|\bSETS\.|\bProps3D\.|\bFX3D\.|\bPBR\.|\bTHREE\.)", block):
+                warnings.append(f"{sid}: empty 3D shot — has no Three.js render/blit or 3D rig call.")
+        else:
+            if not FOCAL_RE.search(block):
+                warnings.append(f"{sid}: empty shot — has no focal K.sprite/K.asset/K.man/diagram primitive.")
+            elif re.search(r"K\.man\s*\(", block) and not PROP_ONLY_RE.search(block):
+                warnings.append(f"{sid}: Tony-only shot — K.man has ZERO paired props/sprites/diagrams! Add a concrete topic visual beside Tony.")
+        if re.search(r"(?:(?:K|K2D)\.(?:pill|tag|label)|bigText)\(\s*['\"][^'\"]*[*~][^'\"]*['\"]", block):
+            warnings.append(f"{sid}: literal caption token (* or ~) inside pill/tag/label/bigText.")
+        pill_m = re.search(r"(?:K|K2D)\.pill\(\s*['\"]([^'\"]+)['\"]", block)
         big_m = re.search(r"bigText\(\s*['\"]([^'\"]+)['\"]", block)
         if pill_m and big_m and pill_m.group(1).strip().upper() == big_m.group(1).strip().upper():
-            warnings.append(f"{sid}: duplicate text {pill_m.group(1)!r} in both K.pill and bigText.")
+            warnings.append(f"{sid}: duplicate text {pill_m.group(1)!r} in both pill and bigText.")
     if aspect == "9x16":
-        for m in re.finditer(r"K\.(?:pill|tag)\([^)]*?,\s*[^,]+,\s*(\d{4})", code):
+        for m in re.finditer(r"(?:K|K2D)\.(?:pill|tag)\([^)]*?,\s*[^,]+,\s*(\d{4})", code):
             if int(m.group(1)) > 1180:
                 warnings.append(f"Pill/tag placed at y={m.group(1)} which collides with bottom captions (y>1180).")
     else:
-        for m in re.finditer(r"K\.(?:pill|tag)\([^)]*?,\s*[^,]+,\s*(\d{3,4})", code):
+        for m in re.finditer(r"(?:K|K2D)\.(?:pill|tag)\([^)]*?,\s*[^,]+,\s*(\d{3,4})", code):
             if int(m.group(1)) > 800:
                 warnings.append(f"16:9 pill/tag placed at y={m.group(1)} which collides with widescreen captions (y>800).")
     if shot_matches and len(shot_matches) < 3:
@@ -1790,9 +2121,14 @@ def generate_and_verify_shots(
     n_lines = len(lines_list)
     words_txt = _load_words_txt(proj)
 
+    def _fallback_for_style() -> str:
+        if style == "deep-dive":
+            return generate_safe_fallback_deep_dive_shots_js(proj, topic_info, aspect=aspect, storyboard=storyboard)
+        return generate_safe_fallback_shots_js(proj, topic_info, aspect=aspect, storyboard=storyboard)
+
     def _install_safe_fallback(reason: str) -> None:
         print(f"[shots-fallback] {reason}; installing deterministic safe-fallback shots.js", flush=True)
-        fb_code = generate_safe_fallback_shots_js(proj, topic_info, aspect=aspect, storyboard=storyboard)
+        fb_code = _fallback_for_style()
         shots_path.write_text(fb_code, encoding="utf-8")
         _autofix_shots_js(proj, (topic_info or {}).get("topic", ""))
         fb_syn = _run(["node", "--check", "src/shots.js"], cwd=proj, check=False)
@@ -1805,24 +2141,29 @@ def generate_and_verify_shots(
         if fb_cues.returncode != 0:
             print(f"[shots-fallback] capture.mjs cues warning: {(fb_cues.stderr or fb_cues.stdout)[-400:]}", flush=True)
 
+    sys_codegen = (
+        "You are an expert Three.js WebGL 3D PBR animator and technical director. Output valid ES module code only."
+        if style == "deep-dive"
+        else "You are an expert HTML5 Canvas 2D animator and JavaScript engineer. Output valid ES module code only."
+    )
     initial_code = ""
     used_fallback = False
     try:
         raw_js = call_gemini(
             prompt,
             models=GEMINI_PRO_MODELS,
-            system="You are an expert HTML5 Canvas 2D animator and JavaScript engineer. Output valid ES module code only.",
+            system=sys_codegen,
             temperature=0.35,
             max_tokens=12288,
             fallback_nvidia=True,
         )
         initial_code = extract_code(raw_js)
         if not _shots_has_visuals(initial_code):
-            print("[shots] initial generation lacked K.* visuals, retrying...", flush=True)
+            print("[shots] initial generation lacked valid visuals, retrying...", flush=True)
             raw_js = call_gemini(
                 prompt,
                 models=GEMINI_PRO_MODELS,
-                system="You are an expert HTML5 Canvas 2D animator and JavaScript engineer. Output valid ES module code only.",
+                system=sys_codegen,
                 temperature=0.45,
                 max_tokens=12288,
                 fallback_nvidia=True,
@@ -1830,7 +2171,7 @@ def generate_and_verify_shots(
             initial_code = extract_code(raw_js)
     except Exception as exc:
         print(f"[shots] initial LLM codegen failed ({exc})", flush=True)
-        initial_code = generate_safe_fallback_shots_js(proj, topic_info, aspect=aspect, storyboard=storyboard)
+        initial_code = _fallback_for_style()
         used_fallback = True
     shots_path.write_text(initial_code, encoding="utf-8")
 
@@ -1880,12 +2221,19 @@ def generate_and_verify_shots(
                 break
         print(f"[check] attempt {attempt} failed, auto-repairing...\n{last_err[-800:]}", flush=True)
         current_js = shots_path.read_text(encoding="utf-8")
+        shot_shape_req = (
+            "- Output ONLY one complete ```js code block starting with `import` and ending with `export function buildShots(E) { ... return { shots: S, cues: CUES }; }`.\n"
+            "- Each shot in `S` MUST have `{ id: 'S01', at: st, trans: 'whip', note: '...', draw(lt, d, t, blit) { ... E.render(scene, cam, ...); blit(); } }`.\n"
+            "- CRITICAL: Preserve ALL 3D PBR rigs, `SETS.*`, `Props3D.*`, `FX3D.*`, `Human`, `E.render(...)`, `blit()`, and `K2D.pill(...)`!"
+            if style == "deep-dive"
+            else "- Output ONLY one complete ```js code block starting with `import` and ending with `export function buildShots() {{ ... return {{ shots: S, cues: CUES }}; }}`.\n"
+            "- Each shot in `S` MUST have `{{ id: 'S01', at: st, cam: [K.SAFE.cx, K.SAFE.cy], zoom, note: '...', drawBg/drawMid/drawFg or draw }}`.\n"
+            "- CRITICAL: Preserve ALL rich visual drawing code inside every shot (`K.sprite`, `K.asset`, `K.labScene`, `K.man`, `K.pill`, `K.planet`, etc.)."
+        )
         repair_prompt = f"""Fix the JavaScript / timing / line-count / visual-lint errors in `src/shots.js` below.
 Requirements:
 - VALID LINE INDICES: 0 through {n_lines - 1} ONLY ({n_lines} total lines). Delete or merge any shot referencing line {n_lines} or higher!
-- Output ONLY one complete ```js code block starting with `import` and ending with `export function buildShots() {{ ... return {{ shots: S, cues: CUES }}; }}`.
-- Each shot in `S` MUST have `{{ id: 'S01', at: st, cam: [K.SAFE.cx, K.SAFE.cy], zoom, note: '...', drawBg/drawMid/drawFg or draw }}`.
-- CRITICAL: Preserve ALL rich visual drawing code inside every shot (`K.sprite`, `K.asset`, `K.labScene`, `K.man`, `K.pill`, `K.planet`, etc.).
+{shot_shape_req}
 
 ERROR OUTPUT:
 {last_err[-2500:]}
@@ -1907,7 +2255,7 @@ Return ONLY the COMPLETE fixed `src/shots.js` ES module."""
                 fixed = call_gemini(
                     prompt,
                     models=GEMINI_PRO_MODELS,
-                    system="You are an expert HTML5 Canvas 2D animator and JavaScript engineer. Output ONLY raw ES module code starting with `import`.",
+                    system=sys_codegen,
                     temperature=0.35,
                     max_tokens=12288,
                     fallback_nvidia=True,
@@ -1959,19 +2307,29 @@ Return ONLY the COMPLETE fixed `src/shots.js` ES module."""
     narration_map = "\n".join(shot_lines_desc) or "\n".join(f"S{idx + 1:02d} (L{idx}): {ln['text']}" for idx, ln in enumerate(lines_list))
     sprites_avail = ", ".join(_available_sprites(proj, f"{(topic_info or {}).get('topic', '')} {narration_map}")) or "none — use CURATED_SVG_ASSETS"
 
+    qa_focus_3 = (
+        "3. character_lighting (1-10): Sculpted 3D `Human` / PBR hero rigs cleanly separated with key/rim studio lighting & DOF; NEVER X-ray skeleton on non-anatomy topics."
+        if style == "deep-dive"
+        else "3. character_lighting (1-10): Tony rendered via `K.man` cleanly separated with rim lighting; NEVER X-ray skeleton on non-anatomy topics; if X-ray is used, organ matches narration (lungs vs heart vs brain vs stomach)."
+    )
+    qa_focus_5 = (
+        "5. fidelity (1-10): 3D PBR WATCH-WITH-SOUND-OFF TEST — Every shot must show lit Three.js 3D models/environments (`SETS.*`, `Props3D.*`, `FX3D.*`, `Human`, `Props3D.billboardProp`) with surface depth, shadows & bloom matching the narration line — NEVER flat solid empties or broken WebGL frames!"
+        if style == "deep-dive"
+        else "5. fidelity (1-10): STUDIO WATCH-WITH-SOUND-OFF TEST — Every shot must show rich illustrated objects (`K.sprite`/`K.asset`/rich `kit.js` scenes) matching its narration line, NEVER bare words (\"BOUNCE\", \"PLASMA\"), NEVER plain colored boxes/ovals pretending to be objects!"
+    )
     qa_prompt = f"""Inspect this per-shot keyframe sheet (`review/all.jpg`, tiles labeled S01..S{n_shots:02d}, aspect={aspect}) against the narration lines per shot below:
 {narration_map}
 
 Score 1-10 on these 5 rubric criteria and list SPECIFIC defects:
 1. framing (1-10): Clear focal point, zero clipped gauges/pills/text, zero overlap with bottom captions.
-2. legibility (1-10): No "undefined"/"NaN", readable labels (`>=32px`), crisp pills, no text overlapping Tony's head/chest.
-3. character_lighting (1-10): Tony rendered via `K.man` cleanly separated with rim lighting; NEVER X-ray skeleton on non-anatomy topics; if X-ray is used, organ matches narration (lungs vs heart vs brain vs stomach).
-4. variety (1-10): Distinct backgrounds across consecutive shots; NO double suns!
-5. fidelity (1-10): STUDIO WATCH-WITH-SOUND-OFF TEST — Every shot must show rich illustrated objects (`K.sprite`/`K.asset`/rich `kit.js` scenes) matching its narration line, NEVER bare words ("BOUNCE", "PLASMA"), NEVER plain colored boxes/ovals pretending to be objects!
+2. legibility (1-10): No "undefined"/"NaN", readable labels, crisp pills, no text overlapping focal subject's head.
+{qa_focus_3}
+4. variety (1-10): Distinct 3D environments/camera angles across consecutive shots!
+{qa_focus_5}
 
 Reply ONLY with JSON:
 {{"status": "PASS" | "FIX", "overall_score": 1-10, "scores": {{"framing": 8, "legibility": 8, "character_lighting": 8, "variety": 8, "fidelity": 8}}, "issues": ["S0X: exact concrete issue and how to fix it"]}}
-Set status to "FIX" if overall_score < 8 or any defect (plain boxes, floating words, wrong organ, clipped label, double sun, overlapping text) exists."""
+Set status to "FIX" if overall_score < 8 or any defect (plain empties, flat shading, wrong organ, clipped label, overlapping text) exists."""
 
     qa_passed = False
     qa_score = 0
@@ -2014,27 +2372,34 @@ Set status to "FIX" if overall_score < 8 or any defect (plain boxes, floating wo
                 improved = call_gemini(
                     prompt,
                     models=GEMINI_PRO_MODELS,
-                    system="You are an expert HTML5 Canvas 2D animator and JavaScript engineer. Output valid ES module code only.",
+                    system=sys_codegen,
                     temperature=0.4,
                     max_tokens=12288,
                     fallback_nvidia=True,
                 )
             else:
                 focus_note = (
-                    f"SURGICAL FIX: upgrade ONLY the failing shots ({', '.join(bad_ids)}) to Studio V4 quality while keeping passing shots intact."
+                    f"SURGICAL FIX: upgrade ONLY the failing shots ({', '.join(bad_ids)}) to Cinema PBR quality while keeping passing shots intact."
                     if bad_ids else "Upgrade every listed issue across the shots."
+                )
+                fix_rules = (
+                    "- Keep `export function buildShots(E)`, `E.render(scene, cam, ...)`, `blit()`, `K2D.pill`, and pre-built 3D scenes/rigs (`SETS.*`, `Props3D.*`, `FX3D.*`, `PBR.*`, `Human`)!\n"
+                    "- Replace any empty/dark tiles with lit `Props3D.studioPlinth` / `Props3D.monochromeDiorama` / `Props3D.billboardProp` + `FX3D.lightCone` + `FX3D.particleSystem`.\n"
+                    "- Keep camera targets centered in safe bounds and pills at `(SAFE.cx, SAFE.pillY)` above captions."
+                    if style == "deep-dive"
+                    else "- Replace any plain boxes/ovals/floating words with `K.sprite(...)`, `K.asset(...)`, `K.planet`, `K.satellite`, `K.circuitBoard`, `K.explosion`, `K.lungs`, `K.heart`, `K.brain`, `K.loupe`, `K.compareCard`, `K.barChart`, `K.explodedLayers`.\n"
+                    "- If `K.skyScene` is used with a custom sun, pass `K.skyScene(t, { sun: false })`!\n"
+                    "- Keep `K.man` unobstructed and match `organ` (`'lungs'|'heart'|'brain'|'stomach'|'nerves'|'digestive'`) to the line (no X-ray on space/ocean/physics topics!).\n"
+                    "- Keep all visuals inside safe bounds (`K.SAFE`), pills at `(K.SAFE.cx, K.SAFE.pillY)`, and use 3-layer parallax (`drawBg`, `drawMid`, `drawFg`)."
                 )
                 fix_prompt = f"""Upgrade `src/shots.js` to fix EVERY visual QA issue observed in `review/all.jpg`:
 {json.dumps(qa.get('issues', []), indent=2)}
 
 {focus_note}
-Available preloaded PNG sprites (`K.sprite(name, ...)`): {sprites_avail}
-Available curated cel-shaded vectors (`K.sprite`/`K.asset`): {CURATED_SVG_ASSETS}
+Available preloaded PNG sprites/textures: {sprites_avail}
+Available curated assets: {CURATED_SVG_ASSETS}
 Rules reminder:
-- Replace any plain boxes/ovals/floating words with `K.sprite(...)`, `K.asset(...)`, `K.planet`, `K.satellite`, `K.circuitBoard`, `K.explosion`, `K.lungs`, `K.heart`, `K.brain`, `K.loupe`, `K.compareCard`, `K.barChart`, `K.explodedLayers`.
-- If `K.skyScene` is used with a custom sun, pass `K.skyScene(t, {{ sun: false }})`!
-- Keep `K.man` unobstructed and match `organ` (`'lungs'|'heart'|'brain'|'stomach'|'nerves'|'digestive'`) to the line (no X-ray on space/ocean/physics topics!).
-- Keep all visuals inside safe bounds (`K.SAFE`), pills at `(K.SAFE.cx, K.SAFE.pillY)`, and use 3-layer parallax (`drawBg`, `drawMid`, `drawFg`).
+{fix_rules}
 
 Narration lines:
 {narration_map}
@@ -2265,9 +2630,10 @@ def produce_segment(
     chapter_total: int = 0,
 ) -> tuple[Path, dict[str, Any], Path, bool]:
     """Script, voice, optional Kaggle props, animate, Vision QA, mix, and render one MP4."""
-    style = "inside-out"
+    raw_style = str(topic_info.get("style") or "")
+    style = raw_style if raw_style in ALLOWED_STYLES else DEFAULT_STYLE
     topic_info["style"] = style
-    print(f"[2/6] Writing & auditing script.json ({topic_info['topic']}, aspect={aspect})...", flush=True)
+    print(f"[2/6] Writing & auditing script.json ({topic_info['topic']}, style={style}, aspect={aspect})...", flush=True)
     script_data = write_script(topic_info)
 
     ts = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
@@ -2339,7 +2705,11 @@ def produce_segment(
                 _run(["node", "tools/capture.mjs", "cues"], cwd=proj)
         if not qa_ok and qa_score < MIN_PUBLISH_QA_SCORE:
             print(f"[qa-fallback] score {qa_score}/10 < {MIN_PUBLISH_QA_SCORE}; installing safe-fallback shots.js", flush=True)
-            fb_code = generate_safe_fallback_shots_js(proj, topic_info, aspect=aspect, storyboard=pre_board)
+            fb_code = (
+                generate_safe_fallback_deep_dive_shots_js(proj, topic_info, aspect=aspect, storyboard=pre_board)
+                if style == "deep-dive"
+                else generate_safe_fallback_shots_js(proj, topic_info, aspect=aspect, storyboard=pre_board)
+            )
             shots_file.write_text(fb_code, encoding="utf-8")
             _autofix_shots_js(proj, topic_info.get("topic", ""))
             asp_flags = ["--aspect", "16x9"] if aspect == "16x9" else []
@@ -2387,7 +2757,7 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(description="The Tony Lab automated Studio V4 Shorts pipeline")
     parser.add_argument("--topic", default="", help="Optional fixed topic")
-    parser.add_argument("--style", default="inside-out", choices=("inside-out", "auto"))
+    parser.add_argument("--style", default="deep-dive", choices=("deep-dive", "inside-out", "auto"))
     parser.add_argument("--privacy", default="public", choices=("public", "unlisted", "private"))
     parser.add_argument("--publish-mode", default="schedule", choices=("schedule", "immediate"))
     parser.add_argument("--dry-run", action="store_true", help="Render video without uploading to YouTube")
@@ -2401,10 +2771,11 @@ def main() -> None:
     history = load_history()
     t_wall0 = time.time()
 
+    target_style = DEFAULT_STYLE if args.style == "auto" else args.style
     if args.topic:
         topic_info = {
             "topic": args.topic,
-            "style": "inside-out",
+            "style": target_style,
             "hook_question": args.topic,
             "key_twist": "",
             "visual_anchor": "",
@@ -2413,9 +2784,9 @@ def main() -> None:
         }
     else:
         print("[1/6] Discovering viral US topic with pillar rotation + Gemini + NVIDIA...", flush=True)
-        topic_info = discover_topic(history, "inside-out")
+        topic_info = discover_topic(history, target_style)
 
-    style = "inside-out"
+    style = topic_info.get("style") if topic_info.get("style") in ALLOWED_STYLES else target_style
     print(f"[topic] {topic_info['topic']} (style={style}, mood={topic_info.get('music_mood', 'bed')})", flush=True)
 
     proj, script_data, out_mp4, qa_ok = produce_segment(

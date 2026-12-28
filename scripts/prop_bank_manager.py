@@ -26,18 +26,21 @@ MAX_PROP_BANK_BYTES = 500 * 1024 * 1024
 Image.MAX_IMAGE_PIXELS = 25_000_000
 
 CURATED_GAP_POOL: list[dict[str, Any]] = [
-    {"name": "prehistoric_scorpion", "subject": "giant fossil armored prehistoric scorpion with pincers and stinger tail", "cutout": True},
-    {"name": "giant_prototaxites_fungi", "subject": "towering prehistoric spiral spire fungus mushroom monolith", "cutout": True},
-    {"name": "hydrothermal_vent", "subject": "deep ocean rocky hydrothermal chimney erupting glowing cyan and orange plumes", "cutout": True},
-    {"name": "neutron_star_pulsar", "subject": "bright spinning cyan neutron star orb firing twin magnetic polar beams", "cutout": True},
-    {"name": "mri_brain_cutaway", "subject": "clean cross-section human brain glowing cyan neural pathways", "cutout": True},
-    {"name": "volcanic_magma_chamber", "subject": "isometric volcano cross-section showing glowing orange magma reservoir", "cutout": True},
-    {"name": "glacier_subglacial_stream", "subject": "isometric layered blue glacier ice block over dark meltwater river channel", "cutout": True},
-    {"name": "seismic_wave_globe", "subject": "cutaway earth planet sphere showing glowing seismic core shockwave rings", "cutout": True},
-    {"name": "coral_reef_ecosystem", "subject": "vibrant colorful cel-shaded coral reef cluster with glowing teal polyps", "cutout": True},
-    {"name": "tardigrade_waterbear", "subject": "cute microscopic armored eight-legged tardigrade water bear side view", "cutout": True},
-    {"name": "asteroid_impact_crater", "subject": "glowing molten meteor asteroid striking rocky surface crater", "cutout": True},
-    {"name": "aurora_magnetosphere", "subject": "planet earth shielded by glowing green and cyan magnetic field ribbons", "cutout": True},
+    {"name": "prehistoric_scorpion", "subject": "3D PBR sculpted fossil armored prehistoric scorpion with pincers and stinger tail, studio rim light", "cutout": True},
+    {"name": "giant_prototaxites_fungi", "subject": "3D PBR prehistoric spiral spire fungus mushroom monolith with subsurface glow", "cutout": True},
+    {"name": "hydrothermal_vent", "subject": "deep ocean 3D rocky hydrothermal chimney erupting glowing cyan and orange volumetric plumes", "cutout": True},
+    {"name": "neutron_star_pulsar", "subject": "3D glowing cyan neutron star orb firing twin magnetic polar beams", "cutout": True},
+    {"name": "mri_brain_cutaway", "subject": "3D translucent resin cutaway human brain with glowing cyan neural pathways", "cutout": True},
+    {"name": "volcanic_magma_chamber", "subject": "3D isometric volcano cross-section showing glowing orange magma reservoir, shallow depth of field", "cutout": True},
+    {"name": "glacier_subglacial_stream", "subject": "3D translucent layered blue glacier ice block over dark meltwater river channel, subsurface scattering", "cutout": True},
+    {"name": "seismic_wave_globe", "subject": "3D cutaway earth planet sphere showing glowing seismic core shockwave rings", "cutout": True},
+    {"name": "coral_reef_ecosystem", "subject": "3D studio PBR colorful coral reef cluster with glowing teal polyps", "cutout": True},
+    {"name": "tardigrade_waterbear", "subject": "3D translucent microscopic armored tardigrade water bear side view, studio lighting", "cutout": True},
+    {"name": "asteroid_impact_crater", "subject": "3D glowing molten meteor asteroid striking rocky surface crater, volumetric sparks", "cutout": True},
+    {"name": "aurora_magnetosphere", "subject": "3D planet earth shielded by glowing green and cyan volumetric magnetic field ribbons", "cutout": True},
+    {"name": "ct_scanner_gantry", "subject": "sleek 3D medical CT MRI scanner ring with glowing cyan diagnostic laser beam", "cutout": True},
+    {"name": "jet_turbine_cutaway", "subject": "3D metallic jet engine cutaway showing spinning titanium compressor blades and orange combustion glow", "cutout": True},
+    {"name": "diorama_lab_plate", "subject": "clean scientific laboratory bench isometric cutaway diorama with dark charcoal background", "mode": "plate", "cutout": False},
 ]
 
 DEFAULT_ALIASES: dict[str, str] = {

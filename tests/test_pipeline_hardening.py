@@ -105,7 +105,7 @@ class TestInfiniteTopicEndurance(unittest.TestCase):
         ):
             ep = long_pipeline.discover_long_episode({"videos": [], "archived_topics": []}, num_chapters=4)
         self.assertEqual(len(ep["chapters"]), 4)
-        self.assertTrue(all(ch["style"] == "inside-out" for ch in ep["chapters"]))
+        self.assertTrue(all(ch["style"] == "deep-dive" for ch in ep["chapters"]))
 
 
 class TestZeroFailureCodegenAndFallbacks(unittest.TestCase):

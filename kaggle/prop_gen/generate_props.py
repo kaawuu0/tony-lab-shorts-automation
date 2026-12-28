@@ -38,21 +38,21 @@ DEFAULT_PROPS: list[dict[str, Any]] = [
 
 EMBEDDED_PROPS_B64 = "__PROMPTS_B64__"
 
-# Avoid "sticker" (triggers gray tabletops) & "Kurzgesagt" (triggers circular/dark frames). Keep < 55 CLIP tokens with {subj} FIRST.
+# PBR 3D studio prompt suffixes (keep clean isolated white backdrop on cutouts so alpha segmentation stays razor sharp).
 STYLE_SUFFIX = (
-    "single centered isolated object on pure solid flat stark white background, wide blank empty margin, "
-    "clean 2D vector illustration, bold black ink outlines, flat cel shading, vibrant colors, no border"
+    "single centered isolated 3D object on pure solid flat stark white background, wide blank empty margin, "
+    "Blender Octane 3D render, PBR materials, subtle subsurface scattering, soft studio rim light, ambient occlusion, no border"
 )
 PLATE_STYLE_SUFFIX = (
     "3D animated science-explainer miniature tabletop diorama, dark charcoal-grey matte ground with faint thin white grid lines, "
-    "crisp white outline edges, one saturated focal subject, soft studio top light, ambient occlusion, shallow depth of field, zero text"
+    "volumetric rim light, soft shadows, subsurface scattering, PBR textures, shallow depth of field, one saturated focal subject, zero text"
 )
 CHAR_SHEET_SUFFIX = (
     "character turnaround reference sheet, front view and three-quarter view full body, neutral pose, plain solid dark grey background, "
-    "bold consistent outfit color, clean stylized cel-shaded figure, soft studio lighting"
+    "bold consistent outfit color, stylized 3D PBR clay character, subsurface skin sheen, soft studio lighting"
 )
 NEGATIVE_PROMPT = (
-    "photorealistic, 3d render, photo, gray background, dark background, radial gradient, vignette, "
+    "flat 2d sticker, clipart, gray background, dark background, radial gradient, vignette, "
     "circular badge, round frame, square border, ornate frame, picture frame, polaroid border, border, tabletop, drop shadow, text, watermark, collage, cropped"
 )
 PLATE_NEGATIVE_PROMPT = (

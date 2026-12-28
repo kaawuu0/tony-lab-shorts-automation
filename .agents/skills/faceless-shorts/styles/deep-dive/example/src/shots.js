@@ -1,136 +1,301 @@
-// WHAT HAPPENS IF YOU HOLD YOUR BREATH? : the shot list (Deep Dive 3D example).
-// A shot: { id, at, note, draw(lt, d, t, blit) } : render the 3D frame with E.render(...), call blit() to put it on the
-// 2D canvas, then draw 2D overlays (labels, pills). The camera moves in EVERY shot. Times come from the voice:
-// cut(i) = just before line i, Wd('word', i) = when that word is said.
+// Deep Dive V6 Showcase: Real 3D Three.js PBR + 12-Pass Realism (HDRI, Procedural Normal/Roughness/AO,
+// Volumetric Cones, Subsurface Organs, CT Scanner Rig, Acoustic Wave Pulses, ACES Grading & DOF).
+// Pure time functions of (lt, d, t) so multi-worker headless Chrome renders are frame-exact.
 import * as THREE from 'three';
-import { ctx, W, H, clamp, lerp, seg, eo, eio, eob } from './core/lib.js';
-import { L, Wd, T } from './core/timing.js';
+import { C, IS_WIDE, SAFE, clamp, lerp, seg, eo, eob } from './core/lib.js';
 import { camera } from './core/engine.js';
+import * as PBR from './core/pbr.js';
+import * as FX3D from './core/fx3d.js';
+import * as Props3D from './core/props3d.js';
 import { Human } from './core/human.js';
 import * as SETS from './core/sets.js';
-import { label, pill, warning, blackout } from './core/look2d.js';
-
-const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
-const lerpV = (a, b, k) => a.clone().lerp(b, k);
-function screen(p, cam) { const v = p.clone().project(cam); return [(v.x + 1) / 2 * W, (1 - v.y) / 2 * H]; }
+import * as K2D from './core/look2d.js';
+import { L, Le, Wd } from './core/timing.js';
 
 export function buildShots(E) {
-  const S = [], CUES = [], add = (o) => (S.push(o), o), cue = (t, type, o = {}) => CUES.push({ t: +t.toFixed(3), type, ...o });
-  const cut = (i) => (i === 0 ? 0 : L(i) - 0.08);
-  const cam = camera(30);
-  const KLOOK = { aperture: 0.003, maxblur: 0.01, bloom: 0.2 }, XLOOK = { aperture: 0.0015, bloom: 0.55, bloomThreshold: 0.4, vignette: 0.45 }, VLOOK = { aperture: 0.005, maxblur: 0.012, bloom: 0.6, bloomThreshold: 0.5, focus: 3.2 };
+  const S = [], CUES = [];
+  const add = (o) => (S.push(o), o);
+  const cue = (t, type, o = {}) => CUES.push({ t: +(Number(t) || 0).toFixed(3), type, ...o });
+  const cut = (i) => (i <= 0 ? 0 : Math.max(0, L(i) - 0.08));
+  const cam = camera(IS_WIDE ? 38 : 30);
 
-  // ── the world ──────────────────────────────────────────────────────────
-  const K = SETS.kitchen(E), hero = new Human({}); hero.group.position.set(0.1, 0, -0.6); K.scene.add(hero.group);
-  const X = SETS.xrayStage(E), xh = new Human({}), xmat = SETS.xrayMaterial(); xh.setBodyMaterial(xmat); const I = SETS.insides(); xh.spine.add(I.group); X.scene.add(xh.group);
-  const VS = SETS.vessel(E);
-  const CYAN = new THREE.Color('#4FD1E8'), RED = new THREE.Color('#FF3B3B');
-  const chest = (h, k) => h.parts[0].scale.set(1 + 0.03 * k, 1 + 0.012 * k, 1 + 0.08 * k);          // inhale 0..1
-  const lungs = (k) => I.lungs.forEach((l) => l.scale.set(1 + 0.12 * k, 1 + 0.1 * k, 1 + 0.12 * k));
-  const reset = () => { hero.pose({}); chest(hero, 0); xh.pose({}); chest(xh, 0); lungs(0); I.heart.scale.setScalar(1); xmat.uniforms.uCol.value.copy(CYAN); };
-  const kitchenRender = (focus, extra = {}) => E.render(K.scene, cam, { ...KLOOK, focus, ...extra });
-  const FACE = V3(0.1, 1.68, -0.6);
+  // ── 1. Warm Kitchen Scene + Hero ──
+  const kObj = SETS.kitchen(E);
+  const hero = new Human({ scale: 0.96 });
+  hero.group.position.set(0.05, 0.0, 0.05);
+  kObj.scene.add(hero.group);
+  const kWaves = FX3D.wavePulses({ count: 3, color: '#FFD43B', maxRadius: 0.32, spreadZ: 0.48 });
+  kWaves.group.position.set(0.05, 1.24, 0.16);
+  kObj.scene.add(kWaves.group);
 
-  // 1 · HOOK: deep breath in, then hold (face close-up, camera pushing in)
-  { const st = cut(0);
-    add({ id: 'S01', at: st, note: 'face close-up: big inhale, then hold, wide eyes', draw(lt, d, t, blit) {
-      reset(); const k = eo(seg(lt, 0.1, 1.1));
-      hero.pose({ head: [-8 * k + 6 * seg(lt, 1.1, 1.6), 4, 0], spine: [-3 * k, 0, 0], lid: lerp(0, -0.35, k), look: [0, -4 * k], shL: [5, 0, 6 + 4 * k], shR: [5, 0, 6 + 4 * k] }); chest(hero, k);
-      cam.position.copy(lerpV(V3(0.42, 1.72, 0.45), V3(0.3, 1.7, 0.12), eio(lt / d))); cam.lookAt(FACE); kitchenRender(cam.position.distanceTo(FACE)); blit();
-    } });
-    cue(st + 0.12, 'inhale', { dur: 1.0 }); }
+  // ── 2. X-Ray Diagnostic Stage + CT Scanner Ring + Insides (SSS Organs) ──
+  const xObj = SETS.xrayStage(E);
+  const xHuman = new Human({ scale: 0.96 });
+  xHuman.setBodyMaterial(SETS.xrayMaterial('#4FD1E8', 1.15));
+  const org = SETS.insides();
+  xHuman.spine.add(org.group);
+  xObj.scene.add(xHuman.group);
+  const scanner = Props3D.scannerRig({ ringCol: '#38B8CE', beamCol: '#5AE8FF' });
+  scanner.group.scale.setScalar(0.88);
+  scanner.group.position.set(0, 0.16, -0.26);
+  xObj.scene.add(scanner.group);
+  const xWaves = FX3D.wavePulses({ count: 4, color: '#4FD1E8', maxRadius: 0.38, spreadZ: 0.56 });
+  xWaves.group.position.set(0.02, 1.24, 0.1);
+  xObj.scene.add(xWaves.group);
 
-  // 2 · the first 30 seconds: nothing much (medium shot, orbit, a timer counts up)
-  { const st = cut(1);
-    add({ id: 'S02', at: st, note: 'medium shot orbit, timer 0:00 to 0:30', draw(lt, d, t, blit) {
-      reset(); hero.pose({ head: [2, -6 + Math.sin(lt * 2) * 3, 0], lid: -0.15, look: [6, 0] }); chest(hero, 1); hero.group.position.y = Math.sin(lt * 3) * 0.003;
-      const a = lerp(0.55, 0.2, eio(lt / d)); cam.position.set(0.1 + Math.sin(a) * 2.1, 1.45, -0.6 + Math.cos(a) * 2.1); cam.lookAt(0.1, 1.25, -0.6); kitchenRender(2.1); blit();
-      const s = Math.round(30 * clamp(lt / (d * 0.85))); pill(`0:${String(s).padStart(2, '0')}`, 540, 1180, eob(seg(lt, 0, 0.25)), '#FFD43B', 'rgba(12,14,20,0.8)', 74);
-    } });
-    cue(st, 'whoosh'); cue(st + 0.05, 'pop', { gain: 0.6 }); }
+  // ── 3. Macro Blood Vessel Tunnel (PBR Organic Endothelium + Subsurface RBCs + CO2 Bubbles) ──
+  const vObj = SETS.vessel(E);
+  const vCellsParticles = FX3D.particleSystem({
+    count: 100, mode: 'bubbles', color: '#8AE8FF', size: 0.022,
+    spread: [2.2, 2.2, 16.0], center: [0, 0, -8.0], speed: 0.9,
+  });
+  vObj.scene.add(vCellsParticles.points);
 
-  // 3 · lungs are full (x-ray) …
-  const blood = Wd('blood', 2) - 0.08;
-  { const st = cut(2);
-    add({ id: 'S03', at: st, note: 'x-ray chest, lungs full', draw(lt, d, t, blit) {
-      reset(); lungs(1 + Math.sin(lt * 3) * 0.05); chest(xh, 1); xh.pose({ head: [4, -6, 0] });
-      cam.position.copy(lerpV(V3(0.55, 1.5, 1.6), V3(0.3, 1.42, 1.1), eio(lt / d))); cam.lookAt(0, 1.33, 0); E.render(X.scene, cam, { ...XLOOK, focus: cam.position.distanceTo(V3(0, 1.33, 0)) }); blit();
-      const [lx, ly] = screen(V3(0.1, 1.42, 0.05), cam); label('LUNGS: FULL', 760, 520, lx, ly, eob(seg(lt, 0.2, 0.45)));
-    } });
-    cue(st, 'whoosh'); cue(st + 0.25, 'pop', { gain: 0.5 }); }
-  // … and your blood is still full of oxygen (macro, bright red cells)
-  add({ id: 'S04', at: blood, note: 'blood vessel, bright red cells, OXYGEN pill', draw(lt, d, t, blit) {
-    VS.update(t, -lt * 1.6, 0, 0); cam.position.set(0, 0, -lt * 1.6); cam.lookAt(0.15, -0.08, -lt * 1.6 - 5); E.render(VS.scene, cam, VLOOK); blit();
-    pill('OXYGEN ✓', 540, 330, eob(seg(lt, 0.15, 0.4)), '#7CF29A');
-  } });
-  cue(blood, 'whoosh'); cue(blood, 'slide', { dur: cut(3) - blood, gain: 0.5 });
+  // ── 4. Dark Studio Plinth + Neural Shutdown + Synaptic Backdrop ──
+  const plObj = Props3D.studioPlinth(E, { color: '#08101C', floorPreset: 'tarmac', beamColor: '#FF4D5E' });
+  const nHuman = new Human({ scale: 0.92, shirt: '#2E4F7E' });
+  nHuman.group.position.set(IS_WIDE ? -0.45 : -0.18, 0.18, 0.05);
+  plObj.scene.add(nHuman.group);
+  const neuronProp = Props3D.billboardProp('human_neuron_synapse', {
+    height: IS_WIDE ? 1.1 : 0.88,
+    pos: IS_WIDE ? [0.68, 1.32, 0.02] : [0.32, 1.48, -0.28],
+    rimCol: '#FF5E78',
+  });
+  plObj.scene.add(neuronProp);
+  const plSparks = FX3D.particleSystem({
+    count: 110, mode: 'sparks', color: '#FF6B7D', size: 0.022,
+    spread: [2.8, 2.2, 2.4], center: [0, 1.2, 0], speed: 0.85,
+  });
+  plObj.scene.add(plSparks.points);
 
-  // 5 · carbon dioxide builds up (bubbles fill the vessel, cells darken)
-  { const st = cut(3);
-    add({ id: 'S05', at: st, note: 'CO2 bubbles fill the vessel, cells darken', draw(lt, d, t, blit) {
-      const k = eio(clamp(lt / d)); VS.update(t, -lt * 1.2, 0.15 + 0.85 * k, 0.45 * k);
-      cam.position.set(Math.sin(lt) * 0.1, 0, -lt * 1.2); cam.lookAt(0.1, -0.05, -lt * 1.2 - 5); E.render(VS.scene, cam, VLOOK); blit();
-      pill('CO₂ ↑', 540, 330, eob(seg(lt, 0.1, 0.35)) * (1 + 0.06 * Math.sin(lt * 8)), '#C9D6DD');
-    } });
-    cue(st, 'whoosh'); cue(st + 0.1, 'bubbles', { dur: cut(4) - st }); }
+  // ── 5. Deep Ocean Underwater Caution Stage (Volumetric Blue Shafts + Rising Bubbles + Floating Figure) ──
+  const uScene = new THREE.Scene();
+  uScene.environment = E.setEnvMood ? E.setEnvMood('ocean') : E.envMap;
+  uScene.environmentIntensity = 0.65;
+  uScene.background = new THREE.Color('#041828');
+  uScene.fog = new THREE.FogExp2('#041828', 0.14);
+  const uFloor = FX3D.texturedFloor({ preset: 'rock', color: '#1B4965', size: 20, repeat: [6, 6], roughness: 0.78, metalness: 0.05, clearcoat: 0.0 });
+  uScene.add(uFloor);
+  uScene.add(new THREE.HemisphereLight('#5AC8FA', '#020B14', 0.85));
+  const uSun = new THREE.DirectionalLight('#84E2FF', 3.0);
+  uSun.position.set(1.2, 5.0, 2.0);
+  uSun.castShadow = true;
+  uScene.add(uSun);
+  const uShaft1 = FX3D.lightCone({ color: '#4FD1E8', radiusTop: 0.35, radiusBottom: 1.55, height: 4.5, opacity: 0.22, pos: [0.0, 3.8, -0.5], rot: [0.08, 0, 0.12] });
+  const uShaft2 = FX3D.lightCone({ color: '#2B8BE8', radiusTop: 0.22, radiusBottom: 1.2, height: 4.2, opacity: 0.16, pos: [-0.9, 3.6, -1.2], rot: [0.1, 0, -0.15] });
+  uScene.add(uShaft1, uShaft2);
+  const uHuman = new Human({ scale: 0.9 });
+  uHuman.group.position.set(0, 0.45, 0);
+  uScene.add(uHuman.group);
+  const uBubbles = FX3D.particleSystem({
+    count: 160, mode: 'bubbles', color: '#8EE8FF', size: 0.025,
+    spread: [3.2, 3.2, 3.0], center: [0, 1.35, 0], speed: 0.95,
+  });
+  uScene.add(uBubbles.points);
 
-  // 6 · that's what makes you desperate (x-ray turns red, alarm)
-  { const st = cut(4);
-    add({ id: 'S06', at: st, note: 'x-ray body pulses red: CO2 alarm', draw(lt, d, t, blit) {
-      reset(); chest(xh, 1); lungs(1); const p = 0.5 + 0.5 * Math.sin(lt * 7); xmat.uniforms.uCol.value.copy(CYAN).lerp(RED, clamp(lt / 0.8) * (0.55 + 0.45 * p));
-      xh.pose({ head: [-4, 10 * Math.sin(lt * 1.3), 0], spine: [0, 0, Math.sin(lt * 9) * 1.2], lid: -0.4 });
-      cam.position.copy(lerpV(V3(-0.4, 1.6, 1.9), V3(-0.15, 1.6, 1.25), eio(lt / d))); cam.lookAt(0, 1.45, 0); E.render(X.scene, cam, { ...XLOOK, bloom: 0.75, focus: cam.position.distanceTo(V3(0, 1.45, 0)) }); blit();
-      pill('CO₂ ALARM', 540, 1200, eob(seg(lt, 0.2, 0.45)), '#FF5A5A');
-    } });
-    cue(st, 'whoosh'); cue(st + 0.2, 'alarm', { dur: cut(5) - st - 0.2 }); }
+  // ── Shot 1: Kitchen Hook — Holding Your Breath (0.00 -> cut(2)) ──
+  cue(0.02, 'whoosh', { gain: 0.74 });
+  add({
+    id: 'S01',
+    at: 0,
+    trans: 'cut',
+    note: 'Warm kitchen volumetric shaft — holding breath',
+    draw(lt, d, t, blit) {
+      const p = seg(lt, 0, d);
+      const blink = Math.exp(-Math.pow((t - 2.35) / 0.08, 2));
+      hero.pose({
+        spine: [2, -8, 0],
+        head: [-3, 6, 0],
+        shL: [14, 0, 10], elL: 24,
+        shR: [62 * eo(seg(lt, 0.1, 0.7)), -22, 12], elR: 88 * eo(seg(lt, 0.1, 0.7)),
+        lid: blink,
+        look: [4 * Math.sin(t * 1.2), 2],
+      });
+      kWaves.group.visible = t < L(1);
+      kWaves.update(t);
+      kObj.update(t);
+      cam.position.set(0.52 - p * 0.36, 1.54 - p * 0.12, (IS_WIDE ? 2.8 : 3.25) - p * 0.45);
+      cam.lookAt(0.04, 1.28, 0);
+      E.render(kObj.scene, cam, { focus: 2.8, aperture: 0.0022, bloom: 0.34, warm: 0.07, contrast: 1.08, t });
+      blit();
+      K2D.pill('HOLD BREATH', SAFE.cx, 152, clamp(lt / 0.22, 0.2, 1), C.white, 'rgba(12,18,28,0.84)', IS_WIDE ? 44 : 48);
+    },
+  });
+  cue(Wd('hold', 0), 'inhale', { gain: 0.65 });
 
-  // 7 · diaphragm twitches (3/4 x-ray, lungs jerk)
-  { const st = cut(5), P = 0.62, twitch = (lt) => { const c = (lt - 0.25) % P; return lt < 0.25 ? 0 : Math.exp(-c * 14) * (c >= 0 ? 1 : 0); };
-    add({ id: 'S07', at: st, note: 'diaphragm spasms: lungs jerk, body jolts', draw(lt, d, t, blit) {
-      reset(); const j = twitch(lt); chest(xh, 1 + j * 0.8); lungs(1 + j * 1.2); xmat.uniforms.uCol.value.copy(CYAN).lerp(RED, 0.25);
-      xh.pose({ spine: [6 * j, 0, 0], head: [4 * j, -15, 0], lid: -0.3 });
-      cam.position.copy(lerpV(V3(1.25, 1.35, 1.05), V3(0.95, 1.3, 0.8), eio(lt / d))); cam.lookAt(0, 1.25, 0); E.render(X.scene, cam, { ...XLOOK, focus: cam.position.distanceTo(V3(0, 1.25, 0)) }); blit();
-      const [lx, ly] = screen(V3(0.02, 1.2, 0.08), cam); label('DIAPHRAGM', 330, 1150, lx, ly, eob(seg(lt, 0.3, 0.55)));
-    } });
-    cue(st, 'whoosh'); for (let k = 0; st + 0.25 + k * P < cut(6); k++) cue(st + 0.25 + k * P, 'thud', { gain: 0.45 }); }
+  // ── Shot 2: X-Ray + CT Scanner Ring — Lungs Full of Oxygen (cut(2) -> cut(3)) ──
+  {
+    const st = cut(2);
+    cue(st, 'laser', { gain: 0.68 });
+    add({
+      id: 'S02',
+      at: st,
+      trans: 'xrayScan',
+      note: 'Diagnostic X-ray gantry & subsurface lungs full of oxygen',
+      draw(lt, d, t, blit) {
+        const p = seg(lt, 0, d);
+        xHuman.group.rotation.y = Math.sin(t * 0.55) * 0.14;
+        xHuman.pose({ spine: [3, -4, 0], shL: [12, 0, 14], elL: 24, shR: [14, 0, 14], elR: 26 });
+        const pulse = 1 + Math.sin(t * 4.5) * 0.06;
+        org.heart.scale.setScalar(pulse);
+        const breath = 1.08 + Math.sin(t * 1.4) * 0.04;
+        org.lungs.forEach((l) => l.scale.set(breath, 1, breath));
+        scanner.update(t);
+        xWaves.update(t);
+        xObj.update(t);
+        cam.position.set(-0.32 + p * 0.48, 1.42 - p * 0.08, (IS_WIDE ? 2.85 : 3.35) - p * 0.45);
+        cam.lookAt(0, 1.24, 0);
+        E.render(xObj.scene, cam, { focus: 2.9, aperture: 0.0022, bloom: 0.4, warm: -0.02, contrast: 1.09, t });
+        blit();
+        K2D.pill('LUNGS FULL', SAFE.cx, 152, clamp(lt / 0.22, 0.2, 1), '#8CE8FF', 'rgba(8,18,32,0.86)', IS_WIDE ? 44 : 48);
+      },
+    });
+  }
 
-  // 8 · the heart slows (heart close-up, beats spreading out)
-  { const st = cut(6), end = cut(7), beats = []; let bt = 0.15, gap = 0.5; while (st + bt < end) { beats.push(bt); bt += gap; gap = Math.min(1.05, gap * 1.18); }
-    const pulse = (lt) => beats.reduce((a, b) => Math.max(a, lt >= b ? Math.exp(-(lt - b) * 9) : 0), 0);
-    add({ id: 'S08', at: st, note: 'heart close-up, beats slow down', draw(lt, d, t, blit) {
-      reset(); chest(xh, 1); lungs(1); const p = pulse(lt); I.heart.scale.setScalar(1 + p * 0.16); I.heart.material.emissiveIntensity = 0.18 + p * 0.8;
-      const H0 = V3(0.025, 1.41, 0.07); cam.position.copy(lerpV(V3(0.25, 1.48, 0.62), V3(0.12, 1.44, 0.42), eio(lt / d))); cam.lookAt(H0); E.render(X.scene, cam, { ...XLOOK, bloom: 0.6, focus: cam.position.distanceTo(H0), aperture: 0.004 }); blit();
-      pill('HEART RATE ↓', 540, 330, eob(seg(lt, 0.2, 0.45)), '#FF8A8A');
-    } });
-    cue(st, 'whoosh'); beats.forEach((b) => cue(st + b, 'heartbeat')); }
+  // ── Shot 3: Macro Blood Vessel — CO2 Surge & Venous Darkening (cut(3) -> cut(5)) ──
+  {
+    const st = cut(3);
+    cue(st, 'whoosh', { gain: 0.64 });
+    cue(Wd('desperate', 4), 'heartbeat', { gain: 0.8 });
+    add({
+      id: 'S03',
+      at: st,
+      trans: 'zoomThrough',
+      note: 'Blood vessel flythrough with rising CO2 bubbles',
+      draw(lt, d, t, blit) {
+        const flyZ = -lt * 1.65;
+        const co2 = seg(t, L(3), Le(4));
+        const dark = seg(t, L(3) + 0.6, Le(4));
+        vObj.update(t, flyZ, co2, dark);
+        vCellsParticles.points.position.z = flyZ;
+        vCellsParticles.update(t);
+        cam.position.set(Math.sin(t * 0.9) * 0.16, Math.cos(t * 0.7) * 0.1, flyZ);
+        cam.lookAt(0, 0, flyZ - 3.0);
+        E.render(vObj.scene, cam, { focus: 2.2, aperture: 0.0026, bloom: 0.4, warm: 0.06, contrast: 1.11, motionBlur: 0.35, t });
+        blit();
+        K2D.pill('CO2 RISES', SAFE.cx, 152, clamp(lt / 0.22, 0.2, 1), '#FFD43B', 'rgba(32,10,14,0.86)', IS_WIDE ? 44 : 48);
+      },
+    });
+  }
 
-  // 9 · the brain switches you off (face, eyes close, fade to black)
-  { const st = cut(7), off = Wd('switches', 7) - st;
-    add({ id: 'S09', at: st, note: 'face: eyes close, head drops, blackout', draw(lt, d, t, blit) {
-      reset(); const k = eio(seg(lt, off - 0.4, d)); chest(hero, 1 - k * 0.5);
-      hero.pose({ head: [12 * k, -4, 6 * k], spine: [5 * k, 0, 2 * k], lid: lerp(-0.1, 1.05, k), look: [0, 6 * k] });
-      cam.position.copy(lerpV(V3(-0.25, 1.7, 0.2), V3(-0.18, 1.62, 0.0), eio(lt / d))); cam.up.set(Math.sin(k * 0.12), 1, 0); cam.lookAt(V3(0.1, 1.64 - 0.05 * k, -0.6)); kitchenRender(0.75, { aperture: 0.004 }); cam.up.set(0, 1, 0); blit();
-      blackout(seg(lt, off, d));
-    } });
-    cue(st + off, 'slide', { dur: 1.2, gain: 0.5 }); }
+  // ── Shot 4: X-Ray Torso — Diaphragm Spasm & Slowing Heartbeat (cut(5) -> cut(7)) ──
+  {
+    const st = cut(5);
+    cue(st, 'thud', { gain: 0.72 });
+    cue(Wd('heart', 6), 'heartbeat', { gain: 0.75 });
+    add({
+      id: 'S04',
+      at: st,
+      trans: 'whip',
+      note: 'Torso X-ray: diaphragm spasm and bradycardia reflex',
+      draw(lt, d, t, blit) {
+        const p = seg(lt, 0, d);
+        const spasm = t < L(6) ? Math.sin(t * 16.0) * 0.04 : 0;
+        const bpmPhase = t < L(6) ? t * 4.8 : t * 2.4;
+        const hBeat = 1 + Math.pow(Math.max(0, Math.sin(bpmPhase)), 6) * 0.16;
+        org.heart.scale.setScalar(hBeat);
+        org.stomach.position.y = 0.14 + spasm;
+        xHuman.group.rotation.y = Math.sin(t * 0.45) * 0.1;
+        xHuman.pose({ spine: [4 + spasm * 90, 0, 0], shL: [18, 0, 12], elL: 34, shR: [18, 0, 12], elR: 34 });
+        scanner.update(t);
+        xWaves.update(t);
+        xObj.update(t);
+        cam.position.set(0.68 - p * 0.14, 1.34 - p * 0.08, (IS_WIDE ? 2.15 : 2.45) - p * 0.25);
+        cam.lookAt(0, 1.24, 0);
+        E.render(xObj.scene, cam, { focus: 2.35, aperture: 0.0024, bloom: 0.42, warm: -0.02, contrast: 1.09, t });
+        blit();
+        K2D.pill('DIAPHRAGM SPASM', SAFE.cx, 152, clamp(lt / 0.22, 0.2, 1), '#FFD43B', 'rgba(10,16,28,0.86)', IS_WIDE ? 44 : 46);
+      },
+    });
+  }
 
-  // 10 · you pass out, and breathing restarts on its own (dark → x-ray lungs inflate)
-  { const st = cut(8), br = Wd('breathing', 8) - st;
-    add({ id: 'S10', at: st, note: 'from black: lungs inflate by themselves', draw(lt, d, t, blit) {
-      reset(); const on = seg(lt, 0.3, br), cyc = lt > br ? 0.5 - 0.5 * Math.cos((lt - br) * 3.2) : 0; lungs(0.2 + cyc * 1.1); chest(xh, cyc); xh.pose({ head: [10, 0, 4], lid: 1 });
-      cam.position.copy(lerpV(V3(0, 1.4, 1.4), V3(0.05, 1.38, 1.05), eio(lt / d))); cam.lookAt(0, 1.33, 0); E.render(X.scene, cam, { ...XLOOK, exposure: 0.15 + 0.85 * on, focus: cam.position.distanceTo(V3(0, 1.33, 0)) }); blit();
-      label('AUTOMATIC', 780, 560, ...screen(V3(0.1, 1.4, 0.05), cam), lt > br ? eob(seg(lt, br, br + 0.3)) : 0);
-    } });
-    cue(st + br, 'inhale', { dur: 1.0 }); cue(st + br + 1.6, 'inhale', { dur: 1.0, gain: 0.7 }); }
+  // ── Shot 5: Studio Plinth Neural Shutoff + Blackout Transition (cut(7) -> cut(8)) ──
+  {
+    const st = cut(7);
+    cue(st, 'whoosh', { gain: 0.65 });
+    cue(Wd('switches', 7), 'thud', { gain: 0.85 });
+    add({
+      id: 'S05',
+      at: st,
+      trans: 'whip',
+      note: 'Studio plinth neural cutoff & vision blackout',
+      draw(lt, d, t, blit) {
+        const p = seg(lt, 0, d);
+        const drop = eob(seg(t, Wd('switches', 7) - 0.1, Le(7)));
+        nHuman.pose({
+          spine: [lerp(2, 16, drop), -6, 0],
+          head: [lerp(-2, 22, drop), 4, 0],
+          shL: [10, 0, 8], elL: 16,
+          shR: [10, 0, 8], elR: 16,
+          lid: drop,
+        });
+        neuronProp.rotation.y = Math.sin(t * 1.1) * 0.22;
+        plSparks.update(t);
+        cam.position.set(Math.sin(t * 0.4) * 0.28, 1.54 - p * 0.1, (IS_WIDE ? 2.8 : 3.35) - p * 0.35);
+        cam.lookAt(0, 1.28, 0);
+        E.render(plObj.scene, cam, { focus: 2.9, aperture: 0.0022, bloom: 0.4, warm: 0.02, contrast: 1.1, t });
+        blit();
+        const irisK = seg(t, Wd('switches', 7) - 0.05, Le(7) + 0.05);
+        if (irisK > 0.01) K2D.blackout(irisK * 0.92);
+        K2D.pill('BRAIN SHUTOFF', SAFE.cx, 152, clamp(lt / 0.22, 0.2, 1), C.white, 'rgba(30,10,16,0.88)', IS_WIDE ? 44 : 48);
+      },
+    });
+  }
 
-  // 11 · never underwater (back in the kitchen, he looks at us; warning)
-  { const st = cut(9);
-    add({ id: 'S11', at: st, note: 'hero looks at camera, warning sign', draw(lt, d, t, blit) {
-      reset(); hero.pose({ head: [-2, 0, 0], lid: 0.05, look: [0, 0] }); chest(hero, 0.3);
-      cam.position.copy(lerpV(V3(0.0, 1.62, 0.9), V3(0.05, 1.64, 0.55), eio(lt / d))); cam.lookAt(0.1, 1.6, -0.6); kitchenRender(cam.position.distanceTo(FACE)); blit();
-      warning(540, 1150, eob(seg(lt, 0.25, 0.55)) * 0.95);
-    } });
-    cue(st, 'whoosh'); cue(st + 0.25, 'slam', { gain: 0.7 }); }
+  // ── Shot 6: Recovery & Never Underwater Caution (cut(8) -> end) ──
+  {
+    const st = cut(8);
+    cue(st, 'chime', { gain: 0.6 });
+    cue(Wd('never', 9), 'subDrop', { gain: 0.78 });
+    add({
+      id: 'S06',
+      at: st,
+      trans: 'cut',
+      note: 'Autonomous breathing reset & deep ocean blackout danger',
+      draw(lt, d, t, blit) {
+        const isWarn = t >= L(9);
+        if (!isWarn) {
+          const p = seg(lt, 0, Math.max(0.5, L(9) - st));
+          const wake = clamp((t - st) / 0.45);
+          const inhale = 1.0 + 0.16 * Math.sin(t * 3.8);
+          org.lungs.forEach((l) => l.scale.set(inhale, 1, inhale));
+          xHuman.group.rotation.y = Math.sin(t * 0.5) * 0.12;
+          xHuman.pose({ spine: [lerp(14, 0, wake), 0, 0], shL: [10, 0, 12], elL: 20, shR: [10, 0, 12], elR: 20 });
+          scanner.update(t);
+          xWaves.update(t);
+          xObj.update(t);
+          cam.position.set(-0.62 + p * 0.25, 1.38, (IS_WIDE ? 2.45 : 2.85) - p * 0.25);
+          cam.lookAt(0, 1.24, 0);
+          E.render(xObj.scene, cam, { focus: 2.7, aperture: 0.0022, bloom: 0.38, warm: 0.0, contrast: 1.08, t });
+          blit();
+          if (wake < 1) K2D.blackout((1 - wake) * 0.85);
+          K2D.pill('AUTO BREATHING', SAFE.cx, 152, clamp(lt / 0.22, 0.2, 1), '#5AE8FF', 'rgba(8,18,32,0.86)', IS_WIDE ? 44 : 46);
+        } else {
+          const wl = seg(t, L(9), Le(9));
+          uHuman.group.position.y = 0.45 + Math.sin(t * 1.8) * 0.06;
+          uHuman.pose({
+            spine: [14, Math.sin(t * 0.9) * 8, 5],
+            head: [18, 0, -4],
+            shL: [-28, 0, 32], elL: 22,
+            shR: [-22, 0, 28], elR: 28,
+            hipL: [-12, 0, 8], knL: 25,
+            hipR: [14, 0, 6], knR: 20,
+            lid: 0.85,
+          });
+          uBubbles.update(t);
+          cam.position.set(Math.sin(t * 0.5) * 0.45, 1.62 - wl * 0.14, (IS_WIDE ? 2.9 : 3.35) - wl * 0.45);
+          cam.lookAt(0, 1.32, 0);
+          E.render(uScene, cam, { focus: 3.0, aperture: 0.0024, bloom: 0.36, warm: -0.05, contrast: 1.1, t });
+          blit();
+          const warnPop = eob(clamp((t - Wd('never', 9)) / 0.24));
+          if (warnPop > 0.02) {
+            K2D.warning(SAFE.cx, IS_WIDE ? 420 : 520, lerp(0.2, IS_WIDE ? 0.92 : 1.05, warnPop));
+          }
+          K2D.pill('NEVER UNDERWATER', SAFE.cx, 152, 1, C.white, '#B81018', IS_WIDE ? 44 : 46);
+        }
+      },
+    });
+  }
 
   return { shots: S, cues: CUES };
 }

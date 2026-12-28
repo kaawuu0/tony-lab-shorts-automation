@@ -27,13 +27,15 @@ Example: `example/` = **WHAT HAPPENS IF YOU HOLD YOUR BREATH?** (37 s, 11 shots)
 ## 3. Engine map (`example/src/`)
 | file | gives you |
 |---|---|
-| `core/engine.js` | `makeEngine(canvas, { w, h, samples })` → `E.render(scene, cam, look)`: ACES tone, soft shadows, room environment light, depth of field, bloom, vignette + grain. `look = { focus, aperture, maxblur, bloom, bloomThreshold, exposure, vignette, grain, warm }`. `lightRig(scene, {...})`, `camera(fov)` |
-| `core/sdf.js` | sculpting: `sphere, ellipsoid, capsule, rbox, torus, smin/smax/ssub, noise3`, `mesh(sdf, bounds, step, colorFn)` (surface nets → smooth BufferGeometry with vertex colours). Use it for any new organ, prop or set piece so everything shares the soft clay look |
-| `core/human.js` | `new Human(look)`: `.group` (feet at y 0, faces +z), `.pose({ spine, head, shL, elL, shR, elR, hipL, knL, hipR, knR, lid, look })` (degrees; lid -0.4 wide … 1 closed), `.walk(phase, amt)`, `.setBodyMaterial(m)` (x-ray), `.parts[0]` = torso (scale it to breathe), `.spine` (attach insides), `.hips.position.y` (sit: 0.66 + hips 88°, knees 88°) |
-| `core/sets.js` | `kitchen(E)`, `xrayStage(E)`, `vessel(E)` (`.update(t, camZ, co2, dark)`), `xrayMaterial(color)`, `insides()` → `{ group, stomach, heart, lungs }` |
-| `core/look2d.js` | 2D layer over the 3D: `caption`, `label(text, x, y, tx, ty, scale)`, `pill(text, x, y, scale, colour)`, `warning(x, y, s)`, `blackout(k)` |
-| `src/shots.js` | the per-video file. `screen(vec3, cam)` gives the 2D point of a 3D spot (aim labels at organs) |
-| `src/main.js` | renders the 3D frame into the hidden `#gl` canvas, copies it to `#cv`, then 2D + captions |
+| `core/engine.js` | `makeEngine(canvas, { w, h, samples, envMood })` → `E.render(scene, cam, look)`: ACES tone, soft shadows, studio HDRI reflections, shallow DOF, bloom, split-tone color grade, motion blur, vignette + grain (`W`, `H`, `IS_WIDE`, `SAFE`). |
+| `core/pbr.js` | `proceduralMaps(preset)` (`wood|tarmac|snow|rock|metal|skin|organic|grid|ice|resin` FBM albedo + normal + roughness + AO), `pbrMaterial`, `sssMaterial`, `createHDRIEnv`, `loadSpriteTextures`. |
+| `core/fx3d.js` | `lightCone` (volumetric beam), `scanSheet` (CT laser), `texturedFloor` (PBR reflective floor), `particleSystem` (snow/sparks/bubbles/embers/airflow), `wavePulses` (3D acoustic resonance rings). |
+| `core/props3d.js` | `studioPlinth`, `monochromeDiorama`, `scannerRig`, `turbineCutaway`, `planetOrb`, `billboardProp` (Kaggle PNG cutouts in 3D), `backdropPlate`. |
+| `core/sdf.js` | sculpting: `sphere, ellipsoid, capsule, rbox, torus, smin/smax/ssub, noise3`, `mesh(sdf, bounds, step, colorFn)`. |
+| `core/human.js` | `new Human({ skin, shirt, pants, shoes, hair, iris })`: `.pose(...)`, `.walk(phase)`, `.setBodyMaterial(m)`. |
+| `core/sets.js` | `kitchen(E)`, `xrayStage(E)`, `vessel(E)` (`.update(t, camZ, co2, dark)`), `xrayMaterial(color)`, `insides()`. |
+| `core/look2d.js` | `caption`, `label`, `pill`, `warning`, `blackout`, `stageHud`, `arrow3d`, `listX`, `pin3d`, `label3d`, `circleInset`, `mediaCard`, `handleBadge`. |
+| `src/main.js` | Renders 3D WebGL `#gl` -> `#cv`, applies `stageHud`, declarative `data/overlays.json`, and clean shadow-stroked captions. |
 
 ## 4. A shot
 ```js

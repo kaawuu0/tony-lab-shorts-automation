@@ -4,14 +4,27 @@
 //   h.setXray(true) (body becomes x-ray glass with bones + organs inside, head stays) · h.setLook(mat) (Night File looks)
 import * as THREE from 'three';
 import { sphere, ellipsoid, capsule, smin, smax, ssub, noise3, mesh, rgb } from './sdf.js';
+import { proceduralMaps } from './pbr.js';
 
 const D = THREE.MathUtils.degToRad;
 const cache = new Map();
 const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-const sstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };                                    // sculpts are reused across characters with the same look
+const sstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 function sculpt(key, f, bounds, step, color) { const k = key; if (!cache.has(k)) cache.set(k, mesh(f, bounds, step, color)); return cache.get(k); }
 
-export const SKIN_MAT = () => new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.55, sheen: 0.35, sheenRoughness: 0.7, sheenColor: new THREE.Color('#ffd6c2') });
+export const SKIN_MAT = () => {
+  const skinMaps = proceduralMaps('skin', { size: 128, repeat: [2, 2], strength: 0.45 });
+  return new THREE.MeshPhysicalMaterial({
+    vertexColors: true,
+    roughness: 0.52,
+    normalMap: skinMaps.normalMap,
+    normalScale: new THREE.Vector2(0.18, 0.18),
+    sheen: 0.45,
+    sheenRoughness: 0.62,
+    sheenColor: new THREE.Color('#ffd6c2'),
+    clearcoat: 0.08,
+  });
+};
 
 export class Human {
   constructor(o = {}) {

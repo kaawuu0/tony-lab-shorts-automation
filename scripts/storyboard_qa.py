@@ -280,6 +280,11 @@ def lint_shots_code(
             if idx < 0 or idx >= n_lines:
                 errors.append(f"Wd({word_lit!r}, {idx}) out of bounds for {n_lines} lines (0..{n_lines - 1})")
 
+    # Three.js deep-dive render guard: ensure E.render(...) is invoked when 3D APIs are used
+    is_3d_code = bool(re.search(r"\b(?:Props3D|FX3D|SETS|Human|makeEngine)\b|from\s+['\"]three['\"]|buildShots\s*\(\s*E\b", scrubbed))
+    if is_3d_code and not re.search(r"\bE\.render\s*\(", scrubbed):
+        errors.append("3D deep-dive shots.js missing E.render(scene, cam, ...) call.")
+
     return {"errors": errors, "warnings": warnings}
 
 
@@ -389,8 +394,8 @@ def lint_storyboard(
             missing_assets.append(sid)
         elif known_assets:
             for a in assets:
-                # Allow compound descriptions or kit functions prefixed with K.
-                if a.startswith("K."):
+                # Allow compound descriptions or kit / 3D engine functions
+                if a.startswith(("K.", "SETS.", "Props3D.", "FX3D.", "PBR.", "K2D.")):
                     continue
                 if _norm_asset(a) not in known_assets and len(a.split()) == 1:
                     unknown_assets.append(f"{sid}:{a}")
@@ -634,12 +639,18 @@ def validate_composition_inputs(
         for d in (proj / "data" / "props", proj / "data" / "media", *extra_props_dirs):
             known_assets |= _load_manifest_keys(Path(d))
 
-        referenced_sprites = sorted(set(re.findall(r"K\.sprite\(\s*['\"]([^'\"]+)['\"]", code)))
+        referenced_sprites = sorted(set(
+            re.findall(r"K\.sprite\(\s*['\"]([^'\"]+)['\"]", code)
+            + re.findall(r"Props3D\.billboardProp\(\s*['\"]([^'\"]+)['\"]", code)
+        ))
         missing_sprites = [s for s in referenced_sprites if _norm_asset(s) not in known_assets]
         if missing_sprites:
-            warnings.append(f"K.sprite references not found in sprite bank/curated vectors: {missing_sprites}")
+            warnings.append(f"Sprite/3D billboard references not found in sprite bank/curated vectors: {missing_sprites}")
 
-        referenced_media = sorted(set(re.findall(r"K\.mediaCard\(\s*['\"]([^'\"]+)['\"]", code)))
+        referenced_media = sorted(set(
+            re.findall(r"(?:K|K2D)\.(?:mediaCard|circleInset)\(\s*['\"]([^'\"]+)['\"]", code)
+            + re.findall(r"Props3D\.backdropPlate\(\s*['\"]([^'\"]+)['\"]", code)
+        ))
         media_keys = _load_manifest_keys(proj / "data" / "media")
         media_keys |= _load_manifest_keys(proj / "data" / "props")
         for d in (proj / "data" / "media",):
@@ -649,7 +660,7 @@ def validate_composition_inputs(
                         media_keys.add(_norm_asset(p.stem))
         missing_media = [m for m in referenced_media if _norm_asset(m) not in media_keys]
         if missing_media:
-            warnings.append(f"K.mediaCard references not found in data/media: {missing_media}")
+            warnings.append(f"Media card/plate references not found in data/media or props: {missing_media}")
 
         # Verify Wd('word', lineIdx) references
         n_lines = len(lines)

@@ -95,7 +95,7 @@ def _fmt_ts(seconds: float) -> str:
     return f"{sec // 60:02d}:{sec % 60:02d}"
 
 
-def _build_fallback_long_episode(all_past: list[str], num_chapters: int = 4, forced_topic: str = "") -> dict[str, Any]:
+def _build_fallback_long_episode(all_past: list[str], num_chapters: int = 4, forced_topic: str = "", style: str = "deep-dive") -> dict[str, Any]:
     """Deterministic multi-chapter fallback episode if discovery APIs fail."""
     picked: list[dict[str, Any]] = []
     for item in EVERGREEN_FALLBACK_TOPICS:
@@ -110,7 +110,7 @@ def _build_fallback_long_episode(all_past: list[str], num_chapters: int = 4, for
     for idx, item in enumerate(picked, start=1):
         chapters.append({
             "chapter_title": item["topic"][:34],
-            "style": "inside-out",
+            "style": style,
             "topic": item["topic"],
             "hook_question": item["hook_question"],
             "key_twist": item["key_twist"][:95],
@@ -136,6 +136,7 @@ def discover_long_episode(
     *,
     num_chapters: int = 4,
     forced_topic: str = "",
+    style: str = "deep-dive",
 ) -> dict[str, Any]:
     """Design a cohesive multi-chapter 16:9 Deep Dive episode with full history dedup & fallback."""
     all_past = all_history_topics(history)
@@ -162,7 +163,7 @@ AVOID repeating these past topics:
 Available studio props for `thumbnail_prop`: brain, heart, atom, earth, mars, sun, blackhole, {CURATED_SVG_ASSETS}
 
 Rules:
-- Every chapter MUST use style `"inside-out"` (The Tony Lab Studio V4 full-screen 1920x1080 3-layer parallax engine).
+- Every chapter MUST use style `{style!r}` (The Tony Lab full-screen 1920x1080 3D PBR / Studio engine).
 - Each chapter's `topic` and `hook_question` must smoothly advance the overarching episode without duplicating another chapter.
 - `thumbnail_hook`: 2 to 4 ALL-CAPS punchy words for the 1280x720 thumbnail (e.g., "YOUR BODY REACTS").
 - `thumbnail_prop`: ONE exact prop name from the list above matching the central mystery.
@@ -184,7 +185,7 @@ Return ONLY valid JSON:
   "chapters": [
     {{
       "chapter_title": "Short Chapter Name (<= 34 chars)",
-      "style": "inside-out",
+      "style": "{style}",
       "topic": "Specific chapter explainer topic",
       "hook_question": "Smooth narration bridge/question into this chapter",
       "key_twist": "Main surprising scientific takeaway (<= 95 chars)",
@@ -205,10 +206,10 @@ Return ONLY valid JSON:
             episode = extract_json(draft_raw)
         except Exception as exc2:
             print(f"[long-discover] NVIDIA draft failed ({exc2}); using evergreen fallback episode.", flush=True)
-            return _build_fallback_long_episode(all_past, num_chapters=num_chapters, forced_topic=forced_topic)
+            return _build_fallback_long_episode(all_past, num_chapters=num_chapters, forced_topic=forced_topic, style=style)
 
     if not isinstance(episode, dict) or not (episode.get("chapters") or []):
-        return _build_fallback_long_episode(all_past, num_chapters=num_chapters, forced_topic=forced_topic)
+        return _build_fallback_long_episode(all_past, num_chapters=num_chapters, forced_topic=forced_topic, style=style)
 
     if not forced_topic and _is_duplicate_topic(str(episode.get("episode_topic", "")), all_past):
         retry_prompt = prompt + f"\n\nIMPORTANT: {episode.get('episode_topic')!r} overlaps past videos. Pick a completely different subject!"
@@ -224,7 +225,7 @@ Return ONLY valid JSON:
 
 Ensure:
 - `chapters` has EXACTLY {num_chapters} items.
-- Every chapter's `style` is `"inside-out"`.
+- Every chapter's `style` is `{style!r}`.
 - `youtube_title` <= 62 chars, `thumbnail_hook` is 2-4 ALL-CAPS words.
 Return ONLY valid JSON matching the exact schema."""
 
@@ -251,10 +252,10 @@ Return ONLY valid JSON matching the exact schema."""
 
     chapters = [c for c in (polished.get("chapters") or episode.get("chapters") or []) if isinstance(c, dict)]
     if not chapters:
-        return _build_fallback_long_episode(all_past, num_chapters=num_chapters, forced_topic=forced_topic)
+        return _build_fallback_long_episode(all_past, num_chapters=num_chapters, forced_topic=forced_topic, style=style)
     mood = polished.get("music_mood") if polished.get("music_mood") in ALLOWED_MUSIC else "bed"
     for ch in chapters:
-        ch["style"] = "inside-out"
+        ch["style"] = style
         ch.setdefault("sources", polished.get("sources") or episode.get("sources") or [])
         if ch.get("music_mood") not in ALLOWED_MUSIC:
             ch["music_mood"] = mood
@@ -419,7 +420,9 @@ def _render_canvas_or_pillow_bumper(
     bumper_wav = stage_dir / f"bumper_{active_idx + 1:02d}.wav"
     bumper_spec = stage_dir / f"bumper_{active_idx + 1:02d}.json"
     bumper_png = stage_dir / f"bumper_{active_idx + 1:02d}.png"
-    mix_py = SKILL_DIR / "styles" / "inside-out" / "example" / "tools" / "mix.py"
+    mix_py = SKILL_DIR / "styles" / "deep-dive" / "example" / "tools" / "mix.py"
+    if not mix_py.exists():
+        mix_py = SKILL_DIR / "styles" / "inside-out" / "example" / "tools" / "mix.py"
     sting = subprocess.run([sys.executable, str(mix_py), "--bumper-sting", str(bumper_wav)], capture_output=True, text=True, check=False)
     if sting.returncode != 0 or not bumper_wav.exists() or bumper_wav.stat().st_size < 1000:
         print(f"[bumper] sting synth failed ({sting.stderr[:120]}); using silent transition bed.", flush=True)
@@ -562,6 +565,7 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(description="The Tony Lab automated 16:9 Long-Form Studio pipeline")
     parser.add_argument("--topic", default="", help="Optional fixed episode theme")
+    parser.add_argument("--style", default="deep-dive", choices=("deep-dive", "inside-out"))
     parser.add_argument("--chapters", type=int, default=4, help="Number of chapters (~40s each)")
     parser.add_argument("--privacy", default="public", choices=("public", "unlisted", "private"))
     parser.add_argument("--publish-mode", default="schedule", choices=("schedule", "immediate"))
@@ -654,7 +658,7 @@ def main() -> None:
             raise RuntimeError(f"Only {len(chapter_records)}/{len(ep.get('chapters') or [])} chapters available in {asm_dir}; need >= {min_needed}.")
     else:
         print("[long 1/5] Designing cohesive multi-chapter 16:9 US episode...", flush=True)
-        ep = discover_long_episode(history, num_chapters=args.chapters, forced_topic=args.topic)
+        ep = discover_long_episode(history, num_chapters=args.chapters, forced_topic=args.topic, style=args.style)
         ep_title = ep.get("youtube_title") or ep.get("episode_topic") or "The Tony Lab Deep Dive"
         print(f"[long-topic] {ep_title} ({len(ep['chapters'])} chapters)", flush=True)
         if args.plan_only:
@@ -823,7 +827,7 @@ def main() -> None:
             "format": "long",
             "topic": ep.get("episode_topic", ep_title),
             "title": meta["title"],
-            "style": "inside-out-16x9",
+            "style": f"{(ep.get('chapters') or [{}])[0].get('style', 'deep-dive')}-16x9",
             "music_mood": ep.get("music_mood", "bed"),
             "video_id": vid,
             "url": yt_url,

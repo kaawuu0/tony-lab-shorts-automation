@@ -289,7 +289,7 @@ class TestPhase3Tools(unittest.TestCase):
             "numpy": "numpy",
             "scipy": "scipy",
         }
-        optional_imports = {"youtube_transcript_api"}
+        optional_imports = {"youtube_transcript_api", "cv2"}
         stdlib = set(sys.stdlib_module_names)
         local = {p.stem for p in (ROOT / "scripts").glob("*.py")}
         missing: list[str] = []

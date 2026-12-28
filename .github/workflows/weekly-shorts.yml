@@ -12,11 +12,12 @@ on:
         default: ""
         type: string
       style:
-        description: "2D visual style (locked to The Tony Lab Studio V4 style)"
+        description: "Visual style (deep-dive = Real 3D Three.js PBR Cinema; inside-out = Studio V4 2D)"
         required: false
-        default: "inside-out"
+        default: "deep-dive"
         type: choice
         options:
+          - deep-dive
           - inside-out
       privacy_status:
         description: "YouTube upload privacy"
@@ -56,7 +57,7 @@ concurrency:
 jobs:
   produce-and-publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 55
 
     steps:
       - name: Checkout repository
@@ -134,11 +135,12 @@ jobs:
           KAGGLE_MODEL_SOURCES: ${{ secrets.KAGGLE_MODEL_SOURCES || '' }}
           KAGGLE_DATASET_SOURCES: ${{ secrets.KAGGLE_DATASET_SOURCES || '' }}
           TOPIC_INPUT: ${{ inputs.topic || '' }}
-          STYLE_INPUT: ${{ inputs.style || 'inside-out' }}
+          STYLE_INPUT: ${{ inputs.style || 'deep-dive' }}
           PRIVACY_INPUT: ${{ inputs.privacy_status || 'public' }}
           PUBLISH_MODE_INPUT: ${{ inputs.publish_mode || 'schedule' }}
           DRY_RUN_INPUT: ${{ inputs.dry_run || false }}
           USE_KAGGLE_INPUT: ${{ inputs.use_kaggle || false }}
+          SOFTWARE_GL: "1"
         run: |
           ARGS=(--style "$STYLE_INPUT" --privacy "$PRIVACY_INPUT" --publish-mode "$PUBLISH_MODE_INPUT" --out-dir artifacts_out)
           if [ -n "$TOPIC_INPUT" ]; then
