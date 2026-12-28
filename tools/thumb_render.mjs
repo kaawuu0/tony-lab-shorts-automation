@@ -206,28 +206,28 @@ window.renderThumb = async (hook, badge, prop, mood) => {
   const E = makeEngine(gl, { w: W, h: H, samples: 2, shadowSize: 1024, envMood: 'tonyLab' });
   const envScene = SETS.tonyLab(E);
   envScene.update(1.4);
-  // Calm background oscWall uniforms & hide distracting flask behind Tony's shoulder for crisp hero separation
+  // Keep natural crisp lab oscWall brightness & hide distracting flask behind Tony's shoulder for hero separation
   if (envScene.oscWall) {
     envScene.oscWall.traverse((o) => {
       if (o.isMesh && o.material && o.material.isShaderMaterial) {
         o.material.transparent = true;
-        if (o.material.uniforms?.uDeep) o.material.uniforms.uDeep.value.multiplyScalar(0.25);
-        if (o.material.uniforms?.uCyan) o.material.uniforms.uCyan.value.multiplyScalar(0.42);
-        if (o.material.uniforms?.uGold) o.material.uniforms.uGold.value.multiplyScalar(0.38);
+        if (o.material.uniforms?.uDeep) o.material.uniforms.uDeep.value.multiplyScalar(0.72);
+        if (o.material.uniforms?.uCyan) o.material.uniforms.uCyan.value.multiplyScalar(0.80);
+        if (o.material.uniforms?.uGold) o.material.uniforms.uGold.value.multiplyScalar(0.82);
       }
       if (o.isMesh && o.material && o.material.isMeshBasicMaterial) {
-        o.material.color.multiplyScalar(0.32);
+        o.material.color.multiplyScalar(0.72);
       }
     });
   }
   if (envScene.beakers) envScene.beakers.visible = false;
 
-  // Soft dark studio radial backdrop disc right behind hero prop so glowing rigs pop like movie posters
+  // Soft dark studio radial backdrop disc right behind hero prop so rigs separate cleanly without darkening the lab
   const scrimCv = document.createElement('canvas'); scrimCv.width = 256; scrimCv.height = 256;
   const sg = scrimCv.getContext('2d');
   const sr = sg.createRadialGradient(128, 128, 16, 128, 128, 128);
-  sr.addColorStop(0.0, 'rgba(6, 12, 22, 0.88)');
-  sr.addColorStop(0.55, 'rgba(6, 12, 22, 0.52)');
+  sr.addColorStop(0.0, 'rgba(6, 12, 22, 0.58)');
+  sr.addColorStop(0.55, 'rgba(6, 12, 22, 0.28)');
   sr.addColorStop(1.0, 'rgba(6, 12, 22, 0.0)');
   sg.fillStyle = sr; sg.fillRect(0, 0, 256, 256);
   const scrimTex = new THREE.CanvasTexture(scrimCv);
@@ -274,6 +274,12 @@ window.renderThumb = async (hook, badge, prop, mood) => {
       brow: 0.92, lid: -0.42, mouth: 'o',
     });
   }
+  // Soft directional studio fill across the lab backdrop and Tony (zero glare, no shadow crush)
+  const thumbFill = new THREE.DirectionalLight('#D8EAFF', 0.72);
+  thumbFill.position.set(-2.2, 2.4, 3.6);
+  thumbFill.target.position.set(0.35, 1.35, 0.0);
+  envScene.scene.add(thumbFill, thumbFill.target);
+
   envScene.scene.add(tony.group);
 
   const cam = new THREE.PerspectiveCamera(31, W / H, 0.05, 160);
@@ -285,10 +291,10 @@ window.renderThumb = async (hook, badge, prop, mood) => {
     maxblur: 0.005,
     bloom: 0,
     warm: 0.02,
-    contrast: 1.09,
-    shadowLift: 0.012,
-    vignette: 0.24,
-    exposure: 0.94,
+    contrast: 1.05,
+    shadowLift: 0.016,
+    vignette: 0.20,
+    exposure: 1.06,
     t: 1.4,
   });
 

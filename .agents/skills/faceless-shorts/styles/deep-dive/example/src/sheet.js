@@ -94,7 +94,7 @@ shot(b.x + 6, b.y, 232, () => {
   cam.lookAt(0.0, 1.18, -0.10);
   E.render(labObj.scene, cam, {
     focus: 3.05, aperture: 0.0014, bloom: 0,
-    warm: 0.02, contrast: 1.09, shadowLift: 0.012, exposure: 0.95, vignette: 0.24, t: 1.4,
+    warm: 0.02, contrast: 1.05, shadowLift: 0.016, exposure: 1.06, vignette: 0.20, t: 1.4,
   });
 }, () => {
   caption([{ txt: 'What' }, { txt: 'if' }, { txt: 'you' }], 540, 1500);
@@ -115,7 +115,7 @@ const castScene = new THREE.Scene();
 castScene.background = new THREE.Color('#0B1422');
 castScene.fog = new THREE.FogExp2('#0B1422', 0.065);
 castScene.environment = E2.setEnvMood ? E2.setEnvMood('tonyLab') : E2.envMap;
-castScene.environmentIntensity = 0.32;
+castScene.environmentIntensity = 0.56;
 {
   const fl = new THREE.Mesh(
     new THREE.PlaneGeometry(24, 24),
@@ -133,11 +133,11 @@ castScene.environmentIntensity = 0.32;
     castScene.add(r);
   });
   lightRig(castScene, {
-    key: '#FFE4C2', keyI: 1.85, keyPos: [2.2, 3.8, 3.8],
-    fillCol: '#A8D2FF', fillI: 0.75, fillPos: [-2.4, 2.0, 3.8],
-    rimCol: '#4FD1E8', rimI: 0.65, rimPos: [-2.5, 2.6, -2.5],
-    accentCol: '#FFD480', accentI: 0.42, accentPos: [2.6, 2.8, -2.2],
-    sky: '#88C4FF', ground: '#0E1A2A', hemiI: 0.50, shadowBox: 3.6,
+    key: '#FFE4C2', keyI: 2.65, keyPos: [2.2, 3.8, 3.8],
+    fillCol: '#A8D2FF', fillI: 1.30, fillPos: [-2.4, 2.0, 3.8],
+    rimCol: '#4FD1E8', rimI: 0.85, rimPos: [-2.5, 2.6, -2.5],
+    accentCol: '#FFD480', accentI: 0.62, accentPos: [2.6, 2.8, -2.2],
+    sky: '#88C4FF', ground: '#0E1A2A', hemiI: 0.82, shadowBox: 3.6,
   });
 }
 const cLeft = createTony({ scale: 0.96 });
@@ -164,7 +164,7 @@ const c2 = new THREE.PerspectiveCamera(32, 1280 / 860, 0.05, 100);
 c2.position.set(0, 1.05, 6.05);
 c2.lookAt(0, 0.90, 0);
 wide({ x: b.x, y: yy + 6, w: b.w, h: 256 }, () => E2.render(castScene, c2, {
-  aperture: 0, bloom: 0, exposure: 0.95, contrast: 1.09, shadowLift: 0.012, vignette: 0.24, t: 0.8,
+  aperture: 0, bloom: 0, exposure: 1.06, contrast: 1.05, shadowLift: 0.016, vignette: 0.20, t: 0.8,
 }));
 small('CANONICAL 3D TONY: POINT · PRESENT · THINK', b.x + b.w / 2, yy + 294, 'center', 13, '#A8DFEA');
 
@@ -174,12 +174,12 @@ b = panel(1260, 80, 640, 520, 3, '3D HERO RIGS');
   const s = new THREE.Scene();
   s.background = new THREE.Color('#07101D');
   s.environment = E2.setEnvMood ? E2.setEnvMood('tonyLab') : E2.envMap;
-  s.environmentIntensity = 0.34;
+  s.environmentIntensity = 0.58;
   lightRig(s, {
-    key: '#FFE8CC', keyI: 1.75, keyPos: [2.8, 3.6, 4.0],
-    fillCol: '#9CC8FF', fillI: 0.72, fillPos: [-2.8, 1.8, 3.5],
-    rimCol: '#4FD1E8', rimI: 0.65, rimPos: [-2.0, 2.5, -2.5],
-    sky: '#8AD0FF', ground: '#0A1424', hemiI: 0.48, shadowBox: 4, target: [0, 0, 0],
+    key: '#FFE8CC', keyI: 2.60, keyPos: [2.8, 3.6, 4.0],
+    fillCol: '#9CC8FF', fillI: 1.25, fillPos: [-2.8, 1.8, 3.5],
+    rimCol: '#4FD1E8', rimI: 0.85, rimPos: [-2.0, 2.5, -2.5],
+    sky: '#8AD0FF', ground: '#0A1424', hemiI: 0.78, shadowBox: 4, target: [0, 0, 0],
   });
 
   const bh = Props3D.blackHoleCore({ radius: 0.27 });
@@ -215,7 +215,7 @@ b = panel(1260, 80, 640, 520, 3, '3D HERO RIGS');
   cc.position.set(0, 0.02, 3.05);
   cc.lookAt(0, -0.02, 0);
   wide({ x: b.x, y: b.y, w: b.w, h: b.h - 8 }, () => E2.render(s, cc, {
-    aperture: 0, bloom: 0, shadowLift: 0.012, exposure: 0.95, contrast: 1.10, vignette: 0.22, t: 1.1,
+    aperture: 0, bloom: 0, shadowLift: 0.016, exposure: 1.06, contrast: 1.05, vignette: 0.20, t: 1.1,
   }), () => {
     tagPill('BLACK HOLE CORE', b.x + b.w * 0.22, b.y + b.h * 0.45, '#FFD43B', 11);
     tagPill('TURBINE CUTAWAY', b.x + b.w * 0.77, b.y + b.h * 0.45, '#4FD1E8', 11);
@@ -247,7 +247,7 @@ shot(sx(0), b.y, sw, () => {
   cam.lookAt(0.0, 1.18, -0.30);
   E.render(spObj.scene, cam, {
     focus: 3.8, aperture: 0.0012, bloom: 0,
-    shadowLift: 0.012, exposure: 0.95, contrast: 1.10, vignette: 0.24, t: 1.4,
+    shadowLift: 0.016, exposure: 1.06, contrast: 1.05, vignette: 0.20, t: 1.4,
   });
 });
 
@@ -269,7 +269,7 @@ shot(sx(1), b.y, sw, () => {
   cam.lookAt(0.04, 1.04, -0.25);
   E.render(phObj.scene, cam, {
     focus: 4.0, aperture: 0.0010, bloom: 0,
-    shadowLift: 0.012, exposure: 0.95, contrast: 1.09, vignette: 0.24, t: 1.1,
+    shadowLift: 0.016, exposure: 1.06, contrast: 1.05, vignette: 0.20, t: 1.1,
   });
 });
 
@@ -289,7 +289,7 @@ shot(sx(2), b.y, sw, () => {
   cam.lookAt(0.02, 1.16, -0.04);
   E.render(holoObj.scene, cam, {
     focus: 3.25, aperture: 0.0012, bloom: 0,
-    shadowLift: 0.012, exposure: 0.95, contrast: 1.09, vignette: 0.24, t: 0.6,
+    shadowLift: 0.016, exposure: 1.06, contrast: 1.05, vignette: 0.20, t: 0.6,
   });
 });
 
@@ -299,7 +299,7 @@ shot(sx(3), b.y, sw, () => {
   vsObj.update(1.4, 0, 0.55, 0.2);
   cam.position.set(0, 0, 0);
   cam.lookAt(0.15, -0.08, -5);
-  E.render(vsObj.scene, cam, { focus: 3.0, aperture: 0.0038, maxblur: 0.01, bloom: 0, exposure: 0.95, contrast: 1.09, shadowLift: 0.012, vignette: 0.24, t: 1.4 });
+  E.render(vsObj.scene, cam, { focus: 3.0, aperture: 0.0038, maxblur: 0.01, bloom: 0, exposure: 1.06, contrast: 1.05, shadowLift: 0.016, vignette: 0.20, t: 1.4 });
 });
 
 // (E) Ocean Abyss
@@ -316,7 +316,7 @@ shot(sx(4), b.y, sw, () => {
   ocObj.update(1.6);
   cam.position.set(0.28, 1.50, 3.45);
   cam.lookAt(0, 1.16, -0.1);
-  E.render(ocObj.scene, cam, { focus: 3.4, aperture: 0.0014, bloom: 0, exposure: 0.95, contrast: 1.09, shadowLift: 0.012, vignette: 0.24, t: 1.6 });
+  E.render(ocObj.scene, cam, { focus: 3.4, aperture: 0.0014, bloom: 0, exposure: 1.06, contrast: 1.05, shadowLift: 0.016, vignette: 0.20, t: 1.6 });
 });
 
 ['(A) SPACE', '(B) PHYSICS', '(C) HOLOGRAM', '(D) VESSEL', '(E) ABYSS'].forEach((t, i) => {
@@ -332,7 +332,7 @@ wide({ x: b.x, y: b.y, w: b.w, h: b.h - 10 }, () => {
   c3.position.set(0.75, 1.44, 2.55);
   c3.lookAt(0.12, 1.24, -0.9);
   E2.render(labObj.scene, c3, {
-    focus: 0.7, aperture: 0.014, maxblur: 0.016, bloom: 0, exposure: 0.95, contrast: 1.09, shadowLift: 0.012, vignette: 0.24, t: 0.9,
+    focus: 0.7, aperture: 0.014, maxblur: 0.016, bloom: 0, exposure: 1.06, contrast: 1.05, shadowLift: 0.016, vignette: 0.20, t: 0.9,
   });
 }, () => {
   B.save();

@@ -26,12 +26,12 @@ export const NO_DOF = Q.has('nodof');
 const GRADE = {
   uniforms: {
     tDiffuse: { value: null },
-    uVig: { value: 0.24 },
+    uVig: { value: 0.20 },
     uGrain: { value: 0.014 },
     uTime: { value: 0 },
     uWarm: { value: 0.022 },
-    uContrast: { value: 1.09 },
-    uShadowLift: { value: 0.012 },
+    uContrast: { value: 1.05 },
+    uShadowLift: { value: 0.016 },
     uMotionBlur: { value: 0.0 },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -68,7 +68,7 @@ export function makeEngine(canvas, { w = W, h = H, samples = AA, shadowSize = SH
   renderer.setSize(w, h, false);
   renderer.setPixelRatio(1);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.94;
+  renderer.toneMappingExposure = 1.06;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -112,12 +112,12 @@ export function makeEngine(canvas, { w = W, h = H, samples = AA, shadowSize = SH
       bloom.strength = bloomStr;
       bloom.threshold = Math.max(0.96, look.bloomThreshold ?? 0.99);
       bloom.radius = Math.min(0.35, look.bloomRadius ?? 0.25);
-      renderer.toneMappingExposure = look.exposure ?? 0.94;
-      grade.uniforms.uVig.value = look.vignette ?? 0.24;
+      renderer.toneMappingExposure = look.exposure ?? 1.06;
+      grade.uniforms.uVig.value = look.vignette ?? 0.20;
       grade.uniforms.uGrain.value = look.grain ?? 0.014;
       grade.uniforms.uWarm.value = look.warm ?? 0.022;
-      grade.uniforms.uContrast.value = look.contrast ?? 1.09;
-      grade.uniforms.uShadowLift.value = look.shadowLift ?? 0.012;
+      grade.uniforms.uContrast.value = look.contrast ?? 1.05;
+      grade.uniforms.uShadowLift.value = look.shadowLift ?? 0.016;
       grade.uniforms.uMotionBlur.value = look.motionBlur ?? 0.0;
       grade.uniforms.uTime.value = look.t ?? 0;
       composer.render();
@@ -131,20 +131,20 @@ export function makeEngine(canvas, { w = W, h = H, samples = AA, shadowSize = SH
  */
 export function lightRig(scene, {
   key = '#FFE4C8',
-  keyI = 1.65,
+  keyI = 2.65,
   keyPos = [2.4, 3.8, 3.4],
   fillCol = '#C2D8F2',
-  fillI = 0.72,
+  fillI = 1.25,
   fillPos = [-2.6, 2.0, 3.6],
   rimCol = '#6BCDE6',
-  rimI = 0.58,
+  rimI = 0.85,
   rimPos = [-2.8, 2.8, -2.6],
   accentCol = null,
-  accentI = 0.42,
+  accentI = 0.62,
   accentPos = [2.6, 2.9, -2.4],
   sky = '#9BBCE0',
   ground = '#1A2738',
-  hemiI = 0.46,
+  hemiI = 0.78,
   shadowBox = 3.2,
   target = [0, 1.05, 0],
 } = {}) {

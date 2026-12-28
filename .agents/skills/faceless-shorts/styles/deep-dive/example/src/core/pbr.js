@@ -296,67 +296,67 @@ export function createHDRIEnv(renderer, mood = 'tonyLab') {
 
   const specs = {
     tonyLab: {
-      sky: '#091524', hor: '#132B45', gnd: '#08101C',
-      keyCol: '#FFE0BC', keyI: 1.45,
-      rimCol: '#69C6DD', rimI: 1.05,
-      fillCol: '#8FB9E2', fillI: 0.78,
-      kickerCol: '#E5C25A', kickerI: 0.58,
+      sky: '#0E2036', hor: '#1C3E62', gnd: '#0C1726',
+      keyCol: '#FFE0BC', keyI: 2.95,
+      rimCol: '#69C6DD', rimI: 1.30,
+      fillCol: '#8FB9E2', fillI: 1.50,
+      kickerCol: '#E5C25A', kickerI: 0.92,
     },
     physics: {
-      sky: '#0E1928', hor: '#1F3044', gnd: '#10161E',
-      keyCol: '#FFEAD0', keyI: 1.40,
-      rimCol: '#69C6DD', rimI: 0.92,
-      fillCol: '#9CBCE2', fillI: 0.74,
-      kickerCol: '#E6AE5E', kickerI: 0.65,
+      sky: '#142438', hor: '#263C54', gnd: '#141D28',
+      keyCol: '#FFEAD0', keyI: 2.90,
+      rimCol: '#69C6DD', rimI: 1.20,
+      fillCol: '#9CBCE2', fillI: 1.45,
+      kickerCol: '#E6AE5E', kickerI: 1.00,
     },
     studio: {
       sky: '#B8CDE4', hor: '#E8D5BC', gnd: '#3E3836',
-      keyCol: '#F8ECDA', keyI: 1.55,
-      rimCol: '#8BC2E6', rimI: 0.95,
-      fillCol: '#CADAEA', fillI: 0.85,
-      kickerCol: '#EDD3AE', kickerI: 0.55,
+      keyCol: '#F8ECDA', keyI: 3.10,
+      rimCol: '#8BC2E6', rimI: 1.25,
+      fillCol: '#CADAEA', fillI: 1.65,
+      kickerCol: '#EDD3AE', kickerI: 0.90,
     },
     golden: {
       sky: '#4B78B4', hor: '#E8A96A', gnd: '#332C34',
-      keyCol: '#F2C78B', keyI: 1.65,
-      rimCol: '#9ABEE6', rimI: 0.88,
-      fillCol: '#EED9C2', fillI: 0.78,
-      kickerCol: '#E5A45C', kickerI: 0.60,
+      keyCol: '#F2C78B', keyI: 3.20,
+      rimCol: '#9ABEE6', rimI: 1.20,
+      fillCol: '#EED9C2', fillI: 1.50,
+      kickerCol: '#E5A45C', kickerI: 0.95,
     },
     night: {
       sky: '#0B1830', hor: '#1E3A64', gnd: '#0D1422',
-      keyCol: '#7ACDE0', keyI: 1.35,
-      rimCol: '#DE6E82', rimI: 0.85,
-      fillCol: '#8EB2DC', fillI: 0.72,
-      kickerCol: '#E6C26A', kickerI: 0.48,
+      keyCol: '#7ACDE0', keyI: 2.80,
+      rimCol: '#DE6E82', rimI: 1.15,
+      fillCol: '#8EB2DC', fillI: 1.35,
+      kickerCol: '#E6C26A', kickerI: 0.85,
     },
     lab: {
       sky: '#0F2A45', hor: '#245276', gnd: '#0C1728',
-      keyCol: '#CBE5F0', keyI: 1.50,
-      rimCol: '#6AC4D8', rimI: 1.05,
-      fillCol: '#A8CDE6', fillI: 0.82,
-      kickerCol: '#78D6C8', kickerI: 0.55,
+      keyCol: '#CBE5F0', keyI: 3.00,
+      rimCol: '#6AC4D8', rimI: 1.35,
+      fillCol: '#A8CDE6', fillI: 1.55,
+      kickerCol: '#78D6C8', kickerI: 0.90,
     },
     space: {
       sky: '#060C1E', hor: '#162C54', gnd: '#091020',
-      keyCol: '#F2EBD8', keyI: 1.58,
-      rimCol: '#7ECBE0', rimI: 0.95,
-      fillCol: '#87AEDB', fillI: 0.68,
-      kickerCol: '#E09A56', kickerI: 0.58,
+      keyCol: '#F2EBD8', keyI: 3.15,
+      rimCol: '#7ECBE0', rimI: 1.25,
+      fillCol: '#87AEDB', fillI: 1.38,
+      kickerCol: '#E09A56', kickerI: 0.95,
     },
     ocean: {
       sky: '#0D3E5E', hor: '#1F7A9E', gnd: '#081D2E',
-      keyCol: '#9CD8E4', keyI: 1.42,
-      rimCol: '#62CCC2', rimI: 0.92,
-      fillCol: '#74B8D4', fillI: 0.76,
-      kickerCol: '#DE885F', kickerI: 0.42,
+      keyCol: '#9CD8E4', keyI: 2.85,
+      rimCol: '#62CCC2', rimI: 1.22,
+      fillCol: '#74B8D4', fillI: 1.48,
+      kickerCol: '#DE885F', kickerI: 0.85,
     },
   }[mood] || {
     sky: '#0E2038', hor: '#1D3E5E', gnd: '#101B2C',
-    keyCol: '#F2DAB8', keyI: 1.45,
-    rimCol: '#69C6DD', rimI: 1.00,
-    fillCol: '#A6C6E6', fillI: 0.80,
-    kickerCol: '#E5C25A', kickerI: 0.55,
+    keyCol: '#F2DAB8', keyI: 2.95,
+    rimCol: '#69C6DD', rimI: 1.25,
+    fillCol: '#A6C6E6', fillI: 1.50,
+    kickerCol: '#E5C25A', kickerI: 0.90,
   };
 
   const skyCanvas = document.createElement('canvas');
@@ -388,16 +388,16 @@ export function createHDRIEnv(renderer, mood = 'tonyLab') {
     m.lookAt(0, 0, 0);
     envScene.add(m);
   };
-  panel(specs.keyCol, specs.keyI, [6, 5, 5], [7.5, 6.0]);          // Broad warm key softbox
-  panel(specs.rimCol, specs.rimI, [-6, 3.2, -5], [8.0, 4.5]);       // Restrained cyan rim diffuser
-  panel(specs.fillCol, specs.fillI, [-6.5, 2.2, 6], [8.0, 6.0]);    // Broad cool front fill (anti-crush)
-  panel(specs.kickerCol, specs.kickerI, [5.5, 2.8, -5.5], [5.5, 3]); // Subtle warm edge kicker
-  panel('#C8D6E6', 0.82, [0, 8.5, 0], [11, 8]);                     // Soft overhead diffuser
-  panel('#233348', 0.52, [0, -6.5, 2.5], [11, 11]);                 // Gentle lower chin bounce
+  panel(specs.keyCol, specs.keyI, [6, 5, 5], [9.5, 7.5]);           // Broad warm key softbox
+  panel(specs.rimCol, specs.rimI, [-6, 3.2, -5], [10.0, 5.5]);        // Controlled cyan rim diffuser
+  panel(specs.fillCol, specs.fillI, [-6.5, 2.2, 6], [10.0, 7.5]);     // Broad cool front fill (anti-crush)
+  panel(specs.kickerCol, specs.kickerI, [5.5, 2.8, -5.5], [7.0, 4.2]); // Soft warm edge kicker
+  panel('#C8D6E6', 1.35, [0, 8.5, 0], [13.0, 10.0]);                  // Large diffused overhead softbox
+  panel('#2C405A', 0.85, [0, -6.5, 2.5], [13.0, 13.0]);               // Broad lower chin bounce
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
-  const envMap = pmrem.fromScene(envScene, 0.055).texture;
+  const envMap = pmrem.fromScene(envScene, 0.06).texture;
   pmrem.dispose();
   domeTex.dispose();
   byMood.set(mood, envMap);
@@ -417,7 +417,7 @@ export function pbrMaterial(preset = 'rock', {
   normalScale = 0.95,
   emissive = null,
   emissiveIntensity = 0.0,
-  envMapIntensity = 0.45,
+  envMapIntensity = 0.65,
 } = {}) {
   const key = `pbr:${preset}:${color}:${roughness}:${metalness}:${repeat.join('x')}:${clearcoat}:${bump}:${normalScale}:${emissive || ''}:${emissiveIntensity}:${envMapIntensity}`;
   if (_MAT_CACHE.has(key)) return _MAT_CACHE.get(key);
@@ -430,7 +430,7 @@ export function pbrMaterial(preset = 'rock', {
     roughness,
     metalness,
     aoMap: maps.aoMap,
-    aoMapIntensity: 0.72,
+    aoMapIntensity: 0.50,
     clearcoat,
     clearcoatRoughness: 0.34,
     envMapIntensity,
