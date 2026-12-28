@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -10,6 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 import numpy as np
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -178,6 +180,168 @@ class TestV6ThreeJSQAAndFallback(unittest.TestCase):
             self.assertEqual(res.returncode, 0, msg=f"{js}: {res.stderr}")
         self.assertGreaterEqual(len(prop_bank_manager.CURATED_GAP_POOL), 12)
         self.assertEqual(long_pipeline._build_fallback_long_episode([], 2)["chapters"][0]["style"], "deep-dive")
+
+    def test_storyboard_qa_palette_aliases_include_deep_dive_lib_keys(self) -> None:
+        expected = {
+            "orange", "gold", "amber", "blue", "ice", "green", "teal",
+            "purple", "gray", "grey", "black", "sky", "floor", "leaf", "pot", "watch",
+        }
+        self.assertTrue(expected.issubset(storyboard_qa.DEFAULT_PALETTE_KEYS))
+
+    def test_storyboard_qa_3d_blit_and_k_guards(self) -> None:
+        missing_blit = """
+        import * as Props3D from './core/props3d.js';
+        export function buildShots(E) {
+          const st = Props3D.studioPlinth(E, {});
+          return {
+            shots: [{ id: 'S01', at: 0, draw(lt, d, t, blit) { E.render(st.scene, null, { t }); /* blit() forgotten */ } }],
+            cues: [],
+          };
+        }
+        """
+        res_no_blit = storyboard_qa.lint_shots_code(missing_blit, n_lines=4)
+        self.assertTrue(any("blit()" in e for e in res_no_blit["errors"]), msg=str(res_no_blit))
+
+        accidental_k = """
+        import * as Props3D from './core/props3d.js';
+        import * as K2D from './core/look2d.js';
+        export function buildShots(E) {
+          const st = Props3D.studioPlinth(E, {});
+          return {
+            shots: [{
+              id: 'S01',
+              at: 0,
+              draw(lt, d, t, blit) {
+                E.render(st.scene, null, { t });
+                blit();
+                K2D.pill('OK', 540, 152);
+                K.planet(540, 500, 120, 'mars');
+                K.man({ x: 540, y: 900 });
+              },
+            }],
+            cues: [],
+          };
+        }
+        """
+        res_k = storyboard_qa.lint_shots_code(accidental_k, n_lines=4)
+        joined = " | ".join(res_k["errors"])
+        self.assertIn("K.planet", joined)
+        self.assertIn("K.man", joined)
+        self.assertNotIn("K2D.", joined)
+        k2d_only = accidental_k.replace("K.planet(540, 500, 120, 'mars');", "").replace("K.man({ x: 540, y: 900 });", "")
+        self.assertEqual(storyboard_qa.lint_shots_code(k2d_only, n_lines=4)["errors"], [])
+
+    def test_storyboard_qa_3d_domain_compliance_xraystage_and_vessel(self) -> None:
+        for env in ("xrayStage", "SETS.xrayStage", "vessel", "SETS.vessel"):
+            board = [{
+                "line": 0,
+                "literal_visual": "Glowing diagnostic chamber framing drifting metallic debris.",
+                "environment": env,
+                "focal_layout": "Center Hero",
+                "tony": "full",
+                "organ": "none",
+                "sprites_or_assets": ["Props3D.scannerRig"],
+                "motion": "slow orbital camera push-in around target",
+                "header_pill": "ORBITAL TEST",
+            }]
+            res = storyboard_qa.lint_storyboard(board, topic="How black holes warp space")
+            self.assertGreater(res["dimensions"]["domain_compliance"], 0.0, msg=f"{env}: {res}")
+            self.assertTrue(any("anatomy/X-ray" in v for v in res["violations"]), msg=f"{env}: {res}")
+
+            res_anat = storyboard_qa.lint_storyboard(board, topic="Why your heart slows underwater")
+            self.assertEqual(res_anat["dimensions"]["domain_compliance"], 0.0, msg=f"{env}: {res_anat}")
+
+    def test_contact_sheet_3d_tony_only_and_dark_tony_lab_frames(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            sheet_p = Path(td) / "all.jpg"
+            # 2x2 grid @ 16:9 (tile=640x360, pad=6)
+            w, h, pad = 640 * 2 + 6, 360 * 2 + 6, 6
+            canvas = np.zeros((h, w, 3), dtype=np.uint8)
+
+            # S01: Dark Tony Lab #0B1422 studio frame with glowing cyan/gold grid & hero silhouette (should PASS)
+            t1 = np.full((360, 640, 3), (11, 20, 34), dtype=np.uint8)
+            t1[::24, :, :] = (40, 145, 175)
+            t1[:, ::32, :] = (40, 145, 175)
+            t1[90:270, 110:210] = (195, 145, 108)
+            t1[110:250, 360:540] = (79, 209, 232)
+            t1[145:215, 405:495] = (255, 212, 59)
+            canvas[0:360, 0:640] = t1
+
+            # S02: Heavily vignetted dark studio (>92% near-black) WITH crisp glowing wireframe detail (should NOT false-flag)
+            t2 = np.full((360, 640, 3), (6, 9, 14), dtype=np.uint8)
+            t2[80:280:8, 120:520] = (79, 209, 232)
+            t2[80:280, 120:520:10] = (255, 212, 59)
+            canvas[0:360, 646:1286] = t2
+
+            # S03: True blank/black frame (should FLAG blank/black)
+            canvas[366:726, 0:640] = 3
+
+            # S04: Bright detailed textured frame to isolate 3D Tony-only code check
+            rng = np.random.default_rng(19)
+            canvas[366:726, 646:1286] = rng.integers(35, 235, size=(360, 640, 3), dtype=np.uint8)
+
+            Image.fromarray(canvas).save(sheet_p, format="JPEG", quality=95)
+
+            shots_code = """
+            { id: 'S01', draw() { const t = createTony({}); const bh = Props3D.blackHoleCore(); E.render(s, c); blit(); } }
+            { id: 'S02', draw() { const h = new Human({}); const st = SETS.spaceStage(E); E.render(st.scene, c); blit(); } }
+            { id: 'S03', draw() { const h = new Tony({}); const g = dnaHelix(); E.render(s, c); blit(); } }
+            { id: 'S04', draw() { const st = SETS.tonyLab(E); const t = createTony({}); E.render(st.scene, c); blit(); } }
+            """
+            res = storyboard_qa.check_contact_sheet_frames(sheet_p, 4, aspect="16x9", shots_code=shots_code)
+            self.assertFalse(res["passed"])
+            self.assertNotIn("S01", res["flagged_shots"], msg=str(res))
+            self.assertNotIn("S02", res["flagged_shots"], msg=str(res))
+            self.assertIn("S03", res["flagged_shots"], msg=str(res))
+            self.assertIn("S04", res["flagged_shots"], msg=str(res))
+            joined = " | ".join(res["issues"])
+            self.assertIn("S03: blank/black", joined)
+            self.assertIn("S04: 3D Tony-only", joined)
+
+    def test_deep_dive_tony_rig_and_timing_exports(self) -> None:
+        core_dir = ROOT / ".agents" / "skills" / "faceless-shorts" / "styles" / "deep-dive" / "example" / "src" / "core"
+        timing_js = core_dir / "timing.js"
+        human_js = core_dir / "human.js"
+        timing_src = timing_js.read_text(encoding="utf-8")
+        human_src = human_js.read_text(encoding="utf-8")
+
+        for fn in ("isSpeakingAt", "mouthShapeAt"):
+            self.assertRegex(timing_src, rf"export\s+(?:const|function)\s+{fn}\b")
+        for sym in ("createTony", "Tony", "TONY_PALETTE"):
+            self.assertRegex(human_src, rf"export\s+(?:const|function|class)\s+{sym}\b")
+
+        for js in (timing_js, human_js):
+            syn = subprocess.run(["node", "--check", str(js)], capture_output=True, text=True, check=False)
+            self.assertEqual(syn.returncode, 0, msg=f"{js}: {syn.stderr}")
+
+    def test_deep_dive_sets_and_hero_props_exports(self) -> None:
+        core_dir = ROOT / ".agents" / "skills" / "faceless-shorts" / "styles" / "deep-dive" / "example" / "src" / "core"
+        sets_js = core_dir / "sets.js"
+        props_js = core_dir / "props3d.js"
+        sets_src = sets_js.read_text(encoding="utf-8")
+        props_src = props_js.read_text(encoding="utf-8")
+
+        for fn in ("tonyLab", "spaceStage", "physicsLab", "oceanAbyss"):
+            self.assertRegex(sets_src, rf"export\s+(?:const|function)\s+{fn}\b")
+        for fn in ("dnaHelix", "blackHoleCore", "lightningArc"):
+            self.assertRegex(props_src, rf"export\s+(?:const|function)\s+{fn}\b")
+
+        for js in (sets_js, props_js):
+            syn = subprocess.run(["node", "--check", str(js)], capture_output=True, text=True, check=False)
+            self.assertEqual(syn.returncode, 0, msg=f"{js}: {syn.stderr}")
+
+    def test_branding_profile_and_3d_character_sheet_match_default_style(self) -> None:
+        profile_path = ROOT / "branding" / "channel_profile.json"
+        sheet_3d_path = ROOT / "branding" / "character_sheet_3d.png"
+        self.assertTrue(profile_path.exists(), msg="Missing branding/channel_profile.json")
+        self.assertTrue(sheet_3d_path.exists(), msg="Missing branding/character_sheet_3d.png")
+        profile = json.loads(profile_path.read_text(encoding="utf-8"))
+        self.assertEqual(pipeline.DEFAULT_STYLE, "deep-dive")
+        self.assertEqual(profile.get("primary_style"), pipeline.DEFAULT_STYLE)
+        self.assertEqual(
+            (profile.get("character_identity") or {}).get("character_sheet"),
+            "branding/character_sheet_3d.png",
+        )
 
 
 if __name__ == "__main__":

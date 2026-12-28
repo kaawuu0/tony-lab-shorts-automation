@@ -142,12 +142,12 @@ class TestZeroFailureCodegenAndFallbacks(unittest.TestCase):
         K.redX(540, 500, 6);
         K.man({ x: 540, y: 900, s: 5.5 });
         const shot = { zoomTo: 4.5, at: cut(-1), end: L(9), w: Wd('boom', 12) };
-        ctx.fillStyle = C.orange;
+        ctx.fillStyle = C.chartreuse;
         g.addColorStop(1, undefined);
         """
         res = storyboard_qa.lint_shots_code(code, n_lines=5)
         errs = " | ".join(res["errors"])
-        self.assertIn("C.orange", errs)
+        self.assertIn("C.chartreuse", errs)
         self.assertNotIn("C.notAColor", errs)
         self.assertNotIn("C.alsoIgnored", errs)
         self.assertIn("K.warning(..., 7.5)", errs)
@@ -185,8 +185,8 @@ class TestZeroFailureCodegenAndFallbacks(unittest.TestCase):
                 "  const typeCheck = typeof x !== 'undefined';\n"
                 "  const note = 'K.man({ s: 9 }) zoom: 9';\n"
                 "  // zoom: 8 stays untouched in comment\n"
-                "  ctx.fillStyle = C.orange;\n"
-                "  const b = C.black;\n"
+                "  ctx.fillStyle = C.coral;\n"
+                "  const b = C.dark;\n"
                 "  const u = C.mysteryShade;\n"
                 "  g.addColorStop(1, 'undefined');\n"
                 "  K.warning(540, 400, 9.2);\n"
@@ -205,7 +205,7 @@ class TestZeroFailureCodegenAndFallbacks(unittest.TestCase):
             self.assertIn("const note = 'K.man({ s: 9 }) zoom: 9';", fixed)
             self.assertIn("// zoom: 8 stays untouched in comment", fixed)
             self.assertIn("ctx.fillStyle = C.rimWarm;", fixed)
-            self.assertIn("const b = C.ink;", fixed)
+            self.assertIn("const b = C.navy;", fixed)
             self.assertIn("const u = C.cyan;", fixed)
             self.assertIn("g.addColorStop(1, C.cyan);", fixed)
             self.assertIn("K.warning(540, 400, 4);", fixed)

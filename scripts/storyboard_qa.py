@@ -56,6 +56,9 @@ DEFAULT_PALETTE_KEYS = frozenset({
     "stomachBg", "stomachBgDark", "stomachFold", "floor", "sky",
     "leaf", "pot", "watch",
     "rimCyan", "rimGold", "rimWarm", "cardBg", "cardBorder", "inkSoft",
+    # deep-dive/lib.js palette aliases
+    "orange", "gold", "amber", "blue", "ice", "green", "teal", "purple",
+    "gray", "grey", "black",
 })
 
 COLOR_ALIASES: dict[str, str] = {
@@ -280,10 +283,24 @@ def lint_shots_code(
             if idx < 0 or idx >= n_lines:
                 errors.append(f"Wd({word_lit!r}, {idx}) out of bounds for {n_lines} lines (0..{n_lines - 1})")
 
-    # Three.js deep-dive render guard: ensure E.render(...) is invoked when 3D APIs are used
-    is_3d_code = bool(re.search(r"\b(?:Props3D|FX3D|SETS|Human|makeEngine)\b|from\s+['\"]three['\"]|buildShots\s*\(\s*E\b", scrubbed))
-    if is_3d_code and not re.search(r"\bE\.render\s*\(", scrubbed):
-        errors.append("3D deep-dive shots.js missing E.render(scene, cam, ...) call.")
+    # Three.js deep-dive render guard: ensure E.render(...) + blit() are invoked and no 2D K.* calls leak in
+    is_3d_code = bool(
+        re.search(r"\b(?:Props3D|FX3D|SETS|Human|Tony|createTony|makeEngine)\b|buildShots\s*\(\s*E\b", scrubbed)
+        or re.search(r"from\s+['\"]three['\"]", code)
+    )
+    if is_3d_code:
+        if not re.search(r"\bE\.render\s*\(", scrubbed):
+            errors.append("3D deep-dive shots.js missing E.render(scene, cam, ...) call.")
+        if not re.search(r"(?<![.\w$])blit\s*(?:\?\.\s*)?\(", scrubbed):
+            errors.append("3D deep-dive shots.js missing blit() call (causes blank canvas output).")
+        bad_2d_k = sorted({
+            m.group(1)
+            for m in re.finditer(r"(?<![.\w$])K\.([A-Za-z_][A-Za-z0-9_]*)\s*\(", scrubbed)
+        })
+        if bad_2d_k:
+            errors.append(
+                f"3D deep-dive shots.js contains accidental 2D K.* call(s): {', '.join('K.' + k for k in bad_2d_k)} (use Props3D/FX3D/SETS/K2D instead)."
+            )
 
     return {"errors": errors, "warnings": warnings}
 
@@ -445,7 +462,8 @@ def lint_storyboard(
         tony = str(s.get("tony") or "").lower()
         organ = str(s.get("organ") or "none").lower()
         env = str(s.get("environment") or "").lower()
-        if not anatomy and (tony == "xray" or (organ and organ != "none") or env == "insidestomach"):
+        env_key = env.removeprefix("sets.").removesuffix("()").strip()
+        if not anatomy and (tony == "xray" or (organ and organ != "none") or env_key in ("insidestomach", "xraystage", "vessel")):
             dom_issues.append(f"{sid}: anatomy/X-ray element used on non-anatomy topic {topic!r}.")
         if tony == "xray" and organ in ("", "none"):
             dom_issues.append(f"{sid}: tony='xray' requires an explicit matching organ.")
@@ -824,7 +842,7 @@ def check_contact_sheet_frames(
             "mean_sat": round(mean_sat, 1),
         }
 
-        if black_pct > 92.0 or (mean_luma < 14.0 and edge_dens < 0.015):
+        if (black_pct > 92.0 and edge_dens < 0.015) or (mean_luma < 14.0 and edge_dens < 0.015):
             flagged.add(sid)
             issues.append(f"{sid}: blank/black frame detected (black={black_pct:.0f}%, luma={mean_luma:.1f}, edges={edge_dens:.3f}).")
         elif std_luma < 8.0 and edge_dens < 0.012:
@@ -843,26 +861,37 @@ def check_contact_sheet_frames(
                 issues.append(f"{sid}: nearly identical frame to S{idx:02d} (L1 diff={diff:.1f}).")
         prev_thumb = small
 
-    # Extra code-level check: Tony-only shot missing props in shots_code
+    # Extra code-level check: Tony-only shot missing props in shots_code (2D K.man or 3D Tony/Human)
     if shots_code:
         shot_matches = list(re.finditer(r"id:\s*['\"](S\d+)['\"]", shots_code))
         prop_re = re.compile(
-            r"K\.(?:sprite|asset|planet|satellite|circuitBoard|explosion|bowlingBall|"
+            r"(?<![.\w$])K\.(?:sprite|asset|planet|satellite|circuitBoard|explosion|bowlingBall|"
             r"dna|atom|thermometer|brain|heart|stomach|lungs|earth|loupe|compareCard|"
             r"barChart|barCompare|explodedLayers|gauge|calendar|stopwatch|dotGrid|"
             r"progressRing|timelinePill|mediaCard|circleInset|gum|bolt|flame|drop|"
             r"warning|redX|listX|arrow|arrow3d|pin3d|label3d)\s*\("
         )
+        tony3d_re = re.compile(r"\b(?:createTony|new\s+(?:Tony|Human))\s*\(")
+        rig3d_re = re.compile(
+            r"\b(?:Props3D\.\w+|FX3D\.\w+|"
+            r"SETS\.(?:xrayStage|spaceStage|physicsLab|oceanAbyss|vessel|insides)|"
+            r"(?:billboardProp|planetOrb|blackHoleCore|turbineCutaway|dnaHelix|lightningArc|scannerRig)\s*\()"
+        )
         for i, m in enumerate(shot_matches):
             sid = m.group(1)
             start = m.start()
             end = shot_matches[i + 1].start() if i + 1 < len(shot_matches) else len(shots_code)
-            block = shots_code[start:end]
-            has_man = bool(re.search(r"K\.man\s*\(", block))
+            block = strip_js_comments_and_strings(shots_code[start:end])
+            has_man = bool(re.search(r"(?<![.\w$])K\.man\s*\(", block))
             has_prop = bool(prop_re.search(block))
+            has_3d_tony = bool(tony3d_re.search(block))
+            has_3d_rig = bool(rig3d_re.search(block))
             if has_man and not has_prop:
                 flagged.add(sid)
                 issues.append(f"{sid}: Tony-only shot (K.man with zero props/diagrams).")
+            elif has_3d_tony and not has_3d_rig:
+                flagged.add(sid)
+                issues.append(f"{sid}: 3D Tony-only shot (createTony/Tony/Human with zero 3D props/hero sets).")
 
     return {
         "passed": len(issues) == 0,
