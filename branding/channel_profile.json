@@ -4,9 +4,9 @@
   "backup_handles": ["@TonyLabHQ", "@TonyLabShow", "@InsideTonyLab", "@TonyLabScience"],
   "country": "United States",
   "language": "en-US",
-  "niche": "Fact-Based 2D Explainers: Science, Human Body, Space, Survival & Weird History (Zack D. Films style)",
-  "primary_style": "inside-out",
-  "secondary_styles": [],
+  "niche": "Fact-Based 3D Explainers: Science, Human Body, Space, Survival & Weird History (Zack D. Films style)",
+  "primary_style": "deep-dive",
+  "secondary_styles": ["inside-out"],
   "topic_pillars": [
     "What Happens If (Physics, Space & Extreme Scenarios)",
     "Human Body & Everyday Science Mysteries",
@@ -20,7 +20,7 @@
     "glasses": "none",
     "outfit": "dark slate-navy crew-neck tee (#273242) with subtle cyan pulse-wave emblem, dark tailored pants",
     "reference_portrait": "branding/avatar.png",
-    "character_sheet": "branding/character_sheet.png"
+    "character_sheet": "branding/character_sheet_3d.png"
   },
   "youtube_category_id": "27",
   "youtube_category_name": "Education",
@@ -37,6 +37,7 @@
     "space facts",
     "survival facts",
     "weird history",
+    "3d animation explainer",
     "2d animation explainer",
     "educational shorts",
     "curious facts",

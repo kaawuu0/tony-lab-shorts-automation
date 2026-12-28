@@ -3,7 +3,7 @@
 ## 1. Channel Identity
 - **Channel Name:** `The Tony Lab`
 - **Handle:** `@TheTonyLab` (backups: `@TonyLabHQ`, `@TonyLabShow`, `@InsideTonyLab`, `@TonyLabScience`)
-- **Niche:** Fact-Based 2D Explainers ("What happens if...?" across Science, Human Body, Space, Survival & Weird History — Zack D. Films style)
+- **Niche:** Fact-Based 3D Explainers ("What happens if...?" across Science, Human Body, Space, Survival & Weird History — Zack D. Films style)
 - **Category:** Education (`category_id: 27`)
 
 ## 2. Description (Paste into YouTube Studio > Customization > Basic info)
@@ -22,11 +22,12 @@ Subscribe to test your curiosity.
 ## 3. Channel Branding Assets
 - **Profile Picture:** `branding/avatar.png` (800x800)
 - **Channel Banner:** `branding/banner.png` (2560x1440, mobile safe-zone centered)
+- **3D Character Sheet:** `branding/character_sheet_3d.png` (canonical 3D Tony turnaround & expression reference)
 
 ## 4. Critical US & Monetization Settings (YouTube Studio > Settings)
 1. **Channel > Basic info > Country of residence:** `United States`
 2. **Channel > Basic info > Keywords:**
-   `what happens if, zack d films style, mind blowing facts, science explained, crazy facts, what if scenarios, human body facts, space facts, survival facts, weird history, 2d animation explainer, educational shorts, curious facts, did you know`
+   `what happens if, zack d films style, mind blowing facts, science explained, crazy facts, what if scenarios, human body facts, space facts, survival facts, weird history, 3d animation explainer, 2d animation explainer, educational shorts, curious facts, did you know`
 3. **Channel > Advanced settings:**
    - Audience: **"No, set this channel as not made for kids"** (mandatory for Shorts feed reach, comments, and standard ad monetization)
 4. **Channel > Feature eligibility:**

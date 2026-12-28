@@ -7,7 +7,7 @@ let B = null;                                   // the board's 2D context
 const off = document.createElement('canvas'); off.width = 1080; off.height = 1920;
 const offCtx = off.getContext('2d');
 
-export function startBoard(canvas, { title, author = 'MADE BY YOUR NAME · 2026', bg = '#17181C', line = '#4A4D55', head = '#F2F2F2', accent = '#FFD43B', font = 'Inter' }) {
+export function startBoard(canvas, { title, author = '@thetonylab · 2026', bg = '#17181C', line = '#4A4D55', head = '#F2F2F2', accent = '#FFD43B', font = 'Inter' }) {
   B = canvas.getContext('2d'); setCtx(B);
   B.fillStyle = bg; B.fillRect(0, 0, BW, BH);
   B.font = `900 44px ${font}`; B.fillStyle = head; B.textBaseline = 'alphabetic'; B.textAlign = 'left'; B.letterSpacing = '3px';
