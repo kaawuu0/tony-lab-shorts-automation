@@ -23,10 +23,47 @@ export function rbox(p, c, s, r) {
   return len(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - r;
 }
 export function torus(p, c, R, r) { const x = p[0] - c[0], y = p[1] - c[1], z = p[2] - c[2]; const q = Math.sqrt(x * x + z * z) - R; return Math.sqrt(q * q + y * y) - r; }
+/** vertical capped cylinder centred at c with radius r and half-height hh */
+export function cylinder(p, c, r, hh) {
+  const dx = Math.hypot(p[0] - c[0], p[2] - c[2]) - r;
+  const dy = Math.abs(p[1] - c[1]) - hh;
+  return Math.min(Math.max(dx, dy), 0) + Math.hypot(Math.max(dx, 0), Math.max(dy, 0));
+}
 /** smooth union / subtraction / intersection (k = blend size in metres) */
 export function smin(a, b, k) { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; }
 export function smax(a, b, k) { return -smin(-a, -b, k); }
 export const ssub = (a, b, k) => smax(a, -b, k);
+/** smooth union of a polyline of capsule segments: pts = [[x,y,z,r], ...] */
+export function polyCapsule(p, pts, k = 0.01) {
+  if (!pts || pts.length < 2) return 1e9;
+  let d = capsule(p, pts[0], pts[1], pts[0][3] ?? 0.01, pts[1][3] ?? 0.01);
+  for (let i = 1; i < pts.length - 1; i++) {
+    const seg = capsule(p, pts[i], pts[i + 1], pts[i][3] ?? 0.01, pts[i + 1][3] ?? 0.01);
+    d = k > 0 ? smin(d, seg, k) : Math.min(d, seg);
+  }
+  return d;
+}
+/** find the frontmost (+Z) surface coordinate where f([x, y, z]) crosses 0 between zMin and zMax */
+export function surfaceZ(f, x, y, zMin = -0.02, zMax = 0.26, steps = 28) {
+  const q = [x, y, zMax];
+  let prevZ = zMax, prevD = f(q);
+  for (let i = 1; i <= steps; i++) {
+    const z = zMax - ((zMax - zMin) * i) / steps;
+    q[2] = z;
+    const d = f(q);
+    if (d <= 0 && prevD > 0) {
+      let lo = z, hi = prevZ;
+      for (let b = 0; b < 10; b++) {
+        const mid = (lo + hi) * 0.5;
+        q[2] = mid;
+        if (f(q) <= 0) lo = mid; else hi = mid;
+      }
+      return (lo + hi) * 0.5;
+    }
+    prevZ = z; prevD = d;
+  }
+  return zMin;
+}
 /** cheap smooth 3D value noise in [-1, 1] (for hair clumps, organic surfaces) */
 export function noise3(x, y, z) {
   const h = (i, j, k) => { const s = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return (s - Math.floor(s)) * 2 - 1; };
