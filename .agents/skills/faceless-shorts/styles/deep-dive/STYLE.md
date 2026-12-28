@@ -77,6 +77,6 @@ On a machine with a GPU it renders at full quality. On CPU/CI software GL, rende
 - X-ray body must be x-ray everywhere except the head (`setBodyMaterial`) and used ONLY on anatomy/body topics.
 
 ## 7. Plate-First Consistency & Style Lock (for hybrid 3D / SDXL plates)
-- **Order of generation:** character turnaround sheet (`branding/character_sheet.png`) → clean dark-studio 3D plate (`mode: "plate"`, `cutout: false`) → camera-animated shot / overlays added in post (never bake arrows, red X, captions, or watermarks into generated stills/plates).
+- **Order of generation:** canonical portrait (`branding/avatar.png`) + 3D turnaround sheet (`branding/character_sheet_3d.png`) → clean dark-studio 3D plate (`mode: "plate"`, `cutout: false`) → camera-animated shot / overlays added in post (never bake arrows, red X, captions, or watermarks into generated stills/plates).
 - **Dark architectural world + 1–2 saturated heroes:** Keep surrounding studio/diorama geometry dark slate-charcoal so cyan pulse accents, gold energy, and the hero rig pop immediately.
 - **Negative guardrails:** Always exclude `captions, subtitles, floating text, arrows, watermark, split screen, morphing faces, extra limbs`.
