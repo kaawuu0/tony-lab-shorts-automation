@@ -38,10 +38,11 @@ function fbm2(x, y, octaves = 4, basePeriod = 8) {
 
 /**
  * Generate seamless tileable PBR maps (albedo map, normalMap, roughnessMap, aoMap) for a named surface preset.
- * Presets: 'wood' | 'tarmac' | 'snow' | 'rock' | 'metal' | 'skin' | 'organic' | 'grid' | 'ice' | 'resin'
- *          | 'labFloor' | 'brushedDark' | 'hazard' | 'volcanic' | 'caustic' | 'glass'
+ * Presets: 'wood' | 'tarmac' | 'snow' | 'rock' | 'metal' | 'skin' | 'skinMicro' | 'organic' | 'grid' | 'ice'
+ *          | 'resin' | 'labFloor' | 'brushedDark' | 'hazard' | 'volcanic' | 'caustic' | 'earth' | 'glass'
+ *          | 'fabric' | 'twill' | 'carbon'
  */
-export function proceduralMaps(preset = 'rock', { size = 256, repeat = [2, 2], strength = 2.4, baseHex = null } = {}) {
+export function proceduralMaps(preset = 'rock', { size = 256, repeat = [2, 2], strength = 2.6, baseHex = null } = {}) {
   const key = `${preset}:${size}:${repeat.join('x')}:${strength}:${baseHex || ''}`;
   if (_TEX_CACHE.has(key)) return _TEX_CACHE.get(key);
 
@@ -55,24 +56,28 @@ export function proceduralMaps(preset = 'rock', { size = 256, repeat = [2, 2], s
   const aoData = new Uint8Array(size * size * 4);
 
   const pal = {
-    wood:        { lo: [120, 74, 42],   hi: [186, 134, 86],  rLo: 0.38, rHi: 0.72 },
-    tarmac:      { lo: [28, 32, 39],    hi: [62, 68, 78],    rLo: 0.25, rHi: 0.88 },
-    snow:        { lo: [218, 232, 248], hi: [252, 254, 255], rLo: 0.28, rHi: 0.65 },
-    rock:        { lo: [70, 76, 86],    hi: [134, 140, 152], rLo: 0.55, rHi: 0.94 },
-    volcanic:    { lo: [18, 28, 38],    hi: [52, 68, 84],    rLo: 0.42, rHi: 0.92 },
-    metal:       { lo: [120, 132, 148], hi: [195, 210, 226], rLo: 0.16, rHi: 0.44 },
-    brushedDark: { lo: [16, 26, 40],    hi: [42, 60, 84],    rLo: 0.18, rHi: 0.46 },
-    labFloor:    { lo: [11, 20, 34],    hi: [30, 48, 72],    rLo: 0.14, rHi: 0.38 },
-    hazard:      { lo: [26, 30, 36],    hi: [244, 188, 36],  rLo: 0.34, rHi: 0.68 },
-    skin:        { lo: [214, 154, 122], hi: [236, 182, 150], rLo: 0.44, rHi: 0.64 },
-    organic:     { lo: [130, 22, 38],   hi: [204, 52, 72],   rLo: 0.14, rHi: 0.38 },
-    grid:        { lo: [10, 22, 38],    hi: [36, 78, 114],   rLo: 0.16, rHi: 0.56 },
-    ice:         { lo: [132, 198, 236], hi: [228, 248, 255], rLo: 0.08, rHi: 0.36 },
-    resin:       { lo: [176, 174, 154], hi: [228, 224, 204], rLo: 0.22, rHi: 0.52 },
-    caustic:     { lo: [10, 56, 86],    hi: [148, 244, 255], rLo: 0.20, rHi: 0.70 },
-    earth:       { lo: [12, 48, 128],   hi: [42, 138, 86],   rLo: 0.24, rHi: 0.72 },
-    glass:       { lo: [180, 224, 245], hi: [220, 246, 255], rLo: 0.04, rHi: 0.16 },
-  }[preset] || { lo: [90, 96, 108], hi: [165, 172, 184], rLo: 0.4, rHi: 0.8 };
+    wood:        { lo: [120, 74, 42],   hi: [186, 134, 86],  rLo: 0.48, rHi: 0.78 },
+    tarmac:      { lo: [28, 32, 39],    hi: [62, 68, 78],    rLo: 0.42, rHi: 0.90 },
+    snow:        { lo: [204, 218, 234], hi: [236, 240, 244], rLo: 0.46, rHi: 0.78 },
+    rock:        { lo: [66, 72, 82],    hi: [130, 136, 148], rLo: 0.62, rHi: 0.95 },
+    volcanic:    { lo: [18, 28, 38],    hi: [52, 68, 84],    rLo: 0.54, rHi: 0.94 },
+    metal:       { lo: [110, 122, 138], hi: [178, 192, 208], rLo: 0.28, rHi: 0.54 },
+    brushedDark: { lo: [16, 24, 36],    hi: [42, 58, 80],    rLo: 0.30, rHi: 0.56 },
+    labFloor:    { lo: [12, 20, 32],    hi: [32, 48, 70],    rLo: 0.36, rHi: 0.62 },
+    hazard:      { lo: [26, 30, 36],    hi: [228, 174, 34],  rLo: 0.48, rHi: 0.78 },
+    skin:        { lo: [206, 148, 114], hi: [228, 172, 138], rLo: 0.60, rHi: 0.78 },
+    skinMicro:   { lo: [204, 146, 112], hi: [228, 170, 136], rLo: 0.62, rHi: 0.80 },
+    fabric:      { lo: [34, 45, 60],    hi: [58, 74, 96],    rLo: 0.78, rHi: 0.94 },
+    twill:       { lo: [24, 32, 44],    hi: [46, 58, 78],    rLo: 0.74, rHi: 0.92 },
+    carbon:      { lo: [14, 18, 24],    hi: [42, 52, 66],    rLo: 0.34, rHi: 0.58 },
+    organic:     { lo: [122, 22, 36],   hi: [198, 52, 70],   rLo: 0.28, rHi: 0.56 },
+    grid:        { lo: [10, 22, 38],    hi: [36, 74, 108],   rLo: 0.32, rHi: 0.68 },
+    ice:         { lo: [126, 186, 222], hi: [212, 236, 248], rLo: 0.18, rHi: 0.44 },
+    resin:       { lo: [168, 166, 146], hi: [218, 214, 194], rLo: 0.34, rHi: 0.62 },
+    caustic:     { lo: [10, 52, 78],    hi: [124, 212, 228], rLo: 0.34, rHi: 0.76 },
+    earth:       { lo: [12, 48, 128],   hi: [42, 138, 86],   rLo: 0.34, rHi: 0.76 },
+    glass:       { lo: [168, 208, 228], hi: [204, 230, 242], rLo: 0.12, rHi: 0.28 },
+  }[preset] || { lo: [90, 96, 108], hi: [165, 172, 184], rLo: 0.52, rHi: 0.86 };
 
   let overrideRgb = null;
   if (baseHex && preset !== 'hazard') {
@@ -93,16 +98,65 @@ export function proceduralMaps(preset = 'rock', { size = 256, repeat = [2, 2], s
         const streak = fbm2(u * 4 + plank * 0.37, v * 28, 3, 16);
         hVal = clamp01(streak * 0.82 + (plankEdge < 0.04 ? -0.38 : 0.12));
       } else if (preset === 'metal' || preset === 'brushedDark') {
-        const brushed = fbm2(u * 3, v * 44, 3, 16);
-        const micro = hash2(x * 0.5, y) * 0.06;
-        hVal = clamp01(brushed * 0.72 + hVal * 0.22 + micro);
+        const brushed = fbm2(u * 4, v * 48, 3, 16);
+        const fine = fbm2(u * 2, v * 64, 2, 32);
+        const micro = (hash2(x * 0.5, y) - 0.5) * 0.10;
+        const seam = (Math.min((u * 2) % 1, 1 - ((u * 2) % 1)) < 0.012 || Math.min((v * 2) % 1, 1 - ((v * 2) % 1)) < 0.012) ? -0.22 : 0;
+        hVal = clamp01(brushed * 0.56 + fine * 0.24 + hVal * 0.20 + micro + seam);
       } else if (preset === 'labFloor') {
         const tx = Math.min((u * 4) % 1, 1 - ((u * 4) % 1));
         const ty = Math.min((v * 4) % 1, 1 - ((v * 4) % 1));
-        const seam = (tx < 0.018 || ty < 0.018) ? 1 : 0;
+        const seam = (tx < 0.022 || ty < 0.022) ? 1 : 0;
+        const bevel = (!seam && (tx < 0.048 || ty < 0.048)) ? -0.14 : 0;
         const tileId = hash2(Math.floor(u * 4), Math.floor(v * 4));
-        const brushed = fbm2(u * 4 + tileId * 0.7, v * 36, 3, 16);
-        hVal = seam ? 0.06 : clamp01(0.28 + brushed * 0.58 + (tileId - 0.5) * 0.12);
+        const brushed = fbm2(u * 6 + tileId * 0.7, v * 48, 3, 16);
+        const micro = (hash2(x, y) - 0.5) * 0.08;
+        hVal = seam ? 0.02 : clamp01(0.32 + brushed * 0.54 + (tileId - 0.5) * 0.16 + bevel + micro);
+      } else if (preset === 'fabric') {
+        // High-frequency seamless jersey knit interlock weave for Marvel-detailed shirts & fabric surfaces
+        const warp = Math.sin(u * Math.PI * 128) * 0.5 + 0.5;
+        const rowShift = ((Math.floor(u * 64) & 1) * 0.5) / 64;
+        const weft = Math.sin((v + rowShift) * Math.PI * 128) * 0.5 + 0.5;
+        const weave = warp * 0.45 + weft * 0.45 + warp * weft * 0.10;
+        const slub = fbm2(u * 8, v * 32, 3, 16);
+        const micro = (hash2(x, y) - 0.5) * 0.12;
+        hVal = clamp01(weave * 0.58 + slub * 0.26 + hVal * 0.16 + micro);
+      } else if (preset === 'twill') {
+        // Crisp 2x2 diagonal twill weave for tailored trousers and tactical gear
+        const diag = Math.sin(((u * 64 + v * 64) % 1) * Math.PI * 2) * 0.5 + 0.5;
+        const cross = Math.sin(((u * 64 - v * 64) % 1 + 1) * Math.PI * 2) * 0.25 + 0.25;
+        const fold = fbm2(u * 10, v * 16, 3, 12);
+        const micro = (hash2(x, y) - 0.5) * 0.08;
+        hVal = clamp01(diag * 0.46 + cross * 0.24 + fold * 0.30 + micro);
+      } else if (preset === 'carbon') {
+        // Crisp woven carbon-fiber pattern for precision lab instruments and CT gantry housing
+        const cx = Math.floor(u * 16);
+        const cy = Math.floor(v * 16);
+        const parity = (cx + cy) & 1;
+        const strand = parity
+          ? Math.sin(((u * 16) % 1) * Math.PI)
+          : Math.sin(((v * 16) % 1) * Math.PI);
+        const weaveShade = parity ? 0.85 : 0.55;
+        const micro = (hash2(x, y) - 0.5) * 0.06;
+        hVal = clamp01(strand * weaveShade * 0.82 + 0.12 + micro);
+      } else if (preset === 'skinMicro' || preset === 'skin') {
+        // Subtle dermatological pore/grain micro-relief for close-up character sculpting
+        const pore = fbm2(u * 32, v * 32, 3, 32);
+        const fine = (hash2(x, y) - 0.5) * 0.14;
+        const soft = fbm2(u * 8, v * 8, 3, 8);
+        hVal = clamp01(soft * 0.46 + pore * 0.40 + 0.08 + fine);
+      } else if (preset === 'organic') {
+        // Crisp capillary/myofibril veining + cellular micro-texture for anatomical organs
+        const ridge1 = 1 - Math.abs(fbm2(u * 10, v * 10, 4, 10) * 2 - 1);
+        const ridge2 = 1 - Math.abs(fbm2(u * 16 + 1.25, v * 16 + 0.75, 3, 16) * 2 - 1);
+        const vein = Math.pow(ridge1, 3.0) * 0.55 + Math.pow(ridge2, 2.4) * 0.25;
+        const cell = fbm2(u * 16, v * 16, 3, 16);
+        const fine = (hash2(x, y) - 0.5) * 0.08;
+        hVal = clamp01(cell * 0.44 + (1.0 - vein) * 0.42 + 0.10 + fine);
+      } else if (preset === 'resin') {
+        const grain = fbm2(u * 16, v * 16, 3, 16);
+        const micro = (hash2(x, y) - 0.5) * 0.08;
+        hVal = clamp01(hVal * 0.52 + grain * 0.40 + 0.08 + micro);
       } else if (preset === 'hazard') {
         const stripe = ((u + v) * 8) % 1;
         const wear = fbm2(u * 12, v * 12, 3, 12);
@@ -181,7 +235,7 @@ export function proceduralMaps(preset = 'rock', { size = 256, repeat = [2, 2], s
       roughData[dOff] = roughData[dOff + 1] = roughData[dOff + 2] = rByte;
       roughData[dOff + 3] = 255;
 
-      const aoByte = Math.round(clamp01(0.48 + 0.52 * hVal) * 255);
+      const aoByte = Math.round(clamp01(0.32 + 0.68 * hVal) * 255);
       aoData[dOff] = aoData[dOff + 1] = aoData[dOff + 2] = aoByte;
       aoData[dOff + 3] = 255;
     }
@@ -243,66 +297,66 @@ export function createHDRIEnv(renderer, mood = 'tonyLab') {
   const specs = {
     tonyLab: {
       sky: '#091524', hor: '#132B45', gnd: '#08101C',
-      keyCol: '#FFE0B4', keyI: 6.2,
-      rimCol: '#4FD1E8', rimI: 5.8,
-      fillCol: '#8EC4F5', fillI: 2.0,
-      kickerCol: '#FFD43B', kickerI: 2.6,
+      keyCol: '#FFE0BC', keyI: 1.45,
+      rimCol: '#69C6DD', rimI: 1.05,
+      fillCol: '#8FB9E2', fillI: 0.78,
+      kickerCol: '#E5C25A', kickerI: 0.58,
     },
     physics: {
       sky: '#0E1928', hor: '#1F3044', gnd: '#10161E',
-      keyCol: '#FFEDD0', keyI: 6.0,
-      rimCol: '#4FD1E8', rimI: 4.8,
-      fillCol: '#9EC2EC', fillI: 1.8,
-      kickerCol: '#FFB84D', kickerI: 3.4,
+      keyCol: '#FFEAD0', keyI: 1.40,
+      rimCol: '#69C6DD', rimI: 0.92,
+      fillCol: '#9CBCE2', fillI: 0.74,
+      kickerCol: '#E6AE5E', kickerI: 0.65,
     },
     studio: {
-      sky: '#CFE2F8', hor: '#FFE7C8', gnd: '#3E3836',
-      keyCol: '#FFF3DC', keyI: 7.5,
-      rimCol: '#6FC8FF', rimI: 5.0,
-      fillCol: '#DDEEFF', fillI: 3.4,
-      kickerCol: '#FFE0B0', kickerI: 2.2,
+      sky: '#B8CDE4', hor: '#E8D5BC', gnd: '#3E3836',
+      keyCol: '#F8ECDA', keyI: 1.55,
+      rimCol: '#8BC2E6', rimI: 0.95,
+      fillCol: '#CADAEA', fillI: 0.85,
+      kickerCol: '#EDD3AE', kickerI: 0.55,
     },
     golden: {
-      sky: '#4B78B4', hor: '#FFB86B', gnd: '#332C34',
-      keyCol: '#FFCF88', keyI: 8.8,
-      rimCol: '#9CC8FF', rimI: 4.5,
-      fillCol: '#FFE8CE', fillI: 3.0,
-      kickerCol: '#FFAE52', kickerI: 2.6,
+      sky: '#4B78B4', hor: '#E8A96A', gnd: '#332C34',
+      keyCol: '#F2C78B', keyI: 1.65,
+      rimCol: '#9ABEE6', rimI: 0.88,
+      fillCol: '#EED9C2', fillI: 0.78,
+      kickerCol: '#E5A45C', kickerI: 0.60,
     },
     night: {
       sky: '#0B1830', hor: '#1E3A64', gnd: '#0D1422',
-      keyCol: '#70E4FF', keyI: 6.5,
-      rimCol: '#FF5E78', rimI: 4.4,
-      fillCol: '#8FB8E8', fillI: 2.8,
-      kickerCol: '#FFD466', kickerI: 2.0,
+      keyCol: '#7ACDE0', keyI: 1.35,
+      rimCol: '#DE6E82', rimI: 0.85,
+      fillCol: '#8EB2DC', fillI: 0.72,
+      kickerCol: '#E6C26A', kickerI: 0.48,
     },
     lab: {
       sky: '#0F2A45', hor: '#245276', gnd: '#0C1728',
-      keyCol: '#DCF6FF', keyI: 8.4,
-      rimCol: '#4FD1E8', rimI: 6.2,
-      fillCol: '#BBE4FF', fillI: 3.4,
-      kickerCol: '#68F5E0', kickerI: 2.6,
+      keyCol: '#CBE5F0', keyI: 1.50,
+      rimCol: '#6AC4D8', rimI: 1.05,
+      fillCol: '#A8CDE6', fillI: 0.82,
+      kickerCol: '#78D6C8', kickerI: 0.55,
     },
     space: {
       sky: '#060C1E', hor: '#162C54', gnd: '#091020',
-      keyCol: '#FFF8E8', keyI: 9.2,
-      rimCol: '#6FE2FF', rimI: 5.4,
-      fillCol: '#8BB8F0', fillI: 2.8,
-      kickerCol: '#FF9E42', kickerI: 3.0,
+      keyCol: '#F2EBD8', keyI: 1.58,
+      rimCol: '#7ECBE0', rimI: 0.95,
+      fillCol: '#87AEDB', fillI: 0.68,
+      kickerCol: '#E09A56', kickerI: 0.58,
     },
     ocean: {
       sky: '#0D3E5E', hor: '#1F7A9E', gnd: '#081D2E',
-      keyCol: '#A6F4FF', keyI: 7.4,
-      rimCol: '#45F0DF', rimI: 5.0,
-      fillCol: '#70C8E8', fillI: 3.2,
-      kickerCol: '#FF8A54', kickerI: 1.6,
+      keyCol: '#9CD8E4', keyI: 1.42,
+      rimCol: '#62CCC2', rimI: 0.92,
+      fillCol: '#74B8D4', fillI: 0.76,
+      kickerCol: '#DE885F', kickerI: 0.42,
     },
   }[mood] || {
     sky: '#0E2038', hor: '#1D3E5E', gnd: '#101B2C',
-    keyCol: '#FFE4BE', keyI: 8.2,
-    rimCol: '#4FD1E8', rimI: 6.4,
-    fillCol: '#B8DCFF', fillI: 3.4,
-    kickerCol: '#FFD43B', kickerI: 3.2,
+    keyCol: '#F2DAB8', keyI: 1.45,
+    rimCol: '#69C6DD', rimI: 1.00,
+    fillCol: '#A6C6E6', fillI: 0.80,
+    kickerCol: '#E5C25A', kickerI: 0.55,
   };
 
   const skyCanvas = document.createElement('canvas');
@@ -323,7 +377,7 @@ export function createHDRIEnv(renderer, mood = 'tonyLab') {
     new THREE.MeshBasicMaterial({ map: domeTex, side: THREE.BackSide }),
   ));
 
-  // Multi-panel studio softboxes & fill bounce panels so shadows keep rich specular separation
+  // Soft broad studio diffuser panels so skin, fabric & metal keep rich sculpting with ZERO blinding hotspots
   const panel = (col, inten, pos, size) => {
     const c = new THREE.Color(col).multiplyScalar(inten);
     const m = new THREE.Mesh(
@@ -334,16 +388,16 @@ export function createHDRIEnv(renderer, mood = 'tonyLab') {
     m.lookAt(0, 0, 0);
     envScene.add(m);
   };
-  panel(specs.keyCol, specs.keyI, [6, 5, 5], [5.5, 4.5]);        // Warm key softbox
-  panel(specs.rimCol, specs.rimI, [-6, 3.2, -5], [6.5, 3.2]);     // Cyan rim strip
-  panel(specs.fillCol, specs.fillI, [-6.5, 2.2, 6], [6.5, 4.5]);  // Cool front fill (anti-crush)
-  panel(specs.kickerCol, specs.kickerI, [5.5, 2.8, -5.5], [4, 2]); // Warm edge kicker strip
-  panel('#FFFFFF', 2.8, [0, 8.5, 0], [9, 6]);                     // Overhead softbox diffuser
-  panel('#2B3F5A', 1.2, [0, -6.5, 2.5], [10, 10]);                // Subtle lower chin bounce
+  panel(specs.keyCol, specs.keyI, [6, 5, 5], [7.5, 6.0]);          // Broad warm key softbox
+  panel(specs.rimCol, specs.rimI, [-6, 3.2, -5], [8.0, 4.5]);       // Restrained cyan rim diffuser
+  panel(specs.fillCol, specs.fillI, [-6.5, 2.2, 6], [8.0, 6.0]);    // Broad cool front fill (anti-crush)
+  panel(specs.kickerCol, specs.kickerI, [5.5, 2.8, -5.5], [5.5, 3]); // Subtle warm edge kicker
+  panel('#C8D6E6', 0.82, [0, 8.5, 0], [11, 8]);                     // Soft overhead diffuser
+  panel('#233348', 0.52, [0, -6.5, 2.5], [11, 11]);                 // Gentle lower chin bounce
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
-  const envMap = pmrem.fromScene(envScene, 0.035).texture;
+  const envMap = pmrem.fromScene(envScene, 0.055).texture;
   pmrem.dispose();
   domeTex.dispose();
   byMood.set(mood, envMap);
@@ -355,15 +409,15 @@ export function createHDRIEnv(renderer, mood = 'tonyLab') {
  */
 export function pbrMaterial(preset = 'rock', {
   color = '#FFFFFF',
-  roughness = 0.65,
+  roughness = 0.72,
   metalness = 0.0,
   repeat = [2, 2],
   clearcoat = 0.0,
-  bump = 1.6,
-  normalScale = 0.85,
+  bump = 1.9,
+  normalScale = 0.95,
   emissive = null,
   emissiveIntensity = 0.0,
-  envMapIntensity = 1.0,
+  envMapIntensity = 0.45,
 } = {}) {
   const key = `pbr:${preset}:${color}:${roughness}:${metalness}:${repeat.join('x')}:${clearcoat}:${bump}:${normalScale}:${emissive || ''}:${emissiveIntensity}:${envMapIntensity}`;
   if (_MAT_CACHE.has(key)) return _MAT_CACHE.get(key);
@@ -376,9 +430,9 @@ export function pbrMaterial(preset = 'rock', {
     roughness,
     metalness,
     aoMap: maps.aoMap,
-    aoMapIntensity: 0.55,
+    aoMapIntensity: 0.72,
     clearcoat,
-    clearcoatRoughness: 0.22,
+    clearcoatRoughness: 0.34,
     envMapIntensity,
   });
   if (emissive && emissiveIntensity > 0) {
@@ -390,31 +444,31 @@ export function pbrMaterial(preset = 'rock', {
 }
 
 /**
- * Subsurface-scattering / translucent glossy resin, glass, or tissue material.
+ * Subsurface-scattering / translucent glossy resin, glass, or tissue material (glare-controlled for rich detail).
  */
 export function sssMaterial(color = '#E8E4CE', {
   sheenColor = '#9FF2FF',
   emissive = null,
-  emissiveIntensity = 0.22,
-  roughness = 0.24,
-  clearcoat = 0.88,
+  emissiveIntensity = 0.14,
+  roughness = 0.36,
+  clearcoat = 0.35,
   opacity = 0.92,
   transmission = 0.48,
   thickness = 0.65,
   ior = 1.42,
   preset = 'resin',
-  envMapIntensity = 1.15,
+  envMapIntensity = 0.42,
 } = {}) {
-  const maps = proceduralMaps(preset, { repeat: [2, 2], strength: 1.1 });
+  const maps = proceduralMaps(preset, { repeat: [2, 2], strength: 1.4 });
   const mat = new THREE.MeshPhysicalMaterial({
     color,
     normalMap: maps.normalMap,
-    normalScale: new THREE.Vector2(0.32, 0.32),
+    normalScale: new THREE.Vector2(0.42, 0.42),
     roughness,
     clearcoat,
-    clearcoatRoughness: 0.16,
-    sheen: 0.72,
-    sheenRoughness: 0.42,
+    clearcoatRoughness: 0.32,
+    sheen: 0.48,
+    sheenRoughness: 0.52,
     sheenColor: new THREE.Color(sheenColor),
     emissive: new THREE.Color(emissive || color),
     emissiveIntensity,

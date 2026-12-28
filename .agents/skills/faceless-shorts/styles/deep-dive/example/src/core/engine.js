@@ -1,5 +1,5 @@
-// Renderer + film look: ACES tone, soft shadows, studio HDRI environment, bloom, optional shallow DOF,
-// non-crushing shadow-toe lift, teal/orange split-tone color grade, subtle motion blur streak & film grain.
+// Renderer + film look: ACES tone, crisp studio shadows, soft diffused HDRI environment, bloom disabled by default,
+// optional shallow DOF, shadow-toe lift, cinematic split-tone color grade, subtle motion blur streak & film grain.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -26,12 +26,12 @@ export const NO_DOF = Q.has('nodof');
 const GRADE = {
   uniforms: {
     tDiffuse: { value: null },
-    uVig: { value: 0.26 },
+    uVig: { value: 0.24 },
     uGrain: { value: 0.014 },
     uTime: { value: 0 },
-    uWarm: { value: 0.025 },
-    uContrast: { value: 1.08 },
-    uShadowLift: { value: 0.009 },
+    uWarm: { value: 0.022 },
+    uContrast: { value: 1.09 },
+    uShadowLift: { value: 0.012 },
     uMotionBlur: { value: 0.0 },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -68,7 +68,7 @@ export function makeEngine(canvas, { w = W, h = H, samples = AA, shadowSize = SH
   renderer.setSize(w, h, false);
   renderer.setPixelRatio(1);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.02;
+  renderer.toneMappingExposure = 0.94;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -83,7 +83,9 @@ export function makeEngine(canvas, { w = W, h = H, samples = AA, shadowSize = SH
   composer.addPass(rp);
   const bokeh = new BokehPass(rp.scene, rp.camera, { focus: 3.0, aperture: 0.0014, maxblur: 0.0055 });
   composer.addPass(bokeh);
-  const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.24, 0.52, 0.88);
+  // Bloom disabled by default so highlights never smear into glowing halos over skin, cloth, or organs
+  const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.0, 0.25, 0.99);
+  bloom.enabled = false;
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   const grade = new ShaderPass(GRADE);
@@ -104,15 +106,18 @@ export function makeEngine(canvas, { w = W, h = H, samples = AA, shadowSize = SH
       bokeh.uniforms.focus.value = look.focus ?? 3.0;
       bokeh.uniforms.aperture.value = ap;
       bokeh.uniforms.maxblur.value = look.maxblur ?? 0.0055;
-      bloom.strength = look.bloom ?? 0.24;
-      bloom.threshold = look.bloomThreshold ?? 0.88;
-      bloom.radius = look.bloomRadius ?? 0.52;
-      renderer.toneMappingExposure = look.exposure ?? 1.02;
-      grade.uniforms.uVig.value = look.vignette ?? 0.26;
+      const maxBloom = look.maxBloom ?? 0.05;
+      const bloomStr = Math.max(0.0, Math.min(maxBloom, look.bloom ?? 0.0));
+      bloom.enabled = bloomStr > 0.001;
+      bloom.strength = bloomStr;
+      bloom.threshold = Math.max(0.96, look.bloomThreshold ?? 0.99);
+      bloom.radius = Math.min(0.35, look.bloomRadius ?? 0.25);
+      renderer.toneMappingExposure = look.exposure ?? 0.94;
+      grade.uniforms.uVig.value = look.vignette ?? 0.24;
       grade.uniforms.uGrain.value = look.grain ?? 0.014;
-      grade.uniforms.uWarm.value = look.warm ?? 0.025;
-      grade.uniforms.uContrast.value = look.contrast ?? 1.08;
-      grade.uniforms.uShadowLift.value = look.shadowLift ?? 0.009;
+      grade.uniforms.uWarm.value = look.warm ?? 0.022;
+      grade.uniforms.uContrast.value = look.contrast ?? 1.09;
+      grade.uniforms.uShadowLift.value = look.shadowLift ?? 0.012;
       grade.uniforms.uMotionBlur.value = look.motionBlur ?? 0.0;
       grade.uniforms.uTime.value = look.t ?? 0;
       composer.render();
@@ -121,25 +126,25 @@ export function makeEngine(canvas, { w = W, h = H, samples = AA, shadowSize = SH
 }
 
 /**
- * Balanced 4-point studio light rig: warm key with soft shadow, dedicated cool camera-side fill
- * (prevents crushed black eye shadows), crisp rim light, optional edge accent kicker, and hemi bounce.
+ * Balanced 4-point Marvel studio sculpting rig: warm key with crisp soft shadow, cool camera-side fill
+ * (prevents crushed black eye shadows), restrained rim & edge kicker, and controlled hemi bounce.
  */
 export function lightRig(scene, {
-  key = '#FFE2BE',
-  keyI = 3.1,
+  key = '#FFE4C8',
+  keyI = 1.65,
   keyPos = [2.4, 3.8, 3.4],
-  fillCol = '#BFD8FF',
-  fillI = 0.85,
+  fillCol = '#C2D8F2',
+  fillI = 0.72,
   fillPos = [-2.6, 2.0, 3.6],
-  rimCol = '#54DCFF',
-  rimI = 2.4,
+  rimCol = '#6BCDE6',
+  rimI = 0.58,
   rimPos = [-2.8, 2.8, -2.6],
   accentCol = null,
-  accentI = 1.4,
+  accentI = 0.42,
   accentPos = [2.6, 2.9, -2.4],
-  sky = '#9ED0FF',
+  sky = '#9BBCE0',
   ground = '#1A2738',
-  hemiI = 0.65,
+  hemiI = 0.46,
   shadowBox = 3.2,
   target = [0, 1.05, 0],
 } = {}) {
@@ -153,7 +158,7 @@ export function lightRig(scene, {
   k.shadow.mapSize.set(SHADOW, SHADOW);
   k.shadow.bias = -0.0003;
   k.shadow.normalBias = 0.018;
-  k.shadow.radius = 5;
+  k.shadow.radius = 4;
   Object.assign(k.shadow.camera, {
     left: -shadowBox, right: shadowBox, top: shadowBox, bottom: -shadowBox, near: 0.1, far: 24,
   });

@@ -1,17 +1,18 @@
-// Volumetric Lighting, Reflective Floors, GPU Particle Rigs & Acoustic Wave Pulses (Pure time functions).
+// Restrained Atmospheric FX, Tactile PBR Floors, Subtle Particle Rigs & Telemetry Wave Rings (Pure time functions).
 import * as THREE from 'three';
 import { proceduralMaps } from './pbr.js';
 
 /**
- * Volumetric additive light cone / scanner beam (Ref 1 CT laser / Ref 2 headlights & studio spots).
+ * Ultra-subtle atmospheric gradient cone (capped opacity <= 0.03, NormalBlending so it never shines whiteout beams).
  */
-export function lightCone({ color = '#4FD1E8', radiusTop = 0.08, radiusBottom = 1.2, height = 3.2, opacity = 0.34, pos = [0, 3.0, 0], rot = [0, 0, 0] } = {}) {
+export function lightCone({ color = '#4FD1E8', radiusTop = 0.08, radiusBottom = 1.2, height = 3.2, opacity = 0.025, pos = [0, 3.0, 0], rot = [0, 0, 0] } = {}) {
+  const safeOpacity = Math.max(0.0, Math.min(0.03, opacity));
   const geo = new THREE.CylinderGeometry(radiusTop, radiusBottom, height, 36, 1, true);
   geo.translate(0, -height * 0.5, 0);
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       uColor: { value: new THREE.Color(color) },
-      uOpacity: { value: opacity },
+      uOpacity: { value: safeOpacity },
     },
     vertexShader: `
       varying vec3 vN;
@@ -32,56 +33,59 @@ export function lightCone({ color = '#4FD1E8', radiusTop = 0.08, radiusBottom = 
       varying vec3 vV;
       varying vec2 vUv;
       void main() {
-        float rim = pow(clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0), 1.6);
+        float rim = pow(clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0), 2.4);
         float yFade = smoothstep(0.0, 0.55, vUv.y) * smoothstep(1.0, 0.85, vUv.y);
         float a = rim * yFade * uOpacity;
-        gl_FragColor = vec4(uColor * (1.25 * a), a);
+        gl_FragColor = vec4(uColor, a);
       }
     `,
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    blending: THREE.NormalBlending,
     side: THREE.DoubleSide,
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.set(...pos);
   mesh.rotation.set(...rot);
+  mesh.visible = safeOpacity > 0.001;
   return mesh;
 }
 
 /**
- * Glowing laser scan sheet (Ref 1 CT neck scan beam).
+ * Crisp low-glare diagnostic scan plane (NormalBlending, thin core so internal anatomy stays completely readable).
  */
-export function scanSheet({ color = '#4FD1E8', width = 1.6, depth = 1.2, thickness = 0.03 } = {}) {
+export function scanSheet({ color = '#4FD1E8', width = 1.6, depth = 1.2, thickness = 0.012 } = {}) {
   const grp = new THREE.Group();
+  const t = Math.min(thickness, 0.012);
   const core = new THREE.Mesh(
-    new THREE.BoxGeometry(width, thickness, depth),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(2.4), transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false }),
+    new THREE.BoxGeometry(width, t, depth),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(color), transparent: true, opacity: 0.24, blending: THREE.NormalBlending, depthWrite: false }),
   );
   const halo = new THREE.Mesh(
-    new THREE.BoxGeometry(width * 1.06, thickness * 5.0, depth * 1.08),
-    new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false }),
+    new THREE.BoxGeometry(width * 1.03, t * 2.4, depth * 1.04),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(color), transparent: true, opacity: 0.04, blending: THREE.NormalBlending, depthWrite: false }),
   );
   grp.add(core, halo);
   return grp;
 }
 
 /**
- * Textured PBR studio or outdoor floor with normal/roughness/AO maps and soft contact shadow halo.
+ * Textured PBR studio or outdoor floor with crisp normal/roughness/AO maps and controlled specular response.
  */
-export function texturedFloor({ preset = 'tarmac', color = '#FFFFFF', size = 16, repeat = [5, 5], roughness = 0.45, metalness = 0.08, clearcoat = 0.35 } = {}) {
-  const maps = proceduralMaps(preset, { size: 256, repeat, strength: 2.2, baseHex: color });
+export function texturedFloor({ preset = 'tarmac', color = '#FFFFFF', size = 16, repeat = [5, 5], roughness = 0.62, metalness = 0.08, clearcoat = 0.12 } = {}) {
+  const maps = proceduralMaps(preset, { size: 256, repeat, strength: 2.6, baseHex: color });
   const mat = new THREE.MeshPhysicalMaterial({
     map: maps.map,
     normalMap: maps.normalMap,
-    normalScale: new THREE.Vector2(0.85, 0.85),
+    normalScale: new THREE.Vector2(1.0, 1.0),
     roughnessMap: maps.roughnessMap,
-    roughness,
+    roughness: Math.max(roughness, 0.42),
     metalness,
     aoMap: maps.aoMap,
-    aoMapIntensity: 0.55,
-    clearcoat,
-    clearcoatRoughness: 0.2,
+    aoMapIntensity: 0.72,
+    clearcoat: Math.min(clearcoat, 0.22),
+    clearcoatRoughness: 0.42,
+    envMapIntensity: 0.36,
   });
   const geo = new THREE.PlaneGeometry(size, size);
   geo.setAttribute('uv2', geo.attributes.uv);
@@ -92,7 +96,7 @@ export function texturedFloor({ preset = 'tarmac', color = '#FFFFFF', size = 16,
 }
 
 /**
- * Time-pure glowing particle field ('sparks' | 'snow' | 'bubbles' | 'stars' | 'embers' | 'airflow').
+ * Time-pure subtle atmospheric particle field ('sparks' | 'snow' | 'bubbles' | 'stars' | 'embers' | 'airflow').
  */
 export function particleSystem({ count = 180, mode = 'sparks', color = '#8CE8FF', size = 0.025, spread = [2.6, 2.2, 2.6], center = [0, 1.0, 0], speed = 0.9 } = {}) {
   const seeds = [];
@@ -107,11 +111,11 @@ export function particleSystem({ count = 180, mode = 'sparks', color = '#8CE8FF'
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   const mat = new THREE.PointsMaterial({
-    color: new THREE.Color(color).multiplyScalar(1.4),
+    color: new THREE.Color(color),
     size,
     transparent: true,
-    opacity: mode === 'stars' ? 0.88 : 0.78,
-    blending: mode === 'snow' ? THREE.NormalBlending : THREE.AdditiveBlending,
+    opacity: mode === 'stars' ? 0.62 : 0.32,
+    blending: THREE.NormalBlending,
     depthWrite: false,
     sizeAttenuation: true,
   });
@@ -151,15 +155,15 @@ export function particleSystem({ count = 180, mode = 'sparks', color = '#8CE8FF'
 }
 
 /**
- * Expanding luminous 3D acoustic / shockwave resonance rings (Ref 1 00:19-00:25).
+ * Expanding crisp thin 3D acoustic / telemetry resonance rings (NormalBlending, zero whiteout bloom).
  */
 export function wavePulses({ count = 6, color = '#56E0FF', maxRadius = 0.55, spreadZ = 1.1 } = {}) {
   const grp = new THREE.Group();
   const rings = [];
   for (let i = 0; i < count; i++) {
     const m = new THREE.Mesh(
-      new THREE.TorusGeometry(0.16, 0.009, 10, 48),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(1.8), transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false }),
+      new THREE.TorusGeometry(0.16, 0.0045, 10, 48),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(color), transparent: true, opacity: 0.24, blending: THREE.NormalBlending, depthWrite: false }),
     );
     grp.add(m);
     rings.push(m);
@@ -170,7 +174,7 @@ export function wavePulses({ count = 6, color = '#56E0FF', maxRadius = 0.55, spr
       const sc = 0.25 + p * (maxRadius / 0.16);
       rings[i].scale.setScalar(sc);
       rings[i].position.z = p * spreadZ;
-      rings[i].material.opacity = (1 - p) * (1 - p) * 0.45;
+      rings[i].material.opacity = (1 - p) * (1 - p) * 0.22;
     }
   };
   update(0);
