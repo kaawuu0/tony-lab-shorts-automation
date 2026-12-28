@@ -66,46 +66,112 @@ MIX_CUES = (
     "thud, slam, tock, zip, alarm, inhale, heartbeat, riser, subDrop, chime, splash, laser, crunch"
 )
 
-TOPIC_PILLARS = (
-    "Human Body & Brain Mysteries (e.g. sleep, reflexes, organs, immune warfare, sensory illusions)",
-    "Extreme Space & Astrophysics (e.g. black holes, neutron stars, orbital debris, planetary storms)",
-    "Deep Ocean & Earth Science (e.g. Mariana Trench pressure, hydrothermal vents, volcanoes, lightning)",
-    "Extreme Physics & Materials (e.g. hypersonic impacts, absolute zero, pressure, electricity, magnetism)",
-    "Survival & Life-or-Death Scenarios (e.g. high altitude, extreme heat/cold, lightning strike, decompression)",
-    "Weird True History & Hidden Engineering (e.g. bizarre scientific accidents, ancient tech, aviation records)",
-)
+DEFAULT_CHANNEL_PROFILE: dict[str, Any] = {
+    "brand_name": "The Tony Lab",
+    "handle": "@thetonylab",
+    "country": "United States",
+    "language": "en-US",
+    "niche": "Fact-Based 3D Explainers: Science, Human Body, Space, Survival & Weird History (Zack D. Films style)",
+    "primary_style": "deep-dive",
+    "topic_pillars": [
+        "What Happens If (Physics, Space & Extreme Scenarios)",
+        "Human Body & Everyday Science Mysteries",
+        "Survival & Life-or-Death Scenarios",
+        "Mind-Blowing True History & Strange Events",
+    ],
+    "character_identity": {
+        "archetype": "Original charismatic billionaire-tech-inventor inspired science host (no copyrighted armor/logos)",
+        "hair": "sculpted swept-back dark espresso hair with warm golden rim highlight and single forehead strand",
+        "facial_hair": "thick sculpted dark mustache and angular anchor goatee",
+        "glasses": "none",
+        "outfit": "dark slate-navy crew-neck tee (#273242) with subtle cyan pulse-wave emblem, dark tailored pants",
+    },
+    "youtube_category_id": "27",
+    "youtube_category_name": "Education",
+    "keywords": [
+        "what happens if",
+        "zack d films style",
+        "science explained",
+        "what if scenarios",
+        "human body facts",
+        "space facts",
+        "survival facts",
+        "weird history",
+    ],
+    "default_hashtags": [
+        "#shorts",
+        "#whatif",
+        "#facts",
+        "#science",
+        "#explained",
+        "#animation",
+        "#didyouknow",
+    ],
+}
+
+TOPIC_PILLARS = tuple(DEFAULT_CHANNEL_PROFILE["topic_pillars"])
 
 SUB_NICHES_BY_PILLAR: tuple[tuple[str, ...], ...] = (
-    ("sleep & circadian quirks", "autonomic reflexes & nerves", "cellular immunity & microbes", "sensory illusions & vision", "skeletal & muscular hacks"),
-    ("neutron stars & pulsars", "orbital mechanics & debris", "exoplanet extreme weather", "solar storms & magnetospheres", "cosmic scale & time dilation"),
-    ("hadal trench bioluminescence", "volcanic & tectonic extremes", "upper-atmosphere lightning", "ice ages & ocean currents", "minerals & subterranean caves"),
-    ("superconductors & absolute zero", "hypersonic shockwaves", "fluid dynamics & cavitation", "electromagnetism & plasma", "material failure & fatigue"),
-    ("extreme altitude & pressure", "hypothermia & heatstroke physics", "venom & toxin biology", "desert dehydration limits", "lightning & electrical survival"),
-    ("forgotten industrial accidents", "ancient structural engineering", "cold-war aerospace curiosities", "medical breakthroughs by chance", "extreme bridge & dam physics"),
+    (
+        "black holes & orbital extremes",
+        "hypersonic shockwaves & pressure",
+        "lightning, plasma & electromagnetism",
+        "superconductors & absolute zero",
+        "fluid cavitation & material failure",
+        "solar storms & exoplanet weather",
+    ),
+    (
+        "autonomic reflexes & nerves",
+        "sleep, circadian quirks & brain",
+        "cellular immunity & microbes",
+        "sensory illusions & vision",
+        "stomach acid, lungs & circulation",
+        "everyday physics on the human body",
+    ),
+    (
+        "extreme altitude & decompression",
+        "hypothermia, wet cold & heatstroke",
+        "lightning & electrical survival",
+        "deep ocean pressure & diving limits",
+        "avalanche, desert & dehydration limits",
+        "venom, toxin & emergency physiology",
+    ),
+    (
+        "forgotten industrial & structural failures",
+        "ancient materials & self-healing engineering",
+        "cold-war aerospace & aviation curiosities",
+        "accidental medical & science breakthroughs",
+        "deep-sea mysteries & geological anomalies",
+        "bizarre historical records & physics events",
+    ),
 )
 
 MAX_HISTORY_VIDEOS = 500
 MAX_ARCHIVED_TOPICS = 2000
 
 EVERGREEN_FALLBACK_TOPICS: tuple[dict[str, Any], ...] = (
-    {"topic": "Why Your Fingers Wrinkle Underwater", "style": "inside-out", "hook_question": "Why do wet fingers wrinkle like raisins?", "key_twist": "Your nervous system shrinks blood vessels for extra wet grip.", "visual_anchor": "nerve signal shrinking fingertip vessels for traction", "music_mood": "wonder", "sources": ["Nature Biology Letters - Water-induced finger wrinkles improve handling", "Mayo Clinic - Autonomic nervous system overview"]},
-    {"topic": "Why Your Stomach Cannot Digest Itself", "style": "inside-out", "hook_question": "Your stomach acid dissolves metal, so why not you?", "key_twist": "A bicarbonate mucus shield regenerates cells every few days.", "visual_anchor": "glowing stomach acid held back by protective mucus barrier", "music_mood": "pulse", "sources": ["Britannica - Gastric mucosa and mucus barrier", "Cleveland Clinic - Stomach acid physiology"]},
-    {"topic": "Why You Jerk Awake While Falling Asleep", "style": "inside-out", "hook_question": "Why does your body fake a sudden fall in bed?", "key_twist": "A misfiring brainstem motor check interprets muscle drop as falling.", "visual_anchor": "brainstem alarm firing a reflex jolt down sleeping limbs", "music_mood": "mystery", "sources": ["Sleep Foundation - Hypnic jerks explained", "Mayo Clinic - Sleep starts and muscle spasms"]},
-    {"topic": "Why Spacesuits Turn Deadly in Seconds Without Pressure", "style": "inside-out", "hook_question": "What happens if a spacesuit loses pressure in orbit?", "key_twist": "Unprotected moisture boils at body temperature while oxygen leaves in fifteen seconds.", "visual_anchor": "astronaut suit pressure gauge dropping in dark orbit", "music_mood": "tension", "sources": ["NASA - Human physiology in vacuum exposure", "Britannica - Ebullism and space vacuum"]},
-    {"topic": "Why Rogue Planets Drift Without a Sun", "style": "inside-out", "hook_question": "How can a whole planet survive in pitch-black space?", "key_twist": "Internal radioactive heat could keep buried oceans liquid forever.", "visual_anchor": "frozen drifting planet glowing with hidden molten core", "music_mood": "wonder", "sources": ["NASA - Free-floating rogue planets", "Smithsonian Magazine - Orphan worlds in the Milky Way"]},
-    {"topic": "Why Space Junk Hits Harder Than Bullets", "style": "inside-out", "hook_question": "How can a tiny paint fleck crack spacecraft glass?", "key_twist": "At seventeen thousand miles per hour, kinetic energy beats mass.", "visual_anchor": "tiny fleck striking orbital station shield with bright flash", "music_mood": "pulse", "sources": ["NASA Orbital Debris Program - Hypervelocity impacts", "ESA Space Debris Office - Collision velocity facts"]},
-    {"topic": "Why Deep Sea Creatures Glow Red Invisible", "style": "inside-out", "hook_question": "Why are abyssal monsters bright red if nobody sees color?", "key_twist": "Red wavelengths vanish in deep water, making red pure stealth black.", "visual_anchor": "abyssal lanternfish beam disappearing against red stealth body", "music_mood": "mystery", "sources": ["NOAA Ocean Exploration - Light absorption in the ocean", "Smithsonian Ocean - Deep-sea camouflage"]},
-    {"topic": "Why Lightning Strikes From the Ground Up", "style": "inside-out", "hook_question": "Does a lightning bolt really fall from the sky?", "key_twist": "The brightest return stroke races upward from ground to cloud.", "visual_anchor": "cloud leader meeting rising ground streamer in slow motion", "music_mood": "epic", "sources": ["NOAA National Weather Service - How lightning forms", "NASA Earth Observatory - Return stroke speed"]},
-    {"topic": "Why Hydrothermal Vents Never Boil Over", "style": "inside-out", "hook_question": "How does ocean water hit seven hundred degrees without boiling?", "key_twist": "Crushing seafloor pressure forces superheated water to stay liquid.", "visual_anchor": "volcanic vent plume under massive deep-ocean pressure gauge", "music_mood": "tension", "sources": ["NOAA Ocean Exploration - Hydrothermal vents", "Woods Hole Oceanographic Institution - Supercritical fluids"]},
-    {"topic": "Why Prince Rupert Drops Shatter Like Bombs", "style": "inside-out", "hook_question": "How can glass survive a hammer yet explode from one snip?", "key_twist": "Outer compression locks massive inner tension until one crack frees it.", "visual_anchor": "teardrop glass bulb deflecting anvil then bursting at tail", "music_mood": "pulse", "sources": ["Britannica - Annealed vs tempered glass stress", "Purdue University - Prince Rupert drop high-speed fracture"]},
-    {"topic": "Why Sound Stops Moving at Supersonic Speeds", "style": "inside-out", "hook_question": "Why do you only hear a fighter jet after it passes?", "key_twist": "Stacked pressure waves merge into one delayed sonic cone.", "visual_anchor": "aircraft compressing curved shockwave rings into a boom cone", "music_mood": "epic", "sources": ["NASA - Supersonic flight and sonic booms", "Britannica - Mach cone acoustics"]},
-    {"topic": "Why Cavitation Bubbles Smash Solid Steel", "style": "inside-out", "hook_question": "How can empty bubbles chew through thick bronze propellers?", "key_twist": "Collapsing vapor pockets fire microscopic plasma-hot water jets.", "visual_anchor": "tiny imploding bubble blasting micro-jet at metal blade", "music_mood": "tension", "sources": ["MIT OpenCourseWare - Cavitation mechanics", "US Naval Research - Propeller erosion physics"]},
-    {"topic": "Why Wet Cold Kills Faster Than Dry Freezing", "style": "inside-out", "hook_question": "Why is soaking at forty degrees deadlier than dry snow?", "key_twist": "Water conducts body heat twenty-five times faster than still air.", "visual_anchor": "thermometer plunging as blue heat waves drain through wet jacket", "music_mood": "tension", "sources": ["CDC - Hypothermia prevention and heat loss", "Britannica - Thermal conductivity of water vs air"]},
-    {"topic": "Why You Should Never Run Out of Water in Heat", "style": "inside-out", "hook_question": "What shuts down first when extreme heat stops your sweat?", "key_twist": "Without evaporative cooling, blood thickens and organs overheat fast.", "visual_anchor": "gauge rising into red zone as sweat droplets vanish", "music_mood": "pulse", "sources": ["CDC - Extreme heat and heat stroke", "Mayo Clinic - Heatstroke physiology"]},
-    {"topic": "Why Falling Into Fresh Snow Can Trap Air", "style": "inside-out", "hook_question": "How do rescue crews survive buried beneath deep snow?", "key_twist": "Packing snow creates an ice mask unless you clear a pocket in seconds.", "visual_anchor": "cross-section snow pocket around diver/hiker airway", "music_mood": "mystery", "sources": ["Utah Avalanche Center - Avalanche airway survival", "NOAA National Severe Storms Laboratory - Snow density"]},
-    {"topic": "Why Roman Concrete Lasts Two Thousand Years", "style": "inside-out", "hook_question": "Why do ancient sea walls outlast modern concrete?", "key_twist": "Hot-mixed lime clasts self-heal tiny cracks whenever seawater enters.", "visual_anchor": "cracked concrete block sealing itself with white mineral veins", "music_mood": "wonder", "sources": ["MIT News - Self-healing Roman concrete discovery", "Science Advances - Hot mixing lime clasts"]},
-    {"topic": "Why Airplanes Have Tiny Holes in Every Window", "style": "inside-out", "hook_question": "Why does every jet window have a pinhole punched through it?", "key_twist": "That bleed hole equalizes cabin pressure onto the strongest outer pane.", "visual_anchor": "exploded three-pane airplane window balancing pressure arrows", "music_mood": "bed", "sources": ["FAA - Aircraft cabin pressurization basics", "Smithsonian Air and Space - Why airplane windows have holes"]},
-    {"topic": "Why Tacoma Narrows Bridge Twisted Apart", "style": "inside-out", "hook_question": "How did steady wind shake steel until a bridge snapped?", "key_twist": "Aeroelastic flutter fed each twist more energy than steel could damp.", "visual_anchor": "torsional wave ripping across minimalist suspension bridge model", "music_mood": "epic", "sources": ["Washington State DOT - Tacoma Narrows Bridge history", "Britannica - Aeroelastic flutter"]},
+    # Pillar 1: What Happens If (Physics, Space & Extreme Scenarios)
+    {"topic": "What Happens If Space Junk Hits a Hull", "style": "deep-dive", "hook_question": "What happens if a tiny paint fleck hits your spacecraft?", "key_twist": "At seventeen thousand miles per hour, kinetic energy punches straight through metal.", "visual_anchor": "orbiting debris fleck blasting a steel shield inside SETS.spaceStage with sparks", "music_mood": "pulse", "sources": ["NASA Orbital Debris Program - Hypervelocity impacts", "ESA Space Debris Office - Collision velocity facts"]},
+    {"topic": "What Happens If a Jet Engine Stalls Midair", "style": "deep-dive", "hook_question": "What happens if airflow flips backward inside a jet turbine?", "key_twist": "Compressor blades choke and spit flame out the front until thrust resets.", "visual_anchor": "spinning Props3D.turbineCutaway reversing airflow inside SETS.physicsLab", "music_mood": "tension", "sources": ["FAA - Turbine engine compressor stall basics", "NASA Glenn Research Center - Jet propulsion flow"]},
+    {"topic": "Why Rogue Planets Survive Without a Sun", "style": "deep-dive", "hook_question": "What happens if a planet floats through pitch-black space forever?", "key_twist": "Internal radioactive decay can keep buried oceans liquid beneath miles of ice.", "visual_anchor": "Props3D.planetOrb drifting in SETS.spaceStage with glowing molten cutaway", "music_mood": "wonder", "sources": ["NASA - Free-floating rogue planets", "Smithsonian Magazine - Orphan worlds in the Milky Way"]},
+    {"topic": "Why Prince Rupert Drops Shatter Like Bombs", "style": "deep-dive", "hook_question": "What happens if you snip the tail of bulletproof glass?", "key_twist": "Outer compression locks huge inner tension until one crack detonates the bulb.", "visual_anchor": "Props3D.billboardProp hologram glass drop bursting in SETS.physicsLab", "music_mood": "pulse", "sources": ["Britannica - Annealed vs tempered glass stress", "Purdue University - Prince Rupert drop high-speed fracture"]},
+    {"topic": "Why Cavitation Bubbles Smash Solid Steel", "style": "deep-dive", "hook_question": "What happens if empty water bubbles collapse against steel blades?", "key_twist": "Imploding vapor pockets fire microscopic plasma-hot jets that chew through bronze.", "visual_anchor": "Props3D.turbineCutaway surrounded by collapsing bubble waves in SETS.oceanAbyss", "music_mood": "tension", "sources": ["MIT OpenCourseWare - Cavitation mechanics", "US Naval Research - Propeller erosion physics"]},
+    # Pillar 2: Human Body & Everyday Science Mysteries
+    {"topic": "Why Your Fingers Wrinkle Underwater", "style": "deep-dive", "hook_question": "What happens if your fingers stay wet for ten minutes?", "key_twist": "Your nervous system actively shrinks fingertip vessels like tire treads for wet grip.", "visual_anchor": "Tony in SETS.tonyLab shifting into SETS.xrayStage with nerve wave pulses", "music_mood": "wonder", "sources": ["Nature Biology Letters - Water-induced finger wrinkles improve handling", "Mayo Clinic - Autonomic nervous system overview"]},
+    {"topic": "Why Your Stomach Cannot Digest Itself", "style": "deep-dive", "hook_question": "What happens if acid strong enough for metal fills your stomach?", "key_twist": "A bicarbonate mucus shield regenerates cells every few days to stop self-digestion.", "visual_anchor": "SETS.xrayStage glowing stomach organ beside SETS.tonyLab host breakdown", "music_mood": "pulse", "sources": ["Britannica - Gastric mucosa and mucus barrier", "Cleveland Clinic - Stomach acid physiology"]},
+    {"topic": "Why You Jerk Awake While Falling Asleep", "style": "deep-dive", "hook_question": "What happens if your brain mistakes sleep for a free fall?", "key_twist": "A misfiring brainstem check fires a sudden motor reflex down relaxing muscles.", "visual_anchor": "SETS.xrayStage with scannerRig firing cyan neural wave down Tony's torso", "music_mood": "mystery", "sources": ["Sleep Foundation - Hypnic jerks explained", "Mayo Clinic - Sleep starts and muscle spasms"]},
+    {"topic": "Why Static Shocks Reach Ten Thousand Volts", "style": "deep-dive", "hook_question": "What happens if a tiny doorknob zap packs ten thousand volts?", "key_twist": "Near-zero current lasts microseconds, stinging nerves without burning tissue.", "visual_anchor": "Props3D.lightningArc jumping toward Tony inside SETS.physicsLab", "music_mood": "pulse", "sources": ["NIST - Electrostatic discharge basics", "IEEE - Human static voltage thresholds"]},
+    # Pillar 3: Survival & Life-or-Death Scenarios
+    {"topic": "What Happens If a Spacesuit Loses Pressure", "style": "deep-dive", "hook_question": "What happens if a tiny tear opens your spacesuit in orbit?", "key_twist": "Exposed moisture boils at body temperature while consciousness drops in fifteen seconds.", "visual_anchor": "SETS.spaceStage orbital drop gauge beside Tony and glowing scannerRig", "music_mood": "tension", "sources": ["NASA - Human physiology in vacuum exposure", "Britannica - Ebullism and space vacuum"]},
+    {"topic": "What Happens If Lightning Hits Near You", "style": "deep-dive", "hook_question": "What happens if lightning strikes the ground ten feet away?", "key_twist": "The return stroke races upward and step voltage leaps straight through your legs.", "visual_anchor": "Props3D.lightningArc arcing upward across SETS.physicsLab hazard floor", "music_mood": "epic", "sources": ["NOAA National Weather Service - How lightning forms", "CDC - Ground current lightning injuries"]},
+    {"topic": "Why Wet Cold Kills Faster Than Dry Freezing", "style": "deep-dive", "hook_question": "What happens if you get soaked at forty degrees Fahrenheit?", "key_twist": "Liquid water strips core body heat twenty-five times faster than dry still air.", "visual_anchor": "SETS.oceanAbyss chilling blue heat loss waves vs SETS.tonyLab thermal readout", "music_mood": "tension", "sources": ["CDC - Hypothermia prevention and heat loss", "Britannica - Thermal conductivity of water vs air"]},
+    {"topic": "What Happens If You Run Out of Water in Heat", "style": "deep-dive", "hook_question": "What happens if extreme heat shuts off your sweat glands?", "key_twist": "Without evaporative cooling, blood thickens and core organs spike past danger limits.", "visual_anchor": "SETS.vessel slowing dark cells paired with warning hologram in SETS.tonyLab", "music_mood": "tension", "sources": ["CDC - Extreme heat and heat stroke", "Mayo Clinic - Heatstroke physiology"]},
+    {"topic": "Why Deep Snow Traps Breath Into an Ice Mask", "style": "deep-dive", "hook_question": "What happens if an avalanche buries your face in soft snow?", "key_twist": "Warm exhales melt and refreeze an airtight ice shell unless you carve an air pocket.", "visual_anchor": "SETS.physicsLab cutaway snow pocket hologram and pulsing CO2 alert rings", "music_mood": "mystery", "sources": ["Utah Avalanche Center - Avalanche airway survival", "NOAA National Severe Storms Laboratory - Snow density"]},
+    # Pillar 4: Mind-Blowing True History & Strange Events
+    {"topic": "Why Roman Concrete Heals Its Own Cracks", "style": "deep-dive", "hook_question": "What happens if seawater enters a two-thousand-year-old Roman pier?", "key_twist": "Hot-mixed lime clasts dissolve and crystallize to seal cracks automatically.", "visual_anchor": "monochromeDiorama block glowing with self-healing cyan mineral veins in SETS.tonyLab", "music_mood": "wonder", "sources": ["MIT News - Self-healing Roman concrete discovery", "Science Advances - Hot mixing lime clasts"]},
+    {"topic": "Why Airplanes Have Pinholes in Every Window", "style": "deep-dive", "hook_question": "What happens if that tiny airplane window hole gets blocked?", "key_twist": "The bleed hole shifts crushing cabin pressure onto the thickest outer acrylic pane.", "visual_anchor": "SETS.physicsLab exploded three-pane hologram window balancing pressure rings", "music_mood": "bed", "sources": ["FAA - Aircraft cabin pressurization basics", "Smithsonian Air and Space - Why airplane windows have holes"]},
+    {"topic": "Why Tacoma Narrows Bridge Twisted Apart", "style": "deep-dive", "hook_question": "What happens if steady wind hits a bridge's natural rhythm?", "key_twist": "Aeroelastic flutter fed each twist more energy than steel cables could absorb.", "visual_anchor": "SETS.physicsLab wavePulses tearing across glowing steel bridge hologram", "music_mood": "epic", "sources": ["Washington State DOT - Tacoma Narrows Bridge history", "Britannica - Aeroelastic flutter"]},
+    {"topic": "Why Deep Sea Creatures Use Red Stealth", "style": "deep-dive", "hook_question": "What happens if a deep-sea predator wears neon red armor?", "key_twist": "Red wavelengths die shallow underwater, turning bright red into pure invisible black.", "visual_anchor": "SETS.oceanAbyss caustic shafts revealing disappearing red creature hologram", "music_mood": "mystery", "sources": ["NOAA Ocean Exploration - Light absorption in the ocean", "Smithsonian Ocean - Deep-sea camouflage"]},
 )
 
 CURATED_SVG_ASSETS = (
@@ -117,6 +183,53 @@ CURATED_SVG_ASSETS = (
     "fungiTower, scorpion, fossil, leaf, dnaHelix, lungsDetail, gravityWave, tectonicPlate, "
     "compassRose, telescope, gearSystem, radioDish"
 )
+
+
+def load_channel_profile(profile_path: Path | None = None) -> dict[str, Any]:
+    """Load branding/channel_profile.json dynamically with safe defaults."""
+    p = profile_path if profile_path is not None else PROFILE_PATH
+    base: dict[str, Any] = json.loads(json.dumps(DEFAULT_CHANNEL_PROFILE))
+    if not p.exists():
+        return base
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return base
+    if not isinstance(raw, dict):
+        return base
+    merged = {**base, **raw}
+    base_char = dict(base.get("character_identity") or {})
+    if isinstance(raw.get("character_identity"), dict):
+        base_char.update(raw["character_identity"])
+    merged["character_identity"] = base_char
+    if not merged.get("topic_pillars"):
+        merged["topic_pillars"] = list(DEFAULT_CHANNEL_PROFILE["topic_pillars"])
+    if not merged.get("default_hashtags"):
+        merged["default_hashtags"] = list(DEFAULT_CHANNEL_PROFILE["default_hashtags"])
+    if not merged.get("keywords"):
+        merged["keywords"] = list(DEFAULT_CHANNEL_PROFILE["keywords"])
+    return merged
+
+
+def channel_brand_context(profile: dict[str, Any] | None = None) -> str:
+    """Format canonical channel niche, pillars, and Tony host identity for LLM prompts."""
+    prof = profile if isinstance(profile, dict) else load_channel_profile()
+    char = prof.get("character_identity") or {}
+    brand = str(prof.get("brand_name") or "The Tony Lab")
+    handle = str(prof.get("handle") or "@thetonylab")
+    niche = str(prof.get("niche") or DEFAULT_CHANNEL_PROFILE["niche"])
+    pillars = "; ".join(str(x) for x in (prof.get("topic_pillars") or TOPIC_PILLARS))
+    hair = str(char.get("hair") or "swept-back dark espresso hair with warm golden rim highlight and single forehead strand")
+    facial_hair = str(char.get("facial_hair") or "thick sculpted dark mustache and angular anchor goatee")
+    glasses = str(char.get("glasses") or "none")
+    outfit = str(char.get("outfit") or "dark slate-navy crew-neck tee (#273242) with subtle cyan pulse-wave emblem, dark tailored pants")
+    return (
+        f"CHANNEL: {brand} ({handle})\n"
+        f"NICHE: {niche} — Zack D. Films-style 'What Happens If...?' 3D PBR visual explainers (zero filler, fast factual punch).\n"
+        f"CONTENT PILLARS: {pillars}\n"
+        f"HOST TONY IDENTITY (canonical): {hair}; {facial_hair}; glasses={glasses}; outfit={outfit}. "
+        f"Tony hosts from The Tony Lab sleek dark architectural science studio (`SETS.tonyLab(E)`, #0B1422 with glowing cyan grid/oscilloscope wall), NEVER a beige domestic kitchen."
+    )
 
 
 def _load_env_file(env_path: Path) -> None:
@@ -455,11 +568,15 @@ def discover_topic(history: dict[str, Any], forced_style: str) -> dict[str, str]
         past_for_prompt = recent_slice
     past_text = "\n".join(f"- {t}" for t in past_for_prompt) or "(none yet)"
 
+    profile = load_channel_profile()
+    brand_ctx = channel_brand_context(profile)
+    pillars = tuple(str(p) for p in (profile.get("topic_pillars") or ())) or TOPIC_PILLARS
+
     total_runs = len(videos) + len(archived)
-    pillar_idx = total_runs % len(TOPIC_PILLARS)
-    pillar = TOPIC_PILLARS[pillar_idx]
-    sub_niches = SUB_NICHES_BY_PILLAR[pillar_idx]
-    sub_niche = sub_niches[(total_runs // len(TOPIC_PILLARS)) % len(sub_niches)]
+    pillar_idx = total_runs % len(pillars)
+    pillar = pillars[pillar_idx]
+    sub_niches = SUB_NICHES_BY_PILLAR[pillar_idx % len(SUB_NICHES_BY_PILLAR)]
+    sub_niche = sub_niches[(total_runs // len(pillars)) % len(sub_niches)]
 
     live_trends = _fetch_live_science_trends()
     trends_text = "\n".join(f"- {t}" for t in live_trends) or "(offline/evergreen mode: pick from evergreen high-curiosity pillar)"
@@ -483,7 +600,8 @@ def discover_topic(history: dict[str, Any], forced_style: str) -> dict[str, str]
         viewer_q_block = "\nVIEWER COMMENT QUESTIONS TO CONSIDER:\n" + "\n".join(f"- {q}" for q in viewer_questions) + "\n"
 
     resolved_style = forced_style if forced_style in ALLOWED_STYLES else DEFAULT_STYLE
-    gem_prompt = f"""You are the Head of Content Strategy for a viral US YouTube Shorts channel ("The Tony Lab", Zack D. Films / Kurzgesagt-style fact-based explainers).
+    gem_prompt = f"""You are the Head of Content Strategy for {profile['brand_name']} ({profile['handle']}).
+{brand_ctx}
 Target content pillar for this slot: {pillar}
 Rotating sub-niche lens: {sub_niche}
 Find 5 fresh, scroll-stopping, 100% factual US Short topic candidates matching or inspired by this pillar/sub-niche and live signals.
@@ -497,13 +615,13 @@ STRICTLY AVOID ALL ALREADY-COVERED TOPICS (zero repeats or near-duplicates):
 Previous titles: {json.dumps(recent_titles[-30:])}
 
 Requirements for every candidate:
-- Instant 0.5-second curiosity hook ("What happens if...", "Why does...", "How one...")
+- Instant 0.5-second Zack D. Films-style curiosity hook ("What happens if...", "Why does...", "How one...")
 - Broad US mass appeal, advertiser-safe (no gore, no politics, no misinformation)
-- Strongly visual with concrete physical 3D objects, environments & clear cause-and-effect! Available studio cutouts/models include: {CURATED_SVG_ASSETS}
+- Strongly visual in 3D PBR! Available procedural 3D stages & rigs: tonyLab, spaceStage, physicsLab, oceanAbyss, xrayStage, vessel, dnaHelix, blackHoleCore, lightningArc, scannerRig, turbineCutaway, planetOrb, hologram billboardProp. Curated cutouts/assets: {CURATED_SVG_ASSETS}
 - Backed by real, verifiable facts from authoritative sources (NASA, Mayo Clinic, NOAA, CDC, Britannica, Smithsonian).
 
 Return ONLY valid JSON array of 5 objects with keys:
-"topic", "style" (always "{resolved_style}"), "hook_question", "key_twist", "visual_anchor", "music_mood" (one of "bed", "tension", "wonder", "pulse"), "sources" (array of 2 real source strings)."""
+"topic", "style" (always "{resolved_style}"), "hook_question", "key_twist", "visual_anchor", "music_mood" (one of "bed", "tension", "wonder", "pulse", "mystery", "epic"), "sources" (array of 2 real source strings)."""
 
     candidates: list[dict[str, Any]] = []
     try:
@@ -516,7 +634,7 @@ Return ONLY valid JSON array of 5 objects with keys:
 
     fresh = [c for c in candidates if not _is_duplicate_topic(str(c.get("topic", "")), all_past)]
     if not fresh:
-        next_sub = sub_niches[((total_runs // len(TOPIC_PILLARS)) + 1) % len(sub_niches)]
+        next_sub = sub_niches[((total_runs // len(pillars)) + 1) % len(sub_niches)]
         try:
             retry_raw = call_nvidia(
                 gem_prompt + f"\n\nPREVIOUS CANDIDATES OVERLAPPED HISTORY. Pivot to sub-niche {next_sub!r} and return strict JSON array only.",
@@ -539,10 +657,11 @@ Return ONLY valid JSON array of 5 objects with keys:
         return fb
 
     candidates = fresh
-    nv_prompt = f"""Score these YouTube Shorts candidates for a US audience (The Tony Lab 3D PBR / Studio explainer style) and choose the single #1 viral winner.
+    nv_prompt = f"""Score these YouTube Shorts candidates for a US audience ({profile['brand_name']} {profile['handle']} — Zack D. Films-style 3D PBR explainers) and choose the single #1 viral winner.
+{brand_ctx}
 Evaluate on:
-1. Scroll-stop curiosity gap in first 2 seconds
-2. Concrete visual clarity (can we stage concrete 3D PBR props, volumetric lighting, and clear cause-and-effect cleanly?)
+1. Scroll-stop curiosity gap in first 2 seconds ("What Happens If...?" punch)
+2. Concrete 3D visual clarity (Tony in tonyLab + spaceStage/physicsLab/oceanAbyss/xrayStage/vessel + Props3D hero rigs)
 3. Fact verifiability & broad US shareability
 
 Candidates:
@@ -610,7 +729,8 @@ def _sanitize_script_caps(script_data: dict[str, Any]) -> dict[str, Any]:
 
 def _draft_best_line0_hook(topic_info: dict[str, Any]) -> dict[str, Any] | None:
     """Draft 5 Line-0 hook candidates across proven formulas and pick the highest-scoring opener."""
-    hook_prompt = f"""Write 5 distinct 0-1.5s scroll-stop opening sentences (Line 0 ONLY) for a YouTube Short on:
+    profile = load_channel_profile()
+    hook_prompt = f"""Write 5 distinct 0-1.5s scroll-stop opening sentences (Line 0 ONLY) for a {profile['brand_name']} ({profile['handle']}) Zack D. Films-style YouTube Short on:
 Topic: {topic_info['topic']}
 Core curiosity question: {topic_info.get('hook_question', topic_info['topic'])}
 Twist: {topic_info.get('key_twist', '')}
@@ -645,6 +765,8 @@ def write_script(topic_info: dict[str, Any]) -> dict[str, Any]:
     raw_style = str(topic_info.get("style") or "")
     style = raw_style if raw_style in ALLOWED_STYLES else DEFAULT_STYLE
     topic_info["style"] = style
+    profile = load_channel_profile()
+    brand_ctx = channel_brand_context(profile)
     style_doc = (SKILL_DIR / "styles" / style / "STYLE.md").read_text(encoding="utf-8")
     ex_script = (SKILL_DIR / "styles" / style / "example" / "script.json").read_text(encoding="utf-8")
 
@@ -658,6 +780,7 @@ def write_script(topic_info: dict[str, Any]) -> dict[str, Any]:
     )
 
     gem_prompt = f"""Write a complete `script.json` for a {style} YouTube Short on:
+{brand_ctx}
 Topic: {topic_info['topic']}
 Hook idea: {topic_info.get('hook_question', topic_info['topic'])}
 Twist: {topic_info.get('key_twist', '')}
@@ -765,19 +888,24 @@ def _build_fallback_storyboard(
     if n_lines <= 0:
         return []
     topic_txt = str(topic_info.get("topic") or "Science Explained")
-    style_fb = str(topic_info.get("style") or "inside-out")
-    anatomy = _is_anatomy_topic(topic_txt + " " + " ".join(str(l.get("text") or "") for l in lines))
+    style_fb = str(topic_info.get("style") or DEFAULT_STYLE)
+    ctx_low = (topic_txt + " " + " ".join(str(l.get("text") or "") for l in lines)).lower()
+    anatomy = _is_anatomy_topic(ctx_low)
+    is_space = any(k in ctx_low for k in ("space", "black hole", "planet", "orbit", "star", "solar", "galaxy", "rocket"))
+    is_ocean = any(k in ctx_low for k in ("ocean", "sea", "trench", "abyss", "whale", "shark", "underwater", "submersible"))
     if style_fb == "deep-dive":
-        env_cycle = (
-            ("xrayStage", "monochromeDiorama", "studioPlinth", "vessel", "kitchen", "monochromeDiorama")
-            if anatomy
-            else ("studioPlinth", "monochromeDiorama", "studioPlinth", "xrayStage", "kitchen", "monochromeDiorama")
-        )
-        prop_cycle = (
-            ("SETS.insides", "Props3D.scannerRig", "FX3D.wavePulses", "Props3D.billboardProp", "SETS.vessel", "Props3D.studioPlinth")
-            if anatomy
-            else ("Props3D.planetOrb", "Props3D.turbineCutaway", "Props3D.scannerRig", "Props3D.billboardProp", "FX3D.wavePulses", "Props3D.studioPlinth")
-        )
+        if anatomy:
+            env_cycle = ("tonyLab", "xrayStage", "vessel", "physicsLab", "xrayStage", "tonyLab")
+            prop_cycle = ("Props3D.dnaHelix", "Props3D.scannerRig", "SETS.vessel", "Props3D.billboardProp", "SETS.insides", "Props3D.dnaHelix")
+        elif is_space:
+            env_cycle = ("tonyLab", "spaceStage", "physicsLab", "monochromeDiorama", "spaceStage", "tonyLab")
+            prop_cycle = ("Props3D.blackHoleCore", "Props3D.planetOrb", "Props3D.lightningArc", "Props3D.billboardProp", "Props3D.turbineCutaway", "Props3D.planetOrb")
+        elif is_ocean:
+            env_cycle = ("tonyLab", "oceanAbyss", "physicsLab", "monochromeDiorama", "oceanAbyss", "tonyLab")
+            prop_cycle = ("Props3D.billboardProp", "Props3D.turbineCutaway", "Props3D.scannerRig", "Props3D.lightningArc", "Props3D.billboardProp", "Props3D.dnaHelix")
+        else:
+            env_cycle = ("tonyLab", "physicsLab", "monochromeDiorama", "spaceStage", "studioPlinth", "tonyLab")
+            prop_cycle = ("Props3D.lightningArc", "Props3D.turbineCutaway", "Props3D.billboardProp", "Props3D.blackHoleCore", "Props3D.scannerRig", "Props3D.dnaHelix")
     else:
         env_cycle = (
             ("splitHook", "xray", "dioramaScene", "blueprintScene", "clayTownScene", "labScene")
@@ -811,8 +939,8 @@ def _build_fallback_storyboard(
             "camera_move": "push_in" if idx % 2 == 0 else "drift",
             "transition": "cut" if idx == 0 else "whip",
             "rim_light": "cyan" if idx % 2 == 0 else "gold",
-            "tony": "xray" if (anatomy and env == "xray") else ("full" if idx in (0, n_shots - 1) else "none"),
-            "organ": "heart" if (anatomy and env == "xray") else "none",
+            "tony": "xray" if (anatomy and env in ("xray", "xrayStage")) else ("full" if (env == "tonyLab" or idx in (0, n_shots - 1)) else "none"),
+            "organ": "heart" if (anatomy and env in ("xray", "xrayStage")) else "none",
             "sprites_or_assets": [prop],
             "motion": "continuous spring pop-in, parallax drift, and subtle push-in zoom",
             "header_pill": pill_txt,
@@ -827,6 +955,8 @@ def plan_storyboard(proj: Path, topic_info: dict[str, Any], aspect: str = "9x16"
     raw_style = str(topic_info.get("style") or "")
     style_plan = raw_style if raw_style in ALLOWED_STYLES else DEFAULT_STYLE
     topic_info["style"] = style_plan
+    profile = load_channel_profile()
+    brand_ctx = channel_brand_context(profile)
     script_json = (proj / "script.json").read_text(encoding="utf-8")
     lines_data = json.loads((proj / "data" / "lines.json").read_text(encoding="utf-8"))
     lines = lines_data.get("lines", [])
@@ -839,11 +969,12 @@ def plan_storyboard(proj: Path, topic_info: dict[str, Any], aspect: str = "9x16"
     target_shots = min(6, max(4, (n_lines + 1) // 2))
     if style_plan == "deep-dive":
         aspect_note_3d = (
-            "16:9 WIDESCREEN 3D CINEMA (1920x1080): stage hero 3D rig / Human on left or right third with dramatic shallow DOF and wide parallax!"
+            "16:9 WIDESCREEN 3D CINEMA (1920x1080): stage Tony (`createTony()`) on left third and hero 3D rig on right two-thirds with dramatic shallow DOF!"
             if aspect == "16x9"
-            else "9:16 VERTICAL 3D SHORTS (1080x1920): frame hero 3D subject cleanly in the upper 62% of screen above bottom captions!"
+            else "9:16 VERTICAL 3D SHORTS (1080x1920): frame Tony (`createTony()`) and hero 3D rig cleanly in the upper 62% of screen above bottom captions!"
         )
-        prompt = f"""You are the Lead 3D Animation & Lighting Director for "The Tony Lab" (Real 3D Three.js PBR Deep-Dive Studio).
+        prompt = f"""You are the Lead 3D Animation & Lighting Director for {profile['brand_name']} ({profile['handle']}, Real 3D Three.js PBR Deep-Dive Studio).
+{brand_ctx}
 Target format: {aspect_note_3d}
 Group these {n_lines} narration lines (indices 0..{n_lines - 1}) into **{target_shots} continuous 3D PBR MACRO SHOTS** (`S01..S{target_shots:02d}`) — continuous cinema camera moves (`orbit`, `push_in`, `macro_sweep`, `drone_swoop`, `dolly_pull`), while word-synced post overlays (`arrow`, `x`, `question`, `pin`, `label`, `card`) deliver crisp punch on every beat!
 
@@ -853,32 +984,33 @@ Script:
 Timed Lines:
 {json.dumps(lines, indent=2)}
 
-AVAILABLE PRELOADED 3D CUTOUT TEXTURES (`Props3D.billboardProp(name, ...)`): {sprite_list}
-AVAILABLE 3D SETS & HERO RIGS: studioPlinth, monochromeDiorama, kitchen, xrayStage, vessel, Props3D.scannerRig, Props3D.turbineCutaway, Props3D.planetOrb, SETS.insides, Human, FX3D.lightCone, FX3D.wavePulses, FX3D.particleSystem, PBR.sssMaterial, PBR.pbrMaterial
+AVAILABLE PRELOADED 3D HOLOGRAM CUTOUTS (`Props3D.billboardProp(name, {{ hologramFrame: true, ... }})`): {sprite_list}
+AVAILABLE 3D STUDIO & PILLAR SETS: tonyLab, spaceStage, physicsLab, oceanAbyss, xrayStage, vessel, studioPlinth, monochromeDiorama
+AVAILABLE 3D HOST & HERO RIGS: createTony() / Human (.talkAt(t, mouthShapeAt), .act('present|shrug|point|think|shock|explain|idle', t)), Props3D.dnaHelix, Props3D.blackHoleCore, Props3D.lightningArc, Props3D.scannerRig, Props3D.turbineCutaway, Props3D.planetOrb, Props3D.billboardProp, SETS.insides, FX3D.lightCone, FX3D.wavePulses, FX3D.particleSystem, PBR.sssMaterial, PBR.pbrMaterial
 
 CORE 3D PBR CINEMA PRINCIPLES:
-- **MACRO CONTINUITY + VOLUMETRIC DEPTH:** S01 opens on a scroll-stopping hero 3D setup (`Props3D.scannerRig` or `Props3D.studioPlinth` + volumetric `FX3D.lightCone` + orbiting camera ALREADY moving at Frame 0). S02..S{target_shots:02d} each cover a contiguous range `"lines": [start_idx, end_idx]` covering ALL lines `0..{n_lines - 1}` with zero gaps!
-- **PBR MATERIAL & LIGHTING CONTRAST:** Pair subsurface translucent resin/tissue (`PBR.sssMaterial`) with textured floors (`FX3D.texturedFloor`), specular highlights from HDRI reflections, volumetric cones, GPU particles, and shallow DOF bokeh!
+- **FLAGSHIP STUDIO HUB + PILLAR WORLDS (NO BEIGE KITCHEN!):** Open `S01` with Tony (`createTony()`, calling `.talkAt(t, mouthShapeAt)` and `.act('present'|'shock', t)`) inside **`SETS.tonyLab(E)`** (dark architectural science lab `#0B1422`, cyan grid reflections, holographic oscilloscope wall) beside a glowing animated hero rig (`Props3D.blackHoleCore`, `Props3D.dnaHelix`, `Props3D.lightningArc`, `Props3D.turbineCutaway`, `Props3D.scannerRig`, or hologram `Props3D.billboardProp`) with camera ALREADY moving at Frame 0! Cut across matched pillar sets (`spaceStage`, `physicsLab`, `oceanAbyss`, `xrayStage`, `vessel`, `studioPlinth`, `monochromeDiorama`). NEVER use `kitchen`!
+- **PBR MATERIAL & LIGHTING CONTRAST:** Warm key light + cyan rim (`#4FD1E8`) so Tony's face and eyes are crisply lit with zero dark shadow caves; pair subsurface translucent tissue/resin (`PBR.sssMaterial`) with textured reflective floors (`FX3D.texturedFloor`), volumetric cones, GPU particles, and shallow DOF bokeh!
 - **OVERLAYS ARE DECLARATIVE (IN `overlays`, NOT BAKED INTO 3D CANVAS):** List 1–2 `overlays` per shot (`arrow`, `x`, `question`, `pin`, `label`, `card`) anchored to an exact `word` and `line`.
-- **ANATOMY vs NON-ANATOMY:** Use `Human.setBodyMaterial(SETS.xrayMaterial(...))` + `SETS.insides()` ONLY on body/organ/biology topics (`organ`: `'heart'|'lungs'|'brain'|'stomach'|'nerves'|'digestive'`). On space, engineering, earth, or tech topics, showcase `Props3D.turbineCutaway`, `Props3D.planetOrb`, `Props3D.scannerRig`, or `Props3D.billboardProp` on `studioPlinth` / `monochromeDiorama`!
-- **STRICTLY BANNED:** consecutive identical `environment`, static frozen cameras, or `xray` on non-anatomy topics!
+- **ANATOMY vs NON-ANATOMY:** Use `tony.setBodyMaterial(SETS.xrayMaterial(...))` + `SETS.insides()` + `SETS.xrayStage(E)` / `SETS.vessel(E)` ONLY on body/organ/biology topics (`organ`: `'heart'|'lungs'|'brain'|'stomach'|'nerves'|'digestive'`). On space, physics, ocean, survival, or history topics, stage `spaceStage`, `physicsLab`, `oceanAbyss`, `tonyLab`, or `monochromeDiorama` with `Props3D.blackHoleCore`, `Props3D.lightningArc`, `Props3D.turbineCutaway`, `Props3D.planetOrb`, `Props3D.scannerRig`, or hologram `Props3D.billboardProp`!
+- **STRICTLY BANNED:** `kitchen`, consecutive identical `environment`, static frozen cameras, or `xrayStage`/`xray` on non-anatomy topics!
 
 Return ONLY a valid JSON object:
 {{
-  "kaggle_props": [{{"name": "snake_case_name", "subject": "1-line visual description for 3D Blender/Octane PBR studio cutout on pure solid black or stark background"}}],
+  "kaggle_props": [{{"name": "snake_case_name", "subject": "1-line visual description for 3D PBR studio hologram cutout on dark studio rim lighting"}}],
   "shots": [
     {{
       "lines": [0, 0],
-      "literal_visual": "Concrete 1-sentence description of the 3D PBR scene, lighting, and hero rig visible with sound off",
-      "environment": "studioPlinth|monochromeDiorama|xrayStage|kitchen|vessel",
-      "focal_layout": "Pedestal Hero|Scanner Rig|X-Ray Cutaway|Diorama Orbit|Turbine Cutaway|Subsurface Macro",
+      "literal_visual": "Concrete 1-sentence description of the 3D PBR scene, lighting, Tony action, and hero rig visible with sound off",
+      "environment": "tonyLab|spaceStage|physicsLab|oceanAbyss|xrayStage|vessel|studioPlinth|monochromeDiorama",
+      "focal_layout": "Tony Lab Hook|Space Stage Orbit|Physics Chamber Rig|Ocean Abyss Shaft|X-Ray Cutaway|Diorama Orbit|Subsurface Macro",
       "camera_move": "orbit|push_in|macro_sweep|drone_swoop|dolly_pull",
       "transition": "cut|whip|zoomThrough|xrayScan|irisWipe",
       "rim_light": "cyan|gold|red|warm",
       "tony": "full|xray|none",
       "organ": "none|stomach|heart|lungs|brain|nerves|digestive",
-      "sprites_or_assets": ["Props3D.scannerRig", "FX3D.wavePulses"],
-      "motion": "Specific continuous camera push-in/orbit, particle drift, rotor/laser/pose kinematics",
+      "sprites_or_assets": ["Props3D.blackHoleCore", "FX3D.wavePulses"],
+      "motion": "Specific continuous camera push-in/orbit, Tony .act/.talkAt animation, particle drift, rotor/laser/helix kinematics",
       "header_pill": "1-3 WORDS",
       "overlays": [
         {{"type": "arrow|x|question|pin|label|card", "word": "exact_word_in_line", "line": 0, "text": "OPTIONAL SHORT LABEL", "style": "red3d|neon|white3d", "placement": "top|left|right|center"}}
@@ -886,7 +1018,7 @@ Return ONLY a valid JSON object:
     }}
   ]
 }}
-(`kaggle_props` should list 0-3 novel 3D subjects NOT already in `AVAILABLE PRELOADED 3D CUTOUT TEXTURES` above.)"""
+(`kaggle_props` should list 0-3 novel 3D subjects NOT already in `AVAILABLE PRELOADED 3D HOLOGRAM CUTOUTS` above.)"""
     else:
         aspect_note = (
             "16:9 WIDESCREEN CINEMA (1920x1080): place Tony on left third (K.SAFE.hostX) and wide focal scenes on right two-thirds (K.SAFE.stageX)!"
@@ -894,7 +1026,8 @@ Return ONLY a valid JSON object:
             else "9:16 VERTICAL SHORTS (1080x1920): center focal art inside x=80..1000, y=250..1170 above captions!"
         )
 
-        prompt = f"""You are the Lead Animation Director for "The Tony Lab" (Studio V4 explainers).
+        prompt = f"""You are the Lead Animation Director for {profile['brand_name']} ({profile['handle']}, Studio V4 explainers).
+{brand_ctx}
 Target format: {aspect_note}
 Group these {n_lines} narration lines (indices 0..{n_lines - 1}) into **{target_shots} continuous MACRO SHOTS** (`S01..S{target_shots:02d}`) — fewer hard world cuts, longer smooth camera moves (`drone_swoop`, `drift`, `orbit`, `push_in`, `rise_reveal`, `follow`), while word-synced post overlays (`arrow`, `x`, `question`, `pin`, `label`, `card`) deliver the rapid visual punch on every line!
 
@@ -1028,9 +1161,10 @@ def build_overlays_json(
     storyboard: list[dict[str, Any]],
     *,
     aspect: str = "9x16",
-    handle: str = "@thetonylab",
+    handle: str | None = None,
 ) -> dict[str, Any]:
     """Deterministically compile word-timed declarative post overlays into `data/overlays.json`."""
+    resolved_handle = handle or str(load_channel_profile().get("handle") or "@thetonylab")
     lines = json.loads((proj / "data" / "lines.json").read_text(encoding="utf-8")).get("lines", [])
     words_p = proj / "data" / "words.json"
     words = json.loads(words_p.read_text(encoding="utf-8")) if words_p.exists() else []
@@ -1199,7 +1333,7 @@ def build_overlays_json(
             "sfx": "pop",
         })
 
-    doc = {"handle": handle, "handle_from": 2.5, "overlays": overlays}
+    doc = {"handle": resolved_handle, "handle_from": 2.5, "overlays": overlays}
     (proj / "data" / "overlays.json").write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
     print(f"[overlays] compiled {len(overlays)} word-timed declarative overlays -> data/overlays.json", flush=True)
     return doc
@@ -1212,6 +1346,8 @@ def _build_shots_prompt(
     *,
     aspect: str = "9x16",
 ) -> str:
+    profile = load_channel_profile()
+    brand_ctx = channel_brand_context(profile)
     style_md = (SKILL_DIR / "styles" / style / "STYLE.md").read_text(encoding="utf-8")
     lib_js = (proj / "src" / "core" / "lib.js").read_text(encoding="utf-8")
     manifest_path = SKILL_DIR / "styles" / style / "kit_manifest.md"
@@ -1245,6 +1381,7 @@ def _build_shots_prompt(
 - Keep ALL `K2D.pill` / `K2D.label` cleanly above `y = 1180` (`SAFE.pillY = 165`)."""
         )
         return f"""Write a complete, cinema-grade Real 3D Three.js PBR `src/shots.js` ES module for this `deep-dive` YouTube video.
+{brand_ctx}
 
 EXACT LINE COUNT: {n_lines} lines (valid indices: 0 through {n_lines - 1} ONLY).
 TARGET SHOT COUNT: {max(1, len(storyboard or [])) or n_lines} continuous 3D PBR macro shots matching the storyboard's `lines` ranges!
@@ -1252,10 +1389,10 @@ NEVER call cut({n_lines}), L({n_lines}), Le({n_lines}), or Wd(..., {n_lines})!
 
 {wide_rules_3d}
 
-PRELOADED PNG CUTOUT & PLATE TEXTURES IN `assets/props/` & `data/props/` (usable via `Props3D.billboardProp(name, opts)` / `Props3D.backdropPlate(name, opts)` / `K2D.mediaCard`):
+PRELOADED PNG CUTOUT & PLATE TEXTURES IN `assets/props/` & `data/props/` (usable via `Props3D.billboardProp(name, {{ height, pos, rimCol, hologramFrame: true }})` / `Props3D.backdropPlate(name, opts)` / `K2D.mediaCard`):
 {json.dumps(sprites)}{media_note}
 
-DEEP DIVE V6 3D PBR KIT MANIFEST (`Props3D`, `FX3D`, `PBR`, `SETS`, `Human`, `K2D`):
+DEEP DIVE V6 3D PBR KIT MANIFEST (`createTony`, `Props3D`, `FX3D`, `PBR`, `SETS`, `K2D`):
 {kit_ref}
 
 AVAILABLE `core/lib.js`:
@@ -1265,9 +1402,9 @@ REFERENCE `deep-dive/example/src/shots.js`:
 {ex_shots}
 
 STYLE GUIDE:
-{style_md[:1600]}
+{style_md[:1800]}
 
-BESPOKE STORYBOARD FOR THIS VIDEO (IMPLEMENT EVERY SHOT'S 3D ENVIRONMENT, CAMERA MOVE, AND PBR HERO RIG):
+BESPOKE STORYBOARD FOR THIS VIDEO (IMPLEMENT EVERY SHOT'S 3D ENVIRONMENT, CAMERA MOVE, TONY PERFORMANCE, AND PBR HERO RIG):
 {board_text}
 
 THIS VIDEO'S `script.json`:
@@ -1288,14 +1425,14 @@ HARD 3D PBR QUALITY & DETERMINISM RULES:
    `import * as PBR from './core/pbr.js';`
    `import * as FX3D from './core/fx3d.js';`
    `import * as Props3D from './core/props3d.js';`
-   `import {{ Human }} from './core/human.js';`
+   `import {{ Human, createTony }} from './core/human.js';`
    `import * as SETS from './core/sets.js';`
    `import * as K2D from './core/look2d.js';`
-   `import {{ L, Le, Wd, T }} from './core/timing.js';`
-3. **CONSTRUCT 3D SCENES ONCE, ANIMATE PURELY FROM `(lt, t)` IN `draw(lt, d, t, blit)`:** Build all `THREE.Scene`s, `Human`s, `SETS.*`, `Props3D.*`, `FX3D.*`, `PBR.*` geometries & materials BEFORE returning `shots`. Inside each shot's `draw(lt, d, t, blit)`, ONLY update poses/transforms/camera as pure functions of `lt` or `t` (NO mutable state accumulating between frames!), then call `E.render(scene, cam, {{ focus, aperture: 0.002, bloom: 0.35, warm: 0.05, contrast: 1.07, motionBlur, t }})`, then `blit()`, then concise `K2D.pill(...)`!
-4. **NEVER CALL `K.*` (`./core/kit.js` does NOT exist in `deep-dive`)!** Use `Props3D.studioPlinth`, `Props3D.monochromeDiorama`, `Props3D.scannerRig`, `Props3D.turbineCutaway`, `Props3D.planetOrb`, `Props3D.billboardProp`, `SETS.kitchen`, `SETS.xrayStage`, `SETS.insides`, `SETS.vessel`, `FX3D.lightCone`, `FX3D.particleSystem`, `FX3D.wavePulses`, `PBR.sssMaterial`, `PBR.pbrMaterial`, and `K2D.pill` / `K2D.label`.
-5. **ANATOMY vs NON-ANATOMY RULE:** Use `Human.setBodyMaterial(SETS.xrayMaterial(...))` + `SETS.insides()` ONLY on anatomy/biology topics! On space, ocean, engineering, or physics topics, showcase `Props3D` 3D rigs & billboards on `studioPlinth` / `monochromeDiorama` (with full humanoid `Human` only when illustrating human action).
-6. **S01 SCROLL-STOPPER:** S01 MUST start at `at: 0` with dramatic lighting, volumetric `FX3D.lightCone`, active 3D animation, and smooth orbiting/push-in camera ALREADY moving at Frame 0!
+   `import {{ L, Le, Wd, T, mouthShapeAt }} from './core/timing.js';`
+3. **CONSTRUCT 3D SCENES ONCE, ANIMATE PURELY FROM `(lt, t)` IN `draw(lt, d, t, blit)`:** Build all `THREE.Scene`s, `createTony()` / `new Human()`, `SETS.*`, `Props3D.*`, `FX3D.*`, `PBR.*` geometries & materials BEFORE returning `shots`. Inside each shot's `draw(lt, d, t, blit)`, ONLY update poses/transforms/camera as pure functions of `lt` or `t` (NO mutable state accumulating between frames!), call `tony.act(preset, t)` (`'present'|'shrug'|'point'|'think'|'shock'|'explain'|'idle'`) and `tony.talkAt(t, mouthShapeAt)` whenever Tony is visible, then call `E.render(scene, cam, {{ focus, aperture: 0.002, bloom: 0.35, warm: 0.04, contrast: 1.07, motionBlur, t }})`, then `blit()`, then concise `K2D.pill(...)`!
+4. **USE THE TONY LAB STUDIO & PILLAR SETS — NEVER `SETS.kitchen(E)` AND NEVER `K.*`!** (`./core/kit.js` does NOT exist in `deep-dive`.) Use `SETS.tonyLab(E)` (flagship dark architectural science lab hook/outro hub), `SETS.spaceStage(E)`, `SETS.physicsLab(E)`, `SETS.oceanAbyss(E)`, `SETS.xrayStage(E)`, `SETS.vessel(E)`, `Props3D.studioPlinth`, `Props3D.monochromeDiorama`, and hero rigs `Props3D.dnaHelix`, `Props3D.blackHoleCore`, `Props3D.lightningArc`, `Props3D.scannerRig`, `Props3D.turbineCutaway`, `Props3D.planetOrb`, `Props3D.billboardProp(name, {{ hologramFrame: true, ... }})`!
+5. **ANATOMY vs NON-ANATOMY RULE:** Use `tony.setBodyMaterial(SETS.xrayMaterial(...))` + `SETS.insides()` + `SETS.xrayStage(E)` / `SETS.vessel(E)` ONLY on anatomy/biology topics! On space, ocean, survival, physics, or history topics, showcase `spaceStage`, `physicsLab`, `oceanAbyss`, `tonyLab`, or `monochromeDiorama` with `Props3D` hero rigs & hologram billboards (with full-outfit Tony hosting in `tonyLab` and key beats).
+6. **S01 SCROLL-STOPPER:** S01 MUST start at `at: 0` inside `SETS.tonyLab(E)` (or matched hero pillar set) with Tony (`createTony()`) talking/acting beside a glowing animated hero rig, volumetric `FX3D.lightCone`, and smooth orbiting/push-in camera ALREADY moving at Frame 0! Keep Tony's face crisply lit with zero dark shadow caves.
 7. **2D OVERLAYS ARE DECLARATIVE (`data/overlays.json`):** Do NOT manually draw bottom captions (handled by `main.js`). Place at most 1 concise `K2D.pill(label, SAFE.cx, SAFE.pillY, clamp(lt / 0.22, 0.2, 1), C.white, 'rgba(10,16,26,0.84)', IS_WIDE ? 46 : 50)` per shot.
 
 Return ONLY one valid ES module `src/shots.js` in a ```js code block!"""
@@ -1313,6 +1450,7 @@ Return ONLY one valid ES module `src/shots.js` in a ```js code block!"""
     )
 
     return f"""Write a complete, Studio-V4-quality, bug-free `src/shots.js` ES module for this {style} YouTube video.
+{brand_ctx}
 
 EXACT LINE COUNT: {n_lines} lines (valid indices: 0 through {n_lines - 1} ONLY).
 TARGET SHOT COUNT: {max(1, len(storyboard or [])) or n_lines} continuous macro shots matching the storyboard's `lines` ranges!
@@ -1826,7 +1964,7 @@ def generate_safe_fallback_deep_dive_shots_js(
     aspect: str = "9x16",
     storyboard: list[dict[str, Any]] | None = None,
 ) -> str:
-    """Build a deterministic Three.js PBR deep-dive shots.js fallback that passes all checks."""
+    """Build a deterministic Three.js PBR deep-dive shots.js fallback staged in The Tony Lab & pillar sets."""
     lines_list = json.loads((proj / "data" / "lines.json").read_text(encoding="utf-8")).get("lines", [])
     n_lines = max(1, len(lines_list))
     topic_text = str((topic_info or {}).get("topic") or "Science Explained")
@@ -1834,6 +1972,7 @@ def generate_safe_fallback_deep_dive_shots_js(
     low = blob.lower()
     anatomy = _is_anatomy_topic(blob)
     is_space = any(w in low for w in ("black hole", "planet", "sun", "star", "space", "orbit", "galaxy", "moon", "gravity"))
+    is_ocean = any(w in low for w in ("ocean", "sea", "trench", "abyss", "whale", "shark", "water", "underwater", "submersible"))
     avail_sprites = _available_sprites(proj, blob)
 
     line_ranges: list[tuple[int, int]] = []
@@ -1863,6 +2002,19 @@ def generate_safe_fallback_deep_dive_shots_js(
     shot_blocks: list[str] = []
     cue_lines: list[str] = ["  cue(0.02, 'whoosh', { gain: 0.72 });"]
     sprite_expr = json.dumps(avail_sprites)
+    if anatomy:
+        modes = ("tonyLab", "xrayStage", "vessel", "physicsLab", "xrayStage", "tonyLab")
+        acts = ("present", "explain", "idle", "point", "shock", "present")
+    elif is_space:
+        modes = ("tonyLab", "spaceStage", "physicsLab", "spaceStage", "physicsLab", "tonyLab")
+        acts = ("present", "point", "explain", "shock", "think", "present")
+    elif is_ocean:
+        modes = ("tonyLab", "oceanAbyss", "physicsLab", "oceanAbyss", "physicsLab", "tonyLab")
+        acts = ("present", "point", "explain", "shock", "think", "present")
+    else:
+        modes = ("tonyLab", "physicsLab", "spaceStage", "physicsLab", "oceanAbyss", "tonyLab")
+        acts = ("present", "explain", "point", "shock", "think", "present")
+
     for idx, (a, _b) in enumerate(line_ranges):
         sid = f"S{idx + 1:02d}"
         sb_item = storyboard[idx] if (storyboard and idx < len(storyboard) and isinstance(storyboard[idx], dict)) else {}
@@ -1870,11 +2022,8 @@ def generate_safe_fallback_deep_dive_shots_js(
         if not pill_raw and a < len(lines_list):
             pill_raw = str(lines_list[a].get("text") or topic_text)
         pill_lbl = _clean_pill(pill_raw or topic_text).replace("'", "\\'")
-        mode = (
-            ("plinth", "xray", "diorama", "vessel", "plinth_alt", "diorama")[idx % 6]
-            if anatomy
-            else ("scanner", "diorama", "turbine", "planet", "plinth", "diorama")[idx % 6]
-        )
+        mode = modes[idx % len(modes)]
+        act_preset = acts[idx % len(acts)]
         sp_name = (avail_sprites[idx % len(avail_sprites)] if avail_sprites else "")
         sp_js = sp_name.replace("'", "\\'")
         shot_blocks.append(f"""  {{
@@ -1885,39 +2034,58 @@ def generate_safe_fallback_deep_dive_shots_js(
       id: '{sid}',
       at: st,
       trans: '{'cut' if idx == 0 else 'whip'}',
-      note: '3D PBR safe shot {sid} ({mode})',
+      note: '3D PBR Tony Lab safe shot {sid} ({mode})',
       draw(lt, d, t, blit) {{
         const p = seg(lt, 0, Math.max(0.25, d));
         const sc = clamp(lt / 0.2, 0.2, 1.0);
-        if (mode === 'xray') {{
+        if (mode === 'xrayStage') {{
+          driveTony(stXray.h, '{act_preset}', t);
           stXray.h.group.rotation.y = Math.sin(t * 0.6) * 0.14;
           stXray.rig.update(t);
           stXray.waves.update(t);
-          stXray.stage.update(t);
-          cam.position.set(Math.sin(t * 0.45) * 0.35, 1.28 - p * 0.14, (IS_WIDE ? 2.85 : 3.25) - p * 0.55);
-          cam.lookAt(0, 1.05, 0);
+          stXray.stage.update?.(t);
+          cam.position.set(Math.sin(t * 0.45) * 0.35, 1.32 - p * 0.12, (IS_WIDE ? 2.85 : 3.25) - p * 0.5);
+          cam.lookAt(0, 1.08, 0);
           E.render(stXray.scene, cam, {{ focus: 3.0, aperture: 0.0022, bloom: 0.42, warm: -0.02, contrast: 1.08, t }});
         }} else if (mode === 'vessel') {{
           stVessel.ves.update(t, stVessel.ves.scene ? -t * 1.4 : 0, 0.35, 0.15);
           cam.position.set(Math.sin(t * 0.5) * 0.16, 0.05, -t * 1.4);
           cam.lookAt(0, 0, -t * 1.4 - 2.6);
           E.render(stVessel.scene, cam, {{ focus: 2.2, aperture: 0.0025, bloom: 0.38, warm: 0.06, contrast: 1.1, t }});
-        }} else if (mode === 'diorama') {{
-          stDio.rig.update(t, 8.5);
-          stDio.parts.update(t);
-          stDio.hero.rotation.y = t * 0.45;
-          cam.position.set(Math.sin(p * Math.PI * 0.65 + {idx}) * 0.65, IS_WIDE ? 1.45 : 1.55, (IS_WIDE ? 3.2 : 3.7) - p * 0.5);
-          cam.lookAt(0, 0.62, 0);
-          E.render(stDio.scene, cam, {{ focus: 3.1, aperture: 0.002, bloom: 0.34, warm: 0.06, contrast: 1.08, t }});
+        }} else if (mode === 'spaceStage') {{
+          stSpace.bh.update?.(t);
+          stSpace.orb.update?.(t);
+          stSpace.parts.update(t);
+          stSpace.stage.update?.(t);
+          cam.position.set(Math.sin(p * Math.PI * 0.6 + {idx}) * 0.65, IS_WIDE ? 1.36 : 1.46, (IS_WIDE ? 3.05 : 3.55) - p * 0.48);
+          cam.lookAt(0, 0.92, 0);
+          E.render(stSpace.scene, cam, {{ focus: 3.0, aperture: 0.002, bloom: 0.42, warm: 0.02, contrast: 1.1, t }});
+        }} else if (mode === 'oceanAbyss') {{
+          stOcean.stage.update?.(t);
+          stOcean.parts.update(t);
+          stOcean.dna.update?.(t);
+          if (stOcean.propCard) stOcean.propCard.rotation.y = Math.sin(t * 0.7) * 0.16;
+          cam.position.set(Math.sin(t * 0.38 + {idx}) * 0.45, IS_WIDE ? 1.24 : 1.34, (IS_WIDE ? 2.95 : 3.45) - p * 0.42);
+          cam.lookAt(0, 0.9, 0);
+          E.render(stOcean.scene, cam, {{ focus: 2.9, aperture: 0.0022, bloom: 0.36, warm: -0.04, contrast: 1.09, t }});
+        }} else if (mode === 'physicsLab') {{
+          stPhys.stage.update?.(t);
+          stPhys.rig.update?.(t, 8.5);
+          stPhys.arc.update?.(t);
+          stPhys.parts.update(t);
+          cam.position.set(Math.sin(p * Math.PI * 0.65 + {idx}) * 0.62, IS_WIDE ? 1.38 : 1.48, (IS_WIDE ? 3.1 : 3.6) - p * 0.48);
+          cam.lookAt(0, 0.82, 0);
+          E.render(stPhys.scene, cam, {{ focus: 3.0, aperture: 0.002, bloom: 0.38, warm: 0.05, contrast: 1.09, t }});
         }} else {{
-          stPlinth.orb.update(t);
-          stPlinth.waves.update(t);
-          stPlinth.parts.update(t);
-          stPlinth.rig.update(t);
-          if (stPlinth.propCard) stPlinth.propCard.rotation.y = Math.sin(t * 0.8) * 0.18;
-          cam.position.set(Math.sin(t * 0.42 + {idx}) * 0.48, IS_WIDE ? 1.12 : 1.24, (IS_WIDE ? 2.9 : 3.4) - p * 0.42);
-          cam.lookAt(0, 0.72, 0);
-          E.render(stPlinth.scene, cam, {{ focus: 2.9, aperture: 0.002, bloom: 0.36, warm: 0.04, contrast: 1.08, t }});
+          driveTony(stLab.tony, '{act_preset}', t);
+          stLab.stage.update?.(t);
+          stLab.hero.update?.(t);
+          stLab.waves.update(t);
+          stLab.parts.update(t);
+          if (stLab.propCard) stLab.propCard.rotation.y = Math.sin(t * 0.8) * 0.14;
+          cam.position.set(Math.sin(t * 0.42 + {idx}) * 0.36, IS_WIDE ? 1.46 : 1.5, (IS_WIDE ? 2.85 : 3.35) - p * 0.42);
+          cam.lookAt(0, 1.18, 0);
+          E.render(stLab.scene, cam, {{ focus: 2.9, aperture: 0.002, bloom: 0.36, warm: 0.04, contrast: 1.08, t }});
         }}
         blit();
         K2D.pill('{pill_lbl}', SAFE.cx, SAFE.pillY, sc, C.white, 'rgba(10,16,26,0.84)', IS_WIDE ? 46 : 50);
@@ -1930,59 +2098,106 @@ def generate_safe_fallback_deep_dive_shots_js(
     space_js = "true" if is_space else "false"
     first_sprite_js = avail_sprites[0].replace("'", "\\'") if avail_sprites else ""
     return (
-        "// Auto-generated deterministic 3D PBR safe-fallback shots.js (guaranteed valid render).\n"
+        "// Auto-generated deterministic 3D PBR safe-fallback shots.js (The Tony Lab studio & pillar sets).\n"
         "import * as THREE from 'three';\n"
         "import { C, IS_WIDE, SAFE, clamp, seg } from './core/lib.js';\n"
         "import { camera, lightRig } from './core/engine.js';\n"
         "import * as PBR from './core/pbr.js';\n"
         "import * as FX3D from './core/fx3d.js';\n"
         "import * as Props3D from './core/props3d.js';\n"
-        "import { Human } from './core/human.js';\n"
+        "import * as HUMAN from './core/human.js';\n"
         "import * as SETS from './core/sets.js';\n"
         "import * as K2D from './core/look2d.js';\n"
-        "import { L } from './core/timing.js';\n\n"
+        "import * as TIMING from './core/timing.js';\n\n"
         f"const _FALLBACK_SPRITES = {sprite_expr};\n"
         f"const _IS_ANATOMY = {anatomy_js};\n"
         f"const _IS_SPACE = {space_js};\n\n"
+        "const mouthShapeAt = typeof TIMING.mouthShapeAt === 'function'\n"
+        "  ? TIMING.mouthShapeAt\n"
+        "  : (tt) => {\n"
+        "      const w = (TIMING.T?.words || []).find((x) => tt >= x.s && tt <= x.e);\n"
+        "      if (!w) return 'closed';\n"
+        "      const v = String(w.w || '').toLowerCase().replace(/[^aeiouy]/g, '') || 'a';\n"
+        "      const slot = Math.floor((tt - w.s) / 0.09);\n"
+        "      const ch = v[slot % v.length];\n"
+        "      return (ch === 'o' || ch === 'u') ? 'o' : (ch === 'e' || ch === 'i' || ch === 'y') ? 'narrow' : (slot % 2 ? 'open' : 'wide');\n"
+        "    };\n"
+        "const makeTony = (opts = {}) => (typeof HUMAN.createTony === 'function' ? HUMAN.createTony(opts) : new HUMAN.Human(opts));\n"
+        "const driveTony = (actor, preset, t) => {\n"
+        "  if (typeof actor.act === 'function') actor.act(preset, t);\n"
+        "  else actor.pose({ spine: [2, Math.sin(t * 0.9) * 5, 0], shL: [14, 0, 12], elL: 26, shR: [24 + Math.sin(t * 2.2) * 8, 0, 14], elR: 38 });\n"
+        "  if (typeof actor.talkAt === 'function') actor.talkAt(t, mouthShapeAt);\n"
+        "};\n\n"
         "export function buildShots(E) {\n"
         "  const S = [], CUES = [];\n"
         "  const add = (o) => (S.push(o), o);\n"
         "  const cue = (t, type, o = {}) => CUES.push({ t: +(Number(t) || 0).toFixed(3), type, ...o });\n"
-        "  const cut = (i) => (i <= 0 ? 0 : Math.max(0, L(i) - 0.08));\n"
+        "  const cut = (i) => (i <= 0 ? 0 : Math.max(0, TIMING.L(i) - 0.08));\n"
         "  const cam = camera(IS_WIDE ? 38 : 30);\n\n"
-        "  // Stage 1: Studio Pedestal + Volumetric Cone + Wave Pulses + Billboard Prop / Orb\n"
-        "  const plinthObj = Props3D.studioPlinth(E, { color: '#091220', floorPreset: 'tarmac', beamColor: '#4FD1E8' });\n"
-        "  const orb = Props3D.planetOrb(_IS_SPACE ? 'blackhole' : 'earth', { radius: 0.42 });\n"
-        "  orb.group.position.set(_FALLBACK_SPRITES.length ? -0.45 : 0, 0.85, -0.25);\n"
-        "  plinthObj.scene.add(orb.group);\n"
-        "  const rigPlinth = Props3D.scannerRig({ ringCol: '#38B8D8', beamCol: '#4FE8FF' });\n"
-        "  rigPlinth.group.scale.setScalar(0.75);\n"
-        "  rigPlinth.group.position.set(0, 0.18, -0.45);\n"
-        "  plinthObj.scene.add(rigPlinth.group);\n"
-        f"  const propCard = '{first_sprite_js}' ? Props3D.billboardProp('{first_sprite_js}', {{ height: 1.05, pos: [0.35, 0.92, 0.1] }}) : null;\n"
-        "  if (propCard) plinthObj.scene.add(propCard);\n"
-        "  const waves = FX3D.wavePulses({ count: 5, color: '#5AE8FF', maxRadius: 0.65, spreadZ: 0.9 });\n"
-        "  waves.group.position.set(0, 0.82, 0.05);\n"
-        "  plinthObj.scene.add(waves.group);\n"
-        "  const plinthParts = FX3D.particleSystem({ count: 110, mode: _IS_SPACE ? 'stars' : 'sparks', color: '#8BE8FF', size: 0.02, spread: [2.8, 2.2, 2.4], center: [0, 1.1, 0], speed: 0.7 });\n"
-        "  plinthObj.scene.add(plinthParts.points);\n"
-        "  const stPlinth = { scene: plinthObj.scene, orb, rig: rigPlinth, propCard, waves, parts: plinthParts };\n\n"
-        "  // Stage 2: Monochrome Diorama + Cutaway Turbine + Accent Mesh\n"
-        "  const dioObj = Props3D.monochromeDiorama(E, { focusCol: '#FF6A2B', secondCol: '#4FD1E8' });\n"
+        "  // Stage 1: Flagship The Tony Lab Studio + Canonical Tony + Hero Rig / Hologram Billboard\n"
+        "  const labStage = typeof SETS.tonyLab === 'function'\n"
+        "    ? SETS.tonyLab(E)\n"
+        "    : Props3D.studioPlinth(E, { color: '#0B1422', floorPreset: 'grid', beamColor: '#4FD1E8' });\n"
+        "  const tony = makeTony({ scale: 0.95 });\n"
+        "  tony.group.position.set(IS_WIDE ? -0.56 : -0.22, 0.0, 0.06);\n"
+        "  labStage.scene.add(tony.group);\n"
+        "  const labHero = _IS_ANATOMY && typeof Props3D.dnaHelix === 'function'\n"
+        "    ? Props3D.dnaHelix({ height: 0.92 })\n"
+        "    : (_IS_SPACE && typeof Props3D.blackHoleCore === 'function'\n"
+        "      ? Props3D.blackHoleCore({ radius: 0.34 })\n"
+        "      : Props3D.planetOrb(_IS_SPACE ? 'blackhole' : 'earth', { radius: 0.34 }));\n"
+        "  labHero.group.position.set(IS_WIDE ? 0.56 : 0.3, 1.18, -0.18);\n"
+        "  labStage.scene.add(labHero.group);\n"
+        f"  const propCard = '{first_sprite_js}' ? Props3D.billboardProp('{first_sprite_js}', {{ height: 0.95, pos: [IS_WIDE ? 0.95 : 0.38, 1.15, -0.52], rimCol: '#4FD1E8', hologramFrame: true }}) : null;\n"
+        "  if (propCard) labStage.scene.add(propCard);\n"
+        "  const waves = FX3D.wavePulses({ count: 4, color: '#4FD1E8', maxRadius: 0.52, spreadZ: 0.72 });\n"
+        "  waves.group.position.set(IS_WIDE ? 0.56 : 0.3, 1.16, -0.12);\n"
+        "  labStage.scene.add(waves.group);\n"
+        "  const labParts = FX3D.particleSystem({ count: 95, mode: 'sparks', color: '#7AE8FF', size: 0.018, spread: [2.8, 2.2, 2.4], center: [0, 1.15, 0], speed: 0.55 });\n"
+        "  labStage.scene.add(labParts.points);\n"
+        "  const stLab = { scene: labStage.scene, stage: labStage, tony, hero: labHero, propCard, waves, parts: labParts };\n\n"
+        "  // Stage 2: Space & Extreme Physics Stage + Black Hole Core + Planet Orb\n"
+        "  const spaceStage = typeof SETS.spaceStage === 'function'\n"
+        "    ? SETS.spaceStage(E)\n"
+        "    : Props3D.studioPlinth(E, { color: '#050914', floorPreset: 'tarmac', beamColor: '#6AA8FF' });\n"
+        "  const bh = typeof Props3D.blackHoleCore === 'function' ? Props3D.blackHoleCore({ radius: 0.42 }) : Props3D.planetOrb('blackhole', { radius: 0.42 });\n"
+        "  bh.group.position.set(0.0, 1.02, -0.15);\n"
+        "  spaceStage.scene.add(bh.group);\n"
+        "  const spaceOrb = Props3D.planetOrb('earth', { radius: 0.28 });\n"
+        "  spaceOrb.group.position.set(-0.78, 0.85, 0.15);\n"
+        "  spaceStage.scene.add(spaceOrb.group);\n"
+        "  const spaceParts = FX3D.particleSystem({ count: 140, mode: 'stars', color: '#9FD4FF', size: 0.02, spread: [3.6, 2.6, 3.2], center: [0, 1.2, -0.4], speed: 0.45 });\n"
+        "  spaceStage.scene.add(spaceParts.points);\n"
+        "  const stSpace = { scene: spaceStage.scene, stage: spaceStage, bh, orb: spaceOrb, parts: spaceParts };\n\n"
+        "  // Stage 3: Physics Lab Test Chamber + Turbine Cutaway + Lightning Arc\n"
+        "  const physStage = typeof SETS.physicsLab === 'function'\n"
+        "    ? SETS.physicsLab(E)\n"
+        "    : Props3D.monochromeDiorama(E, { focusCol: '#FF6A2B', secondCol: '#4FD1E8' });\n"
         "  const turbine = Props3D.turbineCutaway({ blades: 12, radius: 0.36 });\n"
-        "  turbine.group.position.set(0, 0.78, 0.05);\n"
-        "  dioObj.scene.add(turbine.group);\n"
-        "  const heroCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 1), PBR.sssMaterial('#FF8A42', { emissiveIntensity: 0.25, transmission: 0.5 }));\n"
-        "  heroCrystal.position.set(-0.78, 0.54, 0.18);\n"
-        "  dioObj.scene.add(heroCrystal);\n"
-        "  const dioParts = FX3D.particleSystem({ count: 90, mode: 'airflow', color: '#FFD43B', size: 0.022, spread: [2.4, 1.8, 2.2], center: [0, 0.85, 0], speed: 0.9 });\n"
-        "  dioObj.scene.add(dioParts.points);\n"
-        "  const stDio = { scene: dioObj.scene, rig: turbine, hero: heroCrystal, parts: dioParts };\n\n"
-        "  // Stage 3: Diagnostic X-Ray Stage (organs shown only on anatomy topics)\n"
+        "  turbine.group.position.set(0, 0.86, 0.05);\n"
+        "  physStage.scene.add(turbine.group);\n"
+        "  const arc = typeof Props3D.lightningArc === 'function' ? Props3D.lightningArc({ height: 1.05 }) : FX3D.wavePulses({ count: 5, color: '#FFD43B', maxRadius: 0.6, spreadZ: 0.7 });\n"
+        "  arc.group.position.set(-0.62, 0.72, 0.15);\n"
+        "  physStage.scene.add(arc.group);\n"
+        "  const physParts = FX3D.particleSystem({ count: 90, mode: 'airflow', color: '#FFD43B', size: 0.02, spread: [2.6, 1.8, 2.2], center: [0, 0.9, 0], speed: 0.9 });\n"
+        "  physStage.scene.add(physParts.points);\n"
+        "  const stPhys = { scene: physStage.scene, stage: physStage, rig: turbine, arc, parts: physParts };\n\n"
+        "  // Stage 4: Ocean Abyss Stage + DNA Helix / Hologram\n"
+        "  const oceanStage = typeof SETS.oceanAbyss === 'function'\n"
+        "    ? SETS.oceanAbyss(E)\n"
+        "    : Props3D.studioPlinth(E, { color: '#041828', floorPreset: 'rock', beamColor: '#4FD1E8' });\n"
+        "  const oceanDna = typeof Props3D.dnaHelix === 'function' ? Props3D.dnaHelix({ height: 0.95 }) : Props3D.planetOrb('ice', { radius: 0.36 });\n"
+        "  oceanDna.group.position.set(0, 0.95, 0);\n"
+        "  oceanStage.scene.add(oceanDna.group);\n"
+        f"  const oceanCard = '{first_sprite_js}' ? Props3D.billboardProp('{first_sprite_js}', {{ height: 0.92, pos: [0.55, 1.0, -0.3], rimCol: '#4FD1E8', hologramFrame: true }}) : null;\n"
+        "  if (oceanCard) oceanStage.scene.add(oceanCard);\n"
+        "  const oceanParts = FX3D.particleSystem({ count: 120, mode: 'bubbles', color: '#8AE8FF', size: 0.022, spread: [3.0, 2.4, 2.8], center: [0, 1.1, 0], speed: 0.8 });\n"
+        "  oceanStage.scene.add(oceanParts.points);\n"
+        "  const stOcean = { scene: oceanStage.scene, stage: oceanStage, dna: oceanDna, propCard: oceanCard, parts: oceanParts };\n\n"
+        "  // Stage 5: Diagnostic X-Ray Stage (organs shown only on anatomy topics)\n"
         "  const xrayStage = SETS.xrayStage(E);\n"
-        "  const h = new Human({ scale: 0.92 });\n"
+        "  const h = makeTony({ scale: 0.92 });\n"
         "  if (_IS_ANATOMY) { h.setBodyMaterial(SETS.xrayMaterial('#4FD1E8', 1.1)); h.spine.add(SETS.insides().group); }\n"
-        "  h.pose({ spine: [3, -6, 0], shL: [14, 0, 12], elL: 28, shR: [18, 0, 16], elR: 35 });\n"
         "  xrayStage.scene.add(h.group);\n"
         "  const xrayRig = Props3D.scannerRig({ ringCol: '#4FD1E8' });\n"
         "  xrayRig.group.scale.setScalar(0.85);\n"
@@ -1992,7 +2207,7 @@ def generate_safe_fallback_deep_dive_shots_js(
         "  xrayWaves.group.position.set(0, 1.15, 0.1);\n"
         "  xrayStage.scene.add(xrayWaves.group);\n"
         "  const stXray = { scene: xrayStage.scene, stage: xrayStage, h, rig: xrayRig, waves: xrayWaves };\n\n"
-        "  // Stage 4: Vessel Macro Interior\n"
+        "  // Stage 6: Vessel Macro Interior\n"
         "  const vesObj = SETS.vessel(E);\n"
         "  const stVessel = { scene: vesObj.scene, ves: vesObj };\n\n"
         + "\n".join(cue_lines) + "\n\n"
@@ -2307,13 +2522,17 @@ Return ONLY the COMPLETE fixed `src/shots.js` ES module."""
     narration_map = "\n".join(shot_lines_desc) or "\n".join(f"S{idx + 1:02d} (L{idx}): {ln['text']}" for idx, ln in enumerate(lines_list))
     sprites_avail = ", ".join(_available_sprites(proj, f"{(topic_info or {}).get('topic', '')} {narration_map}")) or "none — use CURATED_SVG_ASSETS"
 
+    profile_qa = load_channel_profile()
+    char_qa = profile_qa.get("character_identity") or {}
     qa_focus_3 = (
-        "3. character_lighting (1-10): Sculpted 3D `Human` / PBR hero rigs cleanly separated with key/rim studio lighting & DOF; NEVER X-ray skeleton on non-anatomy topics."
+        f"3. character_lighting (1-10): Canonical 3D Tony (`createTony()` / `new Human()`: {char_qa.get('hair', 'swept-back espresso hair + forehead strand')}, "
+        f"{char_qa.get('facial_hair', 'mustache & anchor goatee')}, {char_qa.get('outfit', '#273242 cyan pulse-wave tee')}) cleanly lit with warm key + cyan rim & ZERO crushed eye shadows; "
+        f"NEVER X-ray skeleton on non-anatomy topics; NEVER a beige domestic kitchen background."
         if style == "deep-dive"
         else "3. character_lighting (1-10): Tony rendered via `K.man` cleanly separated with rim lighting; NEVER X-ray skeleton on non-anatomy topics; if X-ray is used, organ matches narration (lungs vs heart vs brain vs stomach)."
     )
     qa_focus_5 = (
-        "5. fidelity (1-10): 3D PBR WATCH-WITH-SOUND-OFF TEST — Every shot must show lit Three.js 3D models/environments (`SETS.*`, `Props3D.*`, `FX3D.*`, `Human`, `Props3D.billboardProp`) with surface depth, shadows & bloom matching the narration line — NEVER flat solid empties or broken WebGL frames!"
+        "5. fidelity (1-10): 3D PBR WATCH-WITH-SOUND-OFF TEST — Every shot must show lit Three.js 3D models/environments (`SETS.tonyLab`, `spaceStage`, `physicsLab`, `oceanAbyss`, `xrayStage`, `vessel`, `Props3D.dnaHelix`, `blackHoleCore`, `lightningArc`, `scannerRig`, `turbineCutaway`, `planetOrb`, hologram `billboardProp`) with surface depth, shadows & bloom matching the narration line — NEVER flat solid empties, beige kitchens, or broken WebGL frames!"
         if style == "deep-dive"
         else "5. fidelity (1-10): STUDIO WATCH-WITH-SOUND-OFF TEST — Every shot must show rich illustrated objects (`K.sprite`/`K.asset`/rich `kit.js` scenes) matching its narration line, NEVER bare words (\"BOUNCE\", \"PLASMA\"), NEVER plain colored boxes/ovals pretending to be objects!"
     )
@@ -2383,8 +2602,8 @@ Set status to "FIX" if overall_score < 8 or any defect (plain empties, flat shad
                     if bad_ids else "Upgrade every listed issue across the shots."
                 )
                 fix_rules = (
-                    "- Keep `export function buildShots(E)`, `E.render(scene, cam, ...)`, `blit()`, `K2D.pill`, and pre-built 3D scenes/rigs (`SETS.*`, `Props3D.*`, `FX3D.*`, `PBR.*`, `Human`)!\n"
-                    "- Replace any empty/dark tiles with lit `Props3D.studioPlinth` / `Props3D.monochromeDiorama` / `Props3D.billboardProp` + `FX3D.lightCone` + `FX3D.particleSystem`.\n"
+                    "- Keep `export function buildShots(E)`, `E.render(scene, cam, ...)`, `blit()`, `K2D.pill`, and pre-built 3D scenes/rigs (`SETS.tonyLab`, `SETS.spaceStage`, `SETS.physicsLab`, `SETS.oceanAbyss`, `SETS.xrayStage`, `SETS.vessel`, `Props3D.dnaHelix`, `blackHoleCore`, `lightningArc`, `scannerRig`, `turbineCutaway`, `planetOrb`, hologram `billboardProp`, `createTony()`)!\n"
+                    "- Replace any empty/dark tiles or beige kitchen sets with lit `SETS.tonyLab(E)` / pillar sets + `FX3D.lightCone` + `FX3D.particleSystem`, and ensure Tony's face is well-lit with zero dark eye-socket caves.\n"
                     "- Keep camera targets centered in safe bounds and pills at `(SAFE.cx, SAFE.pillY)` above captions."
                     if style == "deep-dive"
                     else "- Replace any plain boxes/ovals/floating words with `K.sprite(...)`, `K.asset(...)`, `K.planet`, `K.satellite`, `K.circuitBoard`, `K.explosion`, `K.lungs`, `K.heart`, `K.brain`, `K.loupe`, `K.compareCard`, `K.barChart`, `K.explodedLayers`.\n"
@@ -2512,8 +2731,14 @@ Return ONLY the complete fixed `src/shots.js`."""
 
 def generate_metadata(topic_info: dict[str, Any], script_data: dict[str, Any]) -> dict[str, Any]:
     """Generate high-CTR US Shorts title, SEO description, and tags with deterministic pairing lint."""
+    profile = load_channel_profile()
+    brand_name = str(profile.get("brand_name") or "The Tony Lab")
+    handle = str(profile.get("handle") or "@thetonylab")
+    default_hashtags = " ".join(str(h) for h in (profile.get("default_hashtags") or ["#shorts", "#whatif", "#facts", "#science"]))
+    profile_keywords = [str(k) for k in (profile.get("keywords") or ["what happens if", "science explained", "facts"])]
     frame0_caps = str(((script_data.get("lines") or [{}])[0]).get("caps") or "").replace("|", " ")
-    prompt = f"""Create viral US YouTube Shorts metadata for "The Tony Lab" (@thetonylab).
+    prompt = f"""Create viral US YouTube Shorts metadata for "{brand_name}" ({handle}).
+Niche: {profile.get('niche', '')}
 Topic: {topic_info['topic']}
 Frame-0 on-screen caption (do NOT repeat verbatim in the title!): {frame0_caps}
 Script:
@@ -2523,8 +2748,8 @@ Sources:
 
 Rules:
 - Generate 4 distinct `title_candidates`: each <= 56 chars (front-load the concrete subject in the first 40 chars for mobile feeds), NO vague hype words ("amazing", "incredible", "insane", "crazy", "secret", "mindblowing"), <= 2 all-caps words, zero clickbait lies, 0-1 emoji max, and do NOT echo multiple words from the Frame-0 caption.
-- `description`: 2 short engaging lines summarizing the wild fact + credit/sources summary + end with `#shorts #whatif #facts #science`.
-- `tags`: 7 relevant US search tags (strings without `#`).
+- `description`: 2 short engaging lines summarizing the wild fact + credit/sources summary + end with `{default_hashtags}`.
+- `tags`: 7 relevant US search tags (strings without `#`), inspired by: {json.dumps(profile_keywords[:8])}.
 
 Return ONLY valid JSON: {{"title_candidates": ["...", "...", "...", "..."], "title": "...", "description": "...", "tags": [...]}}."""
 
@@ -2541,8 +2766,8 @@ Return ONLY valid JSON: {{"title_candidates": ["...", "...", "...", "..."], "tit
             t_topic = str(topic_info.get("topic") or "Science Explained").strip()
             meta = {
                 "title": t_topic[:56],
-                "description": f"{t_topic}. Real facts explained fast.\n#shorts #whatif #facts #science",
-                "tags": ["shorts", "science", "facts", "whatif", "explained", "thetonylab", "education"],
+                "description": f"{t_topic}. Real facts explained fast.\n{default_hashtags}",
+                "tags": list(dict.fromkeys([*profile_keywords[:5], "thetonylab", "education"]))[:7],
             }
 
     raw_cands = [str(c) for c in (meta.get("title_candidates") or []) if str(c).strip()]
@@ -2664,7 +2889,7 @@ def produce_segment(
             sb_doc = json.loads((proj / "storyboard.json").read_text(encoding="utf-8"))
             novel = [p for p in (sb_doc.get("kaggle_props") or []) if isinstance(p, dict) and p.get("name")][:4]
             if want_kaggle and novel:
-                print(f"[kaggle] generating {len(novel)} custom cel-shaded studio props on T4x2...", flush=True)
+                print(f"[kaggle] generating {len(novel)} custom 3D PBR studio props on T4x2...", flush=True)
                 run_prop_batch(novel, target_dir=proj / "data" / "props", timeout_sec=480)
             if want_media:
                 queries = novel or [{"name": _slugify(topic_info.get("topic", "science")), "query": str(topic_info.get("topic", ""))}]
@@ -2843,14 +3068,16 @@ def main() -> None:
         )
         print(f"[schedule] Scheduling Short to go PUBLIC at {publish_at} (3:00 PM EST / same-day recovery)", flush=True)
 
+    profile = load_channel_profile()
+    cat_id = str(profile.get("youtube_category_id") or "27")
     print(f"[6/6] Uploading Short to YouTube ({'scheduled:' + publish_at if publish_at else privacy})...", flush=True)
     try:
         res = upload_video(
             out_mp4,
             title=meta["title"],
             description=meta["description"],
-            tags=meta.get("tags", ["shorts", "whatif", "facts", "science"]),
-            category_id="27",
+            tags=meta.get("tags", list(profile.get("keywords") or ["shorts", "whatif", "facts", "science"])[:7]),
+            category_id=cat_id,
             privacy_status=privacy,
             publish_at=publish_at,
         )
@@ -2864,7 +3091,9 @@ def main() -> None:
     props_used: list[str] = []
     if (proj / "src" / "shots.js").exists():
         shots_src = (proj / "src" / "shots.js").read_text(encoding="utf-8")
-        props_used = sorted(set(re.findall(r"K\.sprite\(\s*['\"]([^'\"]+)['\"]", shots_src)))
+        props_used = sorted(
+            set(re.findall(r"(?:K\.sprite|Props3D\.billboardProp)\(\s*['\"]([^'\"]+)['\"]", shots_src))
+        )
 
     line0_text = str(((script_data.get("lines") or [{}])[0]).get("text") or "")
     frame0_caps = str(((script_data.get("lines") or [{}])[0]).get("caps") or "").replace("|", " ")

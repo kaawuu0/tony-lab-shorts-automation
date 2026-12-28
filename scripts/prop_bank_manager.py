@@ -40,7 +40,12 @@ CURATED_GAP_POOL: list[dict[str, Any]] = [
     {"name": "aurora_magnetosphere", "subject": "3D planet earth shielded by glowing green and cyan volumetric magnetic field ribbons", "cutout": True},
     {"name": "ct_scanner_gantry", "subject": "sleek 3D medical CT MRI scanner ring with glowing cyan diagnostic laser beam", "cutout": True},
     {"name": "jet_turbine_cutaway", "subject": "3D metallic jet engine cutaway showing spinning titanium compressor blades and orange combustion glow", "cutout": True},
-    {"name": "diorama_lab_plate", "subject": "clean scientific laboratory bench isometric cutaway diorama with dark charcoal background", "mode": "plate", "cutout": False},
+    {"name": "diorama_lab_plate", "subject": "dark architectural science lab workbench isometric cutaway diorama with glowing cyan oscilloscope screens and slate-navy walls (#0B1422)", "mode": "plate", "cutout": False},
+    {"name": "faraday_lightning_cage", "subject": "3D PBR steel mesh Faraday cage struck by bright cyan-gold high-voltage lightning arc on dark studio floor", "cutout": True},
+    {"name": "deep_submersible_hull", "subject": "3D PBR titanium deep-sea submersible bathysphere cutaway showing glowing viewport and pressure hull ribs", "cutout": True},
+    {"name": "avalanche_snow_pocket", "subject": "3D PBR cross-section translucent packed snow block revealing buried air pocket cavity and warm emergency beacon", "cutout": True},
+    {"name": "roman_concrete_seawall", "subject": "3D PBR ancient weathered concrete block cutaway glowing with self-healing white mineral lime veins", "cutout": True},
+    {"name": "tacoma_bridge_span", "subject": "3D PBR steel suspension bridge section twisting under glowing cyan wind vortex airflow ribbons", "cutout": True},
 ]
 
 DEFAULT_ALIASES: dict[str, str] = {
@@ -61,23 +66,27 @@ DEFAULT_ALIASES: dict[str, str] = {
     "magnet": "magnet_field_lines",
     "scorpion": "prehistoric_scorpion",
     "fungi_spire": "giant_prototaxites_fungi",
+    "faraday_cage": "faraday_lightning_cage",
+    "submersible": "deep_submersible_hull",
+    "roman_concrete": "roman_concrete_seawall",
+    "tacoma_bridge": "tacoma_bridge_span",
 }
 
 PROP_SUBJECT_HINTS: dict[str, str] = {
-    "black_hole_accretion": "compact small black sphere black hole orb with bright golden-orange swirling accretion ring floating centered",
-    "deep_sea_angler": "bioluminescent teal deep sea anglerfish with glowing cyan lure",
-    "hydraulic_anvil_press": "compact steel hydraulic press machine crushing small glowing blue diamond on platform",
-    "space_shuttle_orbit": "single compact white space shuttle rocket ship tilted upward with cyan flame",
-    "tectonic_crust_slice": "isometric cutaway rock block showing tectonic plates over glowing orange magma",
-    "human_neuron_synapse": "compact single glowing cyan and gold brain neuron cell fitting completely inside frame",
-    "marine_krill_cluster": "one single isolated bright orange krill shrimp creature centered",
-    "solar_flare_corona": "single compact glowing golden yellow sun orb with small bright orange flame arcs",
-    "nuclear_fusion_core": "glowing cyan toroidal plasma fusion reactor core ring",
-    "submarine_bathysphere": "single compact yellow deep sea research submarine vessel with cyan viewport",
-    "lightning_supercell": "dark storm cloud unleashing jagged golden lightning bolt",
-    "crystal_prism_beam": "clean glass geometric triangular prism splitting light into vibrant rainbow stripe",
-    "dna_double_helix": "compact twisted cyan gold DNA double helix molecule icon isolated cleanly",
-    "magnet_field_lines": "red and silver horseshoe magnet attracting tiny glowing blue sparks isolated",
+    "black_hole_accretion": "3D PBR black hole sphere orb with bright golden-orange swirling accretion ring and subtle cyan lensing halo floating centered",
+    "deep_sea_angler": "3D PBR bioluminescent teal deep sea anglerfish with glowing cyan lure, dark studio rim light",
+    "hydraulic_anvil_press": "3D PBR steel hydraulic press rig crushing small glowing cyan diamond on dark test platform",
+    "space_shuttle_orbit": "3D PBR white orbital space shuttle tilted upward with glowing cyan-gold thruster plume",
+    "tectonic_crust_slice": "3D PBR isometric cutaway rock block showing tectonic plates over glowing orange magma",
+    "human_neuron_synapse": "3D PBR glowing cyan and gold brain neuron synapse cell with translucent subsurface axon",
+    "marine_krill_cluster": "3D PBR translucent bright orange bioluminescent krill shrimp centered with rim light",
+    "solar_flare_corona": "3D PBR glowing golden sun orb with swirling plasma flare arcs and corona bloom",
+    "nuclear_fusion_core": "3D PBR glowing cyan toroidal tokamak plasma fusion reactor core ring",
+    "submarine_bathysphere": "3D PBR compact titanium-yellow deep sea research submarine vessel with glowing cyan viewport",
+    "lightning_supercell": "3D PBR dark storm supercell cloud unleashing jagged cyan-gold plasma lightning bolt",
+    "crystal_prism_beam": "3D PBR optical glass triangular prism splitting white beam into crisp glowing spectral rays",
+    "dna_double_helix": "3D PBR twisted translucent cyan and gold DNA double helix molecule on clean studio silhouette",
+    "magnet_field_lines": "3D PBR brushed red and silver horseshoe magnet with glowing cyan field arc sparks",
 }
 
 
@@ -238,7 +247,10 @@ def plan_next_batch(max_props: int = 12) -> list[dict[str, Any]]:
 
     for key, qa in quality.items():
         if qa.get("status") != "clean":
-            subj = PROP_SUBJECT_HINTS.get(key, f"isolated cel-shaded {key.replace('_', ' ')}")
+            subj = PROP_SUBJECT_HINTS.get(
+                key,
+                f"3D PBR studio cutaway {key.replace('_', ' ')}, crisp cyan rim lighting, clean centered silhouette",
+            )
             queue.append({"name": key, "subject": subj, "cutout": True, "reason": f"repair:{qa.get('status')}"})
 
     bounds = check_prop_cache_bounds(REPO_PROPS_DIR)

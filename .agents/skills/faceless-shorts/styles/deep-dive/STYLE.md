@@ -1,65 +1,82 @@
-# Deep Dive 3D: stylized 3D "What happens if…?" explainers, 9:16 (the flagship)
+# Deep Dive 3D: The Tony Lab (`@thetonylab`) stylized 3D "What happens if…?" explainers, 9:16 & 16:9
 
-Real 3D, rendered in the browser with three.js: sculpted stylized people in warm sunlit sets, glowing x-ray cutaways,
-camera journeys through blood vessels, shallow focus, a camera that never stops moving. Curious, shocking, satisfying.
-Example: `example/` = **WHAT HAPPENS IF YOU HOLD YOUR BREATH?** (37 s, 11 shots). Style sheet: `style-sheet.png`
-(regenerate it by opening `example/sheet.html` through `node tools/capture.mjs preview`).
+Real 3D, rendered in the browser with three.js: sculpted host **Tony** in a sleek dark science studio and pillar-matched 3D sets, glowing x-ray cutaways for human-body stories, macro journeys through blood vessels, volumetric light shafts, shallow focus, and a camera that never stops moving. Fast, visual, fact-checked Zack D. Films-style curiosity with zero filler.
 
-## 1. The look (rules)
-- **Three worlds, and every video moves between them:** (A) the real world: a person in a warm, sunlit set (kitchen),
-  (B) the x-ray: the same body as cyan glass with a glowing skeleton and organs, (C) inside the body: macro shots
-  (blood vessel, organs) in deep red with bloom. Real world → x-ray → inside → back out for the ending.
-- **Warm low sun outside, cyan inside the body.** X-ray cyan `#4FD1E8` only for x-ray glass; red `#B8283A` for blood.
-- **Shallow focus always:** focus on the subject, soft background (`aperture` 0.003-0.006 in the real world).
-- **The camera always moves:** every shot pushes in, orbits or drifts (lerp the camera between two points over the shot).
-- **No gore.** Injury or danger is shown as x-ray, glow, red alarm colour or a warning sign, never wounds.
-- People: one sculpted body, many looks (`new Human({ skin, shirt, pants, shoes, hair, iris })`). Faces are calm and
-  readable; avoid hand close-ups (hands are simple mittens).
-- Captions: sentence case, 1-3 words, white with a dark outline, one yellow word (`src/core/captions.js`, y 1480).
-  Labels: small dark pills with a leader line (`label()`), counters/facts as pills (`pill()`), `warning()` for danger.
+## 1. Host Identity & The Look (rules)
+- **Canonical Host — Tony (`@thetonylab`):** Always stage Tony via `createTony()` (or `new Human()`, which defaults to Tony):
+  - Hair: sculpted swept-back dark espresso hair (`#24150E`) with warm golden rim highlight and single curved forehead strand.
+  - Facial hair & eyes: thick sculpted dark mustache and angular anchor goatee (`#24150E`), steel-blue eyes with bright catchlights, expressive brows — **no glasses**, zero dark shadow caves under brow ridges.
+  - Outfit: dark slate-navy crew-neck tee (`#273242`) with subtle glowing cyan pulse-wave chest emblem (`#4FD1E8`), dark tailored pants (`#1F2A44`), dark-navy sneakers with cyan lace ticks + white midsole.
+  - Pure-time lip-sync & acting: call `tony.talkAt(t, mouthShapeAt)` and `tony.act(preset, t)` (`'present'|'shrug'|'point'|'think'|'shock'|'explain'|'idle'`) on every shot where Tony appears.
+- **Pillar-Matched 3D Worlds (NO beige domestic kitchen as hub):**
+  - **(A) Flagship Studio Hub — `SETS.tonyLab(E)`:** sleek dark architectural science lab (`#0B1422`), brushed floor with cyan grid reflections, holographic oscilloscope wall, glowing glass beakers/pedestal, warm key + cyan rim studio lighting.
+  - **(B) Pillar Worlds:** `SETS.spaceStage(E)` (nebula dome, starfield, orbital rings), `SETS.physicsLab(E)` (industrial test chamber, steel rig platform, hazard markings, volumetric spots), `SETS.oceanAbyss(E)` (deep sapphire caustic shafts, volcanic seafloor, rising bioluminescent bubbles), plus `Props3D.studioPlinth(E)` and `Props3D.monochromeDiorama(E)`.
+  - **(C) Anatomy / Inside the Body (ONLY on human-body topics):** `SETS.xrayStage(E)` (cyan glass body via `setBodyMaterial(SETS.xrayMaterial())` + glowing skeleton & SSS organs from `SETS.insides()`) and `SETS.vessel(E)` (macro deep-red endothelial blood vessel tunnel). Never use X-ray skeletons on space, physics, ocean, or history topics.
+  - `SETS.kitchen(E)` exists solely for legacy backward compatibility — do not select it for new Tony Lab episodes.
+- **Warm Key + Cyan Rim, Crisp Readable Faces:** Studio key lights keep Tony's face clearly lit with cyan rim separation (`#4FD1E8`). Never crush eye sockets or brows into pure black. Use red `#B8283A` / `#E8141C` for blood or danger alerts, gold `#FFD43B` for high-energy highlights.
+- **Shallow focus always:** focus on the hero subject or Tony, soft background (`aperture` 0.002-0.005).
+- **The camera always moves:** every shot orbits, pushes in, sweeps, or drifts continuously from frame 0.
+- **No gore.** Injury or danger is shown as x-ray, glow, red alarm colour, or `K2D.warning()`, never wounds.
+- Captions: sentence case, 1-3 words, white with a dark outline, one yellow highlight (`src/core/captions.js`, bottom band). Labels: dark pills with leader line (`K2D.label()`), facts as pills (`K2D.pill()`), `K2D.warning()` for danger (`s <= 1.2`).
 
-## 2. Format
-- 1080x1920, 24 fps (cinematic, and faster to render), 30-45 s. Narration `am_michael` x1.0, conversational.
-- One line = one shot (cut just before the line: `cut(i)`), and a long line can hold a second shot starting on a word
-  (`Wd('blood', 2)`), e.g. x-ray lungs → cut on "blood" → inside the vessel.
-- Music: `"tension"` (low drone + slow pulse) for body/danger topics, `"bed"` for light ones.
+## 2. Format & Channel Pillars (`branding/channel_profile.json`)
+- **9:16 Shorts:** 1080×1920, 24 fps, 30-45 s. **16:9 Cinema:** 1920×1080, 24 fps, multi-chapter (~40 s/chapter). Narration `am_michael`, conversational US English, "What happens if…?" zero-filler pacing.
+- **4 Core Content Pillars:**
+  1. What Happens If (Physics, Space & Extreme Scenarios)
+  2. Human Body & Everyday Science Mysteries
+  3. Survival & Life-or-Death Scenarios
+  4. Mind-Blowing True History & Strange Events
+- One continuous macro shot per 1-2 narration lines (`cut(i)`), with declarative word-timed post overlays (`data/overlays.json`) delivering punch on beats.
+- Music moods: `"tension"` (danger/body/survival), `"pulse"` (physics/engineering/fast facts), `"wonder"` (space/cosmos), `"mystery"` (deep sea/weird history), `"epic"` (extreme scale), `"bed"` (light everyday science).
 
 ## 3. Engine map (`example/src/`)
 | file | gives you |
 |---|---|
 | `core/engine.js` | `makeEngine(canvas, { w, h, samples, envMood })` → `E.render(scene, cam, look)`: ACES tone, soft shadows, studio HDRI reflections, shallow DOF, bloom, split-tone color grade, motion blur, vignette + grain (`W`, `H`, `IS_WIDE`, `SAFE`). |
-| `core/pbr.js` | `proceduralMaps(preset)` (`wood|tarmac|snow|rock|metal|skin|organic|grid|ice|resin` FBM albedo + normal + roughness + AO), `pbrMaterial`, `sssMaterial`, `createHDRIEnv`, `loadSpriteTextures`. |
-| `core/fx3d.js` | `lightCone` (volumetric beam), `scanSheet` (CT laser), `texturedFloor` (PBR reflective floor), `particleSystem` (snow/sparks/bubbles/embers/airflow), `wavePulses` (3D acoustic resonance rings). |
-| `core/props3d.js` | `studioPlinth`, `monochromeDiorama`, `scannerRig`, `turbineCutaway`, `planetOrb`, `billboardProp` (Kaggle PNG cutouts in 3D), `backdropPlate`. |
+| `core/pbr.js` | `proceduralMaps(preset)` (`wood|tarmac|snow|rock|metal|skin|organic|grid|ice|resin`), `pbrMaterial`, `sssMaterial`, `createHDRIEnv`, `loadSpriteTextures`. |
+| `core/fx3d.js` | `lightCone` (volumetric beam), `scanSheet` (CT laser), `texturedFloor` (PBR reflective floor), `particleSystem` (`sparks|snow|bubbles|stars|embers|airflow`), `wavePulses` (3D acoustic resonance rings). |
+| `core/props3d.js` | `billboardProp(name, { height, pos, rimCol, hologramFrame })` (Kaggle PNG cutouts in a glowing 3D holographic pedestal frame), `backdropPlate`, `studioPlinth`, `monochromeDiorama`, `dnaHelix`, `blackHoleCore`, `lightningArc`, `scannerRig`, `turbineCutaway`, `planetOrb`. |
 | `core/sdf.js` | sculpting: `sphere, ellipsoid, capsule, rbox, torus, smin/smax/ssub, noise3`, `mesh(sdf, bounds, step, colorFn)`. |
-| `core/human.js` | `new Human({ skin, shirt, pants, shoes, hair, iris })`: `.pose(...)`, `.walk(phase)`, `.setBodyMaterial(m)`. |
-| `core/sets.js` | `kitchen(E)`, `xrayStage(E)`, `vessel(E)` (`.update(t, camZ, co2, dark)`), `xrayMaterial(color)`, `insides()`. |
+| `core/human.js` | `createTony(opts)` / `Tony` / `new Human(opts)`: `.pose(...)`, `.walk(phase)`, `.talkAt(t, mouthShapeAt)`, `.act(preset, t)`, `.setBodyMaterial(m)`. |
+| `core/sets.js` | `tonyLab(E)`, `spaceStage(E)`, `physicsLab(E)`, `oceanAbyss(E)`, `xrayStage(E)`, `vessel(E)` (`.update(t, camZ, co2, dark)`), `xrayMaterial(color)`, `insides()`, legacy `kitchen(E)`. |
 | `core/look2d.js` | `caption`, `label`, `pill`, `warning`, `blackout`, `stageHud`, `arrow3d`, `listX`, `pin3d`, `label3d`, `circleInset`, `mediaCard`, `handleBadge`. |
-| `src/main.js` | Renders 3D WebGL `#gl` -> `#cv`, applies `stageHud`, declarative `data/overlays.json`, and clean shadow-stroked captions. |
+| `src/main.js` | Renders 3D WebGL `#gl` -> `#cv`, applies `stageHud`, declarative `data/overlays.json` (`@thetonylab`), and clean shadow-stroked captions. |
 
 ## 4. A shot
 ```js
-add({ id: 'S03', at: cut(2), note: 'x-ray chest, lungs full', draw(lt, d, t, blit) {
-  reset(); lungs(1);                                                     // pose everything as a pure function of time
-  cam.position.copy(lerpV(V3(0.55, 1.5, 1.6), V3(0.3, 1.42, 1.1), eio(lt / d))); cam.lookAt(0, 1.33, 0);
-  E.render(X.scene, cam, { ...XLOOK, focus: cam.position.distanceTo(V3(0, 1.33, 0)) }); blit();
-  label('LUNGS: FULL', 760, 520, ...screen(V3(0.1, 1.42, 0.05), cam), eob(seg(lt, 0.2, 0.45)));
+const lab = SETS.tonyLab(E);
+const tony = createTony({ scale: 0.96 });
+tony.group.position.set(IS_WIDE ? -0.58 : -0.24, 0, 0.05);
+lab.scene.add(tony.group);
+const bh = Props3D.blackHoleCore({ radius: 0.34 });
+bh.group.position.set(IS_WIDE ? 0.62 : 0.28, 1.24, -0.2);
+lab.scene.add(bh.group);
+
+add({ id: 'S01', at: 0, trans: 'cut', note: 'Tony Lab hook with black hole core', draw(lt, d, t, blit) {
+  tony.act('present', t);
+  tony.talkAt(t, mouthShapeAt);
+  bh.update(t);
+  lab.update?.(t);
+  cam.position.set(lerp(0.45, 0.22, eio(lt / d)), 1.48, (IS_WIDE ? 2.85 : 3.25) - eio(lt / d) * 0.45);
+  cam.lookAt(0, 1.22, 0);
+  E.render(lab.scene, cam, { focus: cam.position.distanceTo(new THREE.Vector3(0, 1.22, 0)), aperture: 0.0022, bloom: 0.36, t });
+  blit();
+  K2D.pill('EVENT HORIZON', SAFE.cx, SAFE.pillY, clamp(lt / 0.22, 0.2, 1), C.white, 'rgba(10,16,26,0.84)', IS_WIDE ? 46 : 50);
 } });
 ```
-Keep 2D pills and labels off faces (y 1150-1250 over the torso, or top y 300 when the head is low in frame).
+Keep 2D pills and labels off faces (`SAFE.pillY` at top, never inside the bottom caption band `y 1260-1620` in 9:16 or `y 805-1025` in 16:9).
 
 ## 5. Rendering speed
-3D frames are heavy without a graphics card. On a normal computer with a GPU it renders at full quality. On a machine
-without one (or a cloud sandbox) render with `SOFTWARE_GL=1 QS='&res=0.6&aa=0&shadow=1024' FPS=24` (≈2 s per frame,
-~30 min for a 37 s short) and check with `sheet ... 1` (one frame per second) before the full render.
+On a machine with a GPU it renders at full quality. On CPU/CI software GL, render with `SOFTWARE_GL=1 QS='&res=0.6&aa=0&shadow=1024' FPS=24` and inspect `sheet-shots review/all.jpg` before final export.
 
 ## 6. QA pitfalls we've hit
-- A camera inside a light's glow cone washes the frame flat (cones are volumetric meshes): keep cameras out of them.
-- Seat backs / props between camera and subject: keep the camera in clear space (centre of an aisle).
-- Overlays on faces: check every frame where a pill or warning appears.
-- The x-ray body must be x-ray everywhere except the head (`setBodyMaterial`).
+- Camera inside a volumetric light cone washes the frame flat: keep cameras clear of glow cones.
+- Props or gantry frames between camera and Tony's face: keep clear line-of-sight.
+- Dark shadow caves under brow ridges: rely on `SETS.tonyLab(E)` / tuned `lightRig` fill rather than unlit ambient voids.
+- Overlays on faces or inside caption bands: keep `K2D.pill` at `SAFE.pillY` and `K2D.warning` `s <= 1.2`.
+- X-ray body must be x-ray everywhere except the head (`setBodyMaterial`) and used ONLY on anatomy/body topics.
 
 ## 7. Plate-First Consistency & Style Lock (for hybrid 3D / SDXL plates)
-- **Order of generation:** character turnaround sheet (`mode: "character_sheet"`) → clean miniature world plate (`mode: "plate"`, `cutout: false`) → camera-animated shot / overlays added in post (never bake arrows, red X, captions, or watermarks into generated stills/plates).
-- **Monochrome world + 1–2 saturated heroes:** Keep surrounding map/town geometry dark charcoal or matte grey clay so the focus region/subject pops immediately; avoid complex multi-person acting per shot (1–2 simple physical actions max).
-- **Negative guardrails:** Always exclude `captions, subtitles, floating text, arrows, watermark, split screen, morphing faces, extra limbs`; keep faces clear of the bottom caption band (`y 1260–1580` in 9:16).
+- **Order of generation:** character turnaround sheet (`branding/character_sheet.png`) → clean dark-studio 3D plate (`mode: "plate"`, `cutout: false`) → camera-animated shot / overlays added in post (never bake arrows, red X, captions, or watermarks into generated stills/plates).
+- **Dark architectural world + 1–2 saturated heroes:** Keep surrounding studio/diorama geometry dark slate-charcoal so cyan pulse accents, gold energy, and the hero rig pop immediately.
+- **Negative guardrails:** Always exclude `captions, subtitles, floating text, arrows, watermark, split screen, morphing faces, extra limbs`.

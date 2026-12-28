@@ -28,6 +28,8 @@ from pipeline import (
     _load_env_file,
     _slugify,
     all_history_topics,
+    channel_brand_context,
+    load_channel_profile,
     load_history,
     occupied_dates,
     produce_segment,
@@ -139,6 +141,9 @@ def discover_long_episode(
     style: str = "deep-dive",
 ) -> dict[str, Any]:
     """Design a cohesive multi-chapter 16:9 Deep Dive episode with full history dedup & fallback."""
+    profile = load_channel_profile()
+    brand_ctx = channel_brand_context(profile)
+    pillars = "; ".join(str(p) for p in (profile.get("topic_pillars") or ()))
     all_past = all_history_topics(history)
     past_text = "\n".join(f"- {t}" for t in all_past[-60:]) or "(none yet)"
     live_trends = _fetch_live_science_trends()
@@ -147,10 +152,11 @@ def discover_long_episode(
     topic_clause = (
         f"Use this EXACT central theme: {forced_topic!r}."
         if forced_topic
-        else "Invent 1 high-retention US Deep Dive anthology theme (science, body, space, ocean, physics, or survival) that viewers binge-watch."
+        else f"Invent 1 high-retention US Deep Dive anthology theme grounded in our pillars ({pillars}) that viewers binge-watch."
     )
 
-    prompt = f"""You are the Executive Producer of "The Tony Lab", a US fact-based Studio 2D animation YouTube channel.
+    prompt = f"""You are the Executive Producer of {profile['brand_name']} ({profile['handle']}).
+{brand_ctx}
 {topic_clause}
 Break it into EXACTLY {num_chapters} escalating, connected chapters (~40 seconds each, forming one ~3 minute full-screen 16:9 Long-Form episode).
 
@@ -161,15 +167,16 @@ AVOID repeating these past topics:
 {past_text}
 
 Available studio props for `thumbnail_prop`: brain, heart, atom, earth, mars, sun, blackhole, {CURATED_SVG_ASSETS}
+Available 3D sets & hero rigs: SETS.tonyLab(E), SETS.spaceStage(E), SETS.physicsLab(E), SETS.oceanAbyss(E), SETS.xrayStage(E), SETS.vessel(E), Props3D.dnaHelix, Props3D.blackHoleCore, Props3D.lightningArc, Props3D.scannerRig, Props3D.turbineCutaway, Props3D.planetOrb, Props3D.billboardProp (never use a beige domestic kitchen!).
 
 Rules:
-- Every chapter MUST use style `{style!r}` (The Tony Lab full-screen 1920x1080 3D PBR / Studio engine).
+- Every chapter MUST use style `{style!r}` (The Tony Lab full-screen 1920x1080 3D PBR studio engine hosted by Tony using `createTony()`).
 - Each chapter's `topic` and `hook_question` must smoothly advance the overarching episode without duplicating another chapter.
 - `thumbnail_hook`: 2 to 4 ALL-CAPS punchy words for the 1280x720 thumbnail (e.g., "YOUR BODY REACTS").
 - `thumbnail_prop`: ONE exact prop name from the list above matching the central mystery.
 - `thumbnail_mood`: `"shocked"` | `"excited"` | `"skeptical"`.
 - `music_mood`: `"bed"` | `"tension"` | `"wonder"` | `"pulse"` | `"mystery"` | `"epic"`.
-- Chapter 1 MUST open on a compelling visual stakes question inside the first 5 seconds (cold open).
+- Chapter 1 MUST open on a compelling visual stakes question inside the first 5 seconds (cold open) inside SETS.tonyLab(E) or the matched hero pillar set.
 - `sources`: 2 real authoritative source strings (NASA, Mayo Clinic, NOAA, CDC, Smithsonian, Britannica).
 
 Return ONLY valid JSON:
@@ -311,8 +318,9 @@ def _render_chapter_bumper(
         draw.line([(0, y), (W, y)], fill="#142236", width=2)
 
     # Top brand header
+    brand_label = str(load_channel_profile().get("brand_name") or "The Tony Lab").upper()
     draw.rounded_rectangle((740, 88, 1180, 142), radius=24, fill="#16253A", outline="#4FD1E8", width=3)
-    draw.text((960, 115), "THE TONY LAB  •  DEEP DIVE", font=_font(FONT_BLACK, 22), fill="#4FD1E8", anchor="mm")
+    draw.text((960, 115), f"{brand_label}  •  DEEP DIVE", font=_font(FONT_BLACK, 22), fill="#4FD1E8", anchor="mm")
 
     # Episode title
     draw.text((960, 210), episode_title[:62], font=_font(FONT_BOLD, 34), fill="#9BB3CC", anchor="mm")
@@ -733,23 +741,27 @@ def main() -> None:
         mood=ep.get("thumbnail_mood") or "shocked",
     )
 
+    profile = load_channel_profile()
     ch_lines = "\n".join(f"{_fmt_ts(sec)} {title}" for title, sec in timestamps)
     sources_line = ", ".join(ep.get("sources") or ["NASA", "Smithsonian"])
+    long_hashtags = " ".join(
+        h for h in (profile.get("default_hashtags") or ["#whatif", "#facts", "#science", "#explained"])
+        if str(h).lower() != "#shorts"
+    )
+    handle_tag = "#" + re.sub(r"[^a-z0-9]+", "", str(profile.get("handle") or "thetonylab").lower())
     description = (
         f"{ep.get('summary', ep_title)}\n\n"
         f"Chapters:\n{ch_lines}\n\n"
         f"Sources: {sources_line}\n"
-        f"#science #whatif #facts #explained #thetonylab"
+        f"{long_hashtags} {handle_tag}".strip()
     )
-    tags = [
-        "what happens if",
-        "science explained",
-        "deep dive facts",
-        "physics facts",
-        "human body facts",
-        "space facts",
-        "the tony lab",
-    ]
+    tags = list(
+        dict.fromkeys([
+            *(str(k) for k in (profile.get("keywords") or [])[:6]),
+            "deep dive facts",
+            str(profile.get("brand_name") or "the tony lab").lower(),
+        ])
+    )[:10]
     meta = {
         "title": ep_title[:70],
         "description": description,
@@ -805,7 +817,7 @@ def main() -> None:
             title=meta["title"],
             description=meta["description"],
             tags=tags,
-            category_id="27",
+            category_id=str(profile.get("youtube_category_id") or "27"),
             privacy_status=privacy,
             publish_at=publish_at,
             is_short=False,
