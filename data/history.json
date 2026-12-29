@@ -397,6 +397,33 @@
         "Cleveland Clinic, 'Hypothermia: Symptoms, Causes, and Treatment' (explaining paradoxical undressing and vasomotor failure)",
         "LiveScience, 'Why Do People Die of Hypothermia While Undressing?' (details on the brain's thermostat malfunction)"
       ]
+    },
+    {
+      "schema_version": 2,
+      "format": "short",
+      "topic": "Project A119: The Plan to Nuke the Moon",
+      "title": "Why Project A119 Planned a Lunar Atomic Test",
+      "style": "deep-dive",
+      "music_mood": "tension",
+      "video_id": "1hJZ-h3mSuE",
+      "url": "https://www.youtube.com/shorts/1hJZ-h3mSuE",
+      "privacy": "scheduled",
+      "publish_at": "2026-12-29T20:21:00Z",
+      "published_at": "2026-12-29T19:50:30.719210+00:00",
+      "metrics": {
+        "duration_sec": 31.71,
+        "lufs": -14.02,
+        "true_peak_dbtp": -2.16,
+        "lra_lu": 1.4,
+        "qa_gate_passed": true,
+        "vision_qa_ok": false,
+        "vision_qa_score": 6,
+        "uploaded_from_artifact": true
+      },
+      "sources": [
+        "NASA History Office",
+        "The Wilson Center Digital Archive"
+      ]
     }
   ],
   "pruned_video_ids": [
