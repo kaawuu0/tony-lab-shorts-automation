@@ -111,6 +111,13 @@ else {
       if (shotErrs.length) console.log('SHOT ERRORS:', shotErrs.join(' | '));
       if (P.logs.length) console.log(P.logs.join('\n'));
       console.log(bad || P.logs.length || shotErrs.length ? 'CHECK FAILED' : 'CHECK OK');
+      if (!(bad || P.logs.length || shotErrs.length) && flags.has('--write-cues')) {
+        const cues = await P.ev('OP.cues()');
+        const transitions = await P.ev('OP.transitions ? OP.transitions() : []').catch(() => []);
+        fs.mkdirSync(path.join(ROOT, 'data'), { recursive: true });
+        fs.writeFileSync(path.join(ROOT, 'data/cues.json'), JSON.stringify({ duration: dur, cues, transitions }, null, 1));
+        console.log(`data/cues.json: ${cues.length} cues, ${transitions.length} transitions, ${dur.toFixed(2)} s`);
+      }
     } else if (mode === 'cues') {
       const cues = await P.ev('OP.cues()');
       const transitions = await P.ev('OP.transitions ? OP.transitions() : []').catch(() => []);

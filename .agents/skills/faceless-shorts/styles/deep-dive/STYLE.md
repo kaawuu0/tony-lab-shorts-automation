@@ -7,7 +7,7 @@ Real 3D, rendered in the browser with three.js: sculpted host **Tony** in a slee
   - Hair: sculpted swept-back dark espresso hair (`#24150E`) with warm golden rim highlight and single curved forehead strand.
   - Facial hair & eyes: thick sculpted dark mustache and angular anchor goatee (`#24150E`), steel-blue eyes with bright catchlights, expressive brows — **no glasses**, zero dark shadow caves under brow ridges.
   - Outfit: dark slate-navy crew-neck tee (`#273242`) with subtle glowing cyan pulse-wave chest emblem (`#4FD1E8`), dark tailored pants (`#1F2A44`), dark-navy sneakers with cyan lace ticks + white midsole.
-  - Pure-time lip-sync & acting: call `tony.talkAt(t, mouthShapeAt)` and `tony.act(preset, t)` (`'present'|'shrug'|'point'|'think'|'shock'|'explain'|'idle'`) on every shot where Tony appears.
+  - Pure-time lip-sync & acting: call `tony.act(preset, t, { lipSync: true })` (`'present'|'shrug'|'point'|'think'|'shock'|'explain'|'idle'`) and `tony.talkAt(t, speechStateAt)` ONLY on active speaking host beats (never on silent, breath-holding, X-ray, or unconscious shots).
 - **Pillar-Matched 3D Worlds (NO beige domestic kitchen as hub):**
   - **(A) Flagship Studio Hub — `SETS.tonyLab(E)`:** sleek dark architectural science lab (`#0B1422`), brushed floor with cyan grid reflections, holographic oscilloscope wall, glowing glass beakers/pedestal, warm key + cyan rim studio lighting.
   - **(B) Pillar Worlds:** `SETS.spaceStage(E)` (nebula dome, starfield, orbital rings), `SETS.physicsLab(E)` (industrial test chamber, steel rig platform, hazard markings, volumetric spots), `SETS.oceanAbyss(E)` (deep sapphire caustic shafts, volcanic seafloor, rising bioluminescent bubbles), plus `Props3D.studioPlinth(E)` and `Props3D.monochromeDiorama(E)`.
@@ -37,7 +37,7 @@ Real 3D, rendered in the browser with three.js: sculpted host **Tony** in a slee
 | `core/fx3d.js` | `lightCone` (volumetric beam), `scanSheet` (CT laser), `texturedFloor` (PBR reflective floor), `particleSystem` (`sparks|snow|bubbles|stars|embers|airflow`), `wavePulses` (3D acoustic resonance rings). |
 | `core/props3d.js` | `billboardProp(name, { height, pos, rimCol, hologramFrame })` (Kaggle PNG cutouts in a glowing 3D holographic pedestal frame), `backdropPlate`, `studioPlinth`, `monochromeDiorama`, `dnaHelix`, `blackHoleCore`, `lightningArc`, `scannerRig`, `turbineCutaway`, `planetOrb`. |
 | `core/sdf.js` | sculpting: `sphere, ellipsoid, capsule, rbox, torus, smin/smax/ssub, noise3`, `mesh(sdf, bounds, step, colorFn)`. |
-| `core/human.js` | `createTony(opts)` / `Tony` / `new Human(opts)`: `.pose(...)`, `.walk(phase)`, `.talkAt(t, mouthShapeAt)`, `.act(preset, t)`, `.setBodyMaterial(m)`. |
+| `core/human.js` | `createTony(opts)` / `Tony` / `new Human(opts)`: `.pose(...)`, `.walk(phase)`, `.talkAt(t, speechStateAt)`, `.act(preset, t, { lipSync })`, `.setBodyMaterial(m)`. |
 | `core/sets.js` | `tonyLab(E)`, `spaceStage(E)`, `physicsLab(E)`, `oceanAbyss(E)`, `xrayStage(E)`, `vessel(E)` (`.update(t, camZ, co2, dark)`), `xrayMaterial(color)`, `insides()`, legacy `kitchen(E)`. |
 | `core/look2d.js` | `caption`, `label`, `pill`, `warning`, `blackout`, `stageHud`, `arrow3d`, `listX`, `pin3d`, `label3d`, `circleInset`, `mediaCard`, `handleBadge`. |
 | `src/main.js` | Renders 3D WebGL `#gl` -> `#cv`, applies `stageHud`, declarative `data/overlays.json` (`@thetonylab`), and clean shadow-stroked captions. |
@@ -53,13 +53,12 @@ bh.group.position.set(IS_WIDE ? 0.62 : 0.28, 1.24, -0.2);
 lab.scene.add(bh.group);
 
 add({ id: 'S01', at: 0, trans: 'cut', note: 'Tony Lab hook with black hole core', draw(lt, d, t, blit) {
-  tony.act('present', t);
-  tony.talkAt(t, mouthShapeAt);
+  tony.act('present', t, { lipSync: true });
   bh.update(t);
   lab.update?.(t);
   cam.position.set(lerp(0.45, 0.22, eio(lt / d)), 1.48, (IS_WIDE ? 2.85 : 3.25) - eio(lt / d) * 0.45);
   cam.lookAt(0, 1.22, 0);
-  E.render(lab.scene, cam, { focus: cam.position.distanceTo(new THREE.Vector3(0, 1.22, 0)), aperture: 0.0022, bloom: 0.36, t });
+  E.render(lab.scene, cam, { focus: cam.position.distanceTo(new THREE.Vector3(0, 1.22, 0)), aperture: 0.0022, bloom: 0, exposure: 1.06, warm: 0.03, contrast: 1.05, shadowLift: 0.016, vignette: 0.20, t });
   blit();
   K2D.pill('EVENT HORIZON', SAFE.cx, SAFE.pillY, clamp(lt / 0.22, 0.2, 1), C.white, 'rgba(10,16,26,0.84)', IS_WIDE ? 46 : 50);
 } });

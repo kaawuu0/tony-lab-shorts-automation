@@ -57,7 +57,7 @@ concurrency:
 jobs:
   produce-and-publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 75
 
     steps:
       - name: Checkout repository
@@ -141,6 +141,8 @@ jobs:
           DRY_RUN_INPUT: ${{ inputs.dry_run || false }}
           USE_KAGGLE_INPUT: ${{ inputs.use_kaggle || false }}
           SOFTWARE_GL: "1"
+          FPS: "24"
+          QS: "&res=0.65&aa=0&shadow=1024&nodof=1"
         run: |
           ARGS=(--style "$STYLE_INPUT" --privacy "$PRIVACY_INPUT" --publish-mode "$PUBLISH_MODE_INPUT" --out-dir artifacts_out)
           if [ -n "$TOPIC_INPUT" ]; then

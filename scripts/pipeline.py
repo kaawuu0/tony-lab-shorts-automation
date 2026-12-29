@@ -1190,9 +1190,9 @@ def build_overlays_json(
 
     is_wide = aspect == "16x9"
     pos_map = {
-        "top": (1240, 240) if is_wide else (540, 340),
-        "left": (880, 460) if is_wide else (280, 620),
-        "right": (1540, 460) if is_wide else (800, 620),
+        "top": (1240, 240) if is_wide else (810, 310),
+        "left": (880, 460) if is_wide else (260, 620),
+        "right": (1540, 460) if is_wide else (820, 620),
         "center": (1240, 460) if is_wide else (540, 600),
     }
 
@@ -1247,6 +1247,10 @@ def build_overlays_json(
                 x_slot += 1
             elif otype == "arrow":
                 py = max(180, py - 150)
+            elif otype == "question" and not is_wide and place in ("top", "center"):
+                px, py = (820, 360)
+            elif otype in ("label", "title") and not is_wide and place == "top":
+                px, py = (540, 265)
             cap_max = 780 if is_wide else 1200
             raw_x = _safe_int(ov.get("x"), px) if ov.get("x") is not None else px
             raw_y = _safe_int(ov.get("y"), py) if ov.get("y") is not None else py
@@ -1429,8 +1433,8 @@ HARD 3D PBR QUALITY & DETERMINISM RULES:
    `import * as SETS from './core/sets.js';`
    `import * as K2D from './core/look2d.js';`
    `import {{ L, Le, Wd, T, mouthShapeAt, speechStateAt }} from './core/timing.js';`
-3. **CONSTRUCT 3D SCENES ONCE, ANIMATE PURELY FROM `(lt, t)` IN `draw(lt, d, t, blit)`:** Build all `THREE.Scene`s, `createTony()` / `new Human()`, `SETS.*`, `Props3D.*`, `FX3D.*`, `PBR.*` geometries & materials BEFORE returning `shots`. Inside each shot's `draw(lt, d, t, blit)`, ONLY update poses/transforms/camera as pure functions of `lt` or `t` (NO mutable state accumulating between frames!). Use `tony.act(preset, t, {{ lipSync: true }})` (or `tony.talkAt(t, speechStateAt)`) **ONLY on studio host shots** (`tonyLab`, `spaceStage`, `physicsLab`) while Tony is actively speaking; **NEVER call `.talkAt(t)` on silent, breath-holding, unconscious, underwater-float, or X-ray test-subject shots (`xrayStage`) or right after setting `mouth: 'closed'`!** For physiological/anatomical beats, drive calm breathing/spasm via `.pose(...)` with `mouth: 'closed'` and `lipSync: false`. Then call `E.render(scene, cam, {{ focus, aperture: 0.002, bloom: 0, exposure: 1.06, warm: 0.03, contrast: 1.05, shadowLift: 0.016, vignette: 0.20, motionBlur, t }})`, then `blit()`, then concise `K2D.pill(...)`!
-4. **USE THE TONY LAB STUDIO & PILLAR SETS — NEVER `SETS.kitchen(E)` AND NEVER `K.*`!** (`./core/kit.js` does NOT exist in `deep-dive`.) Use `SETS.tonyLab(E)` (flagship architectural science lab hook/outro hub), `SETS.spaceStage(E)`, `SETS.physicsLab(E)`, `SETS.oceanAbyss(E)`, `SETS.xrayStage(E)`, `SETS.vessel(E)`, `Props3D.studioPlinth`, `Props3D.monochromeDiorama`, and hero rigs `Props3D.dnaHelix`, `Props3D.blackHoleCore`, `Props3D.lightningArc`, `Props3D.scannerRig`, `Props3D.turbineCutaway`, `Props3D.planetOrb`, `Props3D.billboardProp(name, {{ hologramFrame: true, ... }})`!
+3. **CONSTRUCT 3D SCENES ONCE, ANIMATE PURELY FROM `(lt, t)` IN `draw(lt, d, t, blit)`:** Build all `THREE.Scene`s using `SETS.*` / `Props3D.studioPlinth(E)` / `Props3D.monochromeDiorama(E)` (NEVER construct a dark empty `new THREE.Scene()` without `SETS.*` or `lightRig`!) BEFORE returning `shots`. Note that `Props3D.*`, `FX3D.particleSystem`, `FX3D.wavePulses`, and `SETS.*` return wrapper objects (`{{ group, update }}` or `{{ points, update }}` or `{{ scene, update }}`), NOT raw Meshes — NEVER access `.material`, `.opacity`, or `.visible` on the wrapper directly (`obj.group` / `obj.points` hold the Three.js objects). Inside each shot's `draw(lt, d, t, blit)`, ONLY update poses/transforms/camera as pure functions of `lt` or `t` (NO mutable state accumulating between frames!), keep `cam.lookAt(0, 1.0..1.2, 0)` from `z ~ 2.6..3.8` centered on lit 3D rigs/Tony (never inside black geometry!). Use `tony.act(preset, t, {{ lipSync: true }})` (or `tony.talkAt(t, speechStateAt)`) **ONLY on active speaking host shots** (`tonyLab`, `physicsLab`, `studioPlinth`) while Tony is actively speaking; **NEVER call `.talkAt(t)` on silent, breath-holding, unconscious, underwater-float, or X-ray test-subject shots (`xrayStage`) or right after setting `mouth: 'closed'`!** For physiological/anatomical beats, drive calm breathing/spasm via `.pose(...)` with `mouth: 'closed'` and `lipSync: false`. Then call `E.render(scene, cam, {{ focus, aperture: 0.002, bloom: 0, exposure: 1.06, warm: 0.03, contrast: 1.05, shadowLift: 0.016, vignette: 0.20, motionBlur, t }})`, then `blit()`, then concise `K2D.pill(...)`!
+4. **USE THE TONY LAB STUDIO & PILLAR SETS — NEVER `SETS.kitchen(E)` AND NEVER `K.*`!** (`./core/kit.js` does NOT exist in `deep-dive`.) Vary environments across every shot (`SETS.tonyLab(E)`, `SETS.spaceStage(E)`, `SETS.physicsLab(E)`, `SETS.oceanAbyss(E)`, `SETS.xrayStage(E)`, `SETS.vessel(E)`, `Props3D.studioPlinth`, `Props3D.monochromeDiorama`) — do NOT repeat `SETS.tonyLab` on `S06` with identical framing to `S01`! Stage large lit hero rigs (`Props3D.dnaHelix`, `Props3D.blackHoleCore`, `Props3D.lightningArc`, `Props3D.scannerRig`, `Props3D.turbineCutaway`, `Props3D.planetOrb`, `Props3D.billboardProp(name, {{ hologramFrame: true, ... }})`) right near `[0, 1.0..1.2, 0]` so `spaceStage` / `physicsLab` / `oceanAbyss` frames are ALWAYS richly visible (`luma >> 15`, zero blank voids!).
 5. **ANATOMY vs NON-ANATOMY RULE:** Use `tony.setBodyMaterial(SETS.xrayMaterial(...))` + `SETS.insides()` + `SETS.xrayStage(E)` / `SETS.vessel(E)` ONLY on anatomy/biology topics! On space, ocean, survival, physics, or history topics, showcase `spaceStage`, `physicsLab`, `oceanAbyss`, `tonyLab`, or `monochromeDiorama` with `Props3D` hero rigs & hologram billboards (with full-outfit Tony hosting in `tonyLab` and key beats).
 6. **S01 SCROLL-STOPPER:** S01 MUST start at `at: 0` inside `SETS.tonyLab(E)` (or matched hero pillar set) with Tony (`createTony()`) speaking/acting (`tony.act('present', t, {{ lipSync: true }})`) beside an animated hero rig under normal crisp zero-glare studio lighting (`bloom: 0, exposure: 1.06`, NO overshining light-cone glare!), and smooth orbiting/push-in camera ALREADY moving at Frame 0! Keep Tony's face crisply lit with zero dark shadow caves.
 7. **2D OVERLAYS ARE DECLARATIVE (`data/overlays.json`):** Do NOT manually draw bottom captions (handled by `main.js`). Place at most 1 concise `K2D.pill(label, SAFE.cx, SAFE.pillY, clamp(lt / 0.22, 0.2, 1), C.white, 'rgba(10,16,26,0.84)', IS_WIDE ? 46 : 50)` per shot.
@@ -1611,46 +1615,122 @@ def _clamp_call_scales(code: str) -> str:
     return code
 
 
+def _read_lib_exports(lib_path: Path) -> set[str]:
+    """Read actual ES module export names from `src/core/lib.js` so autofix never injects missing symbols."""
+    if not lib_path.exists():
+        return set()
+    try:
+        src = strip_js_comments_and_strings(lib_path.read_text(encoding="utf-8"))
+    except Exception:
+        return set()
+    names = set(re.findall(r"^\s*export\s+(?:async\s+)?(?:function|class)\s+([A-Za-z_][A-Za-z0-9_]*)", src, re.M))
+    # Parse `export const|let|var a = ..., b = ..., c;` tracking bracket depth so nested commas/objects are ignored
+    for m in re.finditer(r"^\s*export\s+(?:const|let|var)\s+", src, re.M):
+        i, n = m.end(), len(src)
+        depth_paren = depth_brace = depth_brack = 0
+        expect_ident = True
+        while i < n:
+            ch = src[i]
+            if ch == "(":
+                depth_paren += 1
+            elif ch == ")":
+                depth_paren = max(0, depth_paren - 1)
+            elif ch == "{":
+                if expect_ident and depth_paren == 0 and depth_brace == 0 and depth_brack == 0:
+                    # destructured export e.g. `export const { A, b: B } = ...`
+                    close_b = src.find("}", i + 1)
+                    if close_b != -1:
+                        for item in src[i + 1:close_b].split(","):
+                            part = item.strip().split(":")[-1].strip()
+                            if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", part):
+                                names.add(part)
+                        i = close_b + 1
+                        expect_ident = False
+                        continue
+                depth_brace += 1
+            elif ch == "}":
+                depth_brace = max(0, depth_brace - 1)
+            elif ch == "[":
+                depth_brack += 1
+            elif ch == "]":
+                depth_brack = max(0, depth_brack - 1)
+            elif depth_paren == 0 and depth_brace == 0 and depth_brack == 0:
+                if ch == ";" or (ch == "\n" and not expect_ident and not src[i - 1:i].endswith(",")):
+                    break
+                if ch == ",":
+                    expect_ident = True
+                elif expect_ident and (ch.isalpha() or ch == "_"):
+                    im = re.match(r"[A-Za-z_][A-Za-z0-9_]*", src[i:])
+                    if im:
+                        names.add(im.group(0))
+                        i += len(im.group(0)) - 1
+                        expect_ident = False
+                elif not ch.isspace():
+                    expect_ident = False
+            i += 1
+    for blk in re.findall(r"export\s*\{([^}]+)\}", src):
+        for item in blk.split(","):
+            part = item.strip().split(" as ")[-1].strip()
+            if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", part):
+                names.add(part)
+    return names
+
+
 def _autofix_shots_js(proj: Path, topic_text: str = "") -> None:
     """Deterministically patch lib imports, C.<color>, scales, Wd()/L() indices, double suns, and cue bugs."""
     shots_path = proj / "src" / "shots.js"
     code = shots_path.read_text(encoding="utf-8")
+    is_3d = bool(re.search(r"\b(?:Props3D|FX3D|SETS|Human|makeEngine)\b|from\s+['\"]three['\"]|buildShots\s*\(\s*E\b", code))
 
-    # 0. Rewrite hallucinated K.<libFn>(...) calls to bare lib.js helpers BEFORE import autofix
+    # 0. Rewrite hallucinated K.<libFn>(...) calls to bare lib.js helpers BEFORE import autofix (2D styles only)
     lib_only_fns = (
         "line", "circle", "ell", "rr", "fillAll", "bigText",
         "linGrad", "radGrad", "vignette", "softShadow", "withClip",
     )
-    for fn_name in lib_only_fns:
-        code = re.sub(rf"\bK\.{fn_name}\s*\(", f"{fn_name}(", code)
-    code = re.sub(r"\bK\.gridScene\s*\(", "K.blueprintScene(", code)
-    code = re.sub(r"\bK\.(?:spark|sparks)\s*\(", "K.burst(", code)
+    if not is_3d:
+        for fn_name in lib_only_fns:
+            code = re.sub(rf"\bK\.{fn_name}\s*\(", f"{fn_name}(", code)
+        code = re.sub(r"\bK\.gridScene\s*\(", "K.blueprintScene(", code)
+        code = re.sub(r"\bK\.(?:spark|sparks)\s*\(", "K.burst(", code)
 
-    # 1. Auto-add missing ./core/lib.js imports
+    # 1. Auto-add missing ./core/lib.js imports (strictly filtered against actual lib.js exports, ignoring object keys!)
     lib_exports = [
         "ctx", "C", "W", "H", "IS_WIDE", "SAFE", "clamp", "lerp", "seg", "eo", "eio", "eob",
         "rnd", "TAU", "rr", "circle", "ell", "line", "fillAll", "bigText",
         "linGrad", "radGrad", "vignette", "softShadow", "withClip", "glow", "emitParticles",
         "spring", "springPop", "squash", "additiveGlow", "particleField",
     ]
+    actual_lib_exports = _read_lib_exports(proj / "src" / "core" / "lib.js")
+    allowed_lib_exports = [s for s in lib_exports if not actual_lib_exports or s in actual_lib_exports]
     lib_imp = re.search(
         r"(import\s*\{)([^}]+)(\}\s*from\s*['\"]\./core/lib\.js['\"]\s*;?)",
         code,
     )
     if lib_imp:
-        imported = {s.strip() for s in lib_imp.group(2).split(",") if s.strip()}
+        imported_raw = [s.strip() for s in lib_imp.group(2).split(",") if s.strip()]
+        if actual_lib_exports:
+            removed = [s for s in imported_raw if s not in actual_lib_exports]
+            imported = {s for s in imported_raw if s in actual_lib_exports}
+            if removed:
+                print(f"[shots-autofix] removed invalid lib.js imports: {removed}", flush=True)
+        else:
+            removed = []
+            imported = set(imported_raw)
+        scrubbed_for_imports = strip_js_comments_and_strings(code)
         added = []
-        for sym in lib_exports:
+        for sym in allowed_lib_exports:
             if sym in imported:
                 continue
-            shadowed = re.search(rf"\b(?:const|let|var|function)\s+{sym}\b", code)
-            used = re.search(rf"(?<![.\w]){sym}\b", code)
+            shadowed = re.search(rf"\b(?:const|let|var|function)\s+{sym}\b", scrubbed_for_imports)
+            # Negative lookahead (?!\s*:) prevents matching object literal keys like `vignette: 0.20`
+            used = re.search(rf"(?<![.\w$]){sym}\b(?!\s*:)", scrubbed_for_imports)
             if used and not shadowed:
                 added.append(sym)
-        if added:
-            new_list = ", ".join([*sorted(imported), *added])
+        if added or removed:
+            new_list = ", ".join(sorted(imported | set(added)))
             code = code[:lib_imp.start(2)] + f" {new_list} " + code[lib_imp.end(2):]
-            print(f"[shots-autofix] added lib.js imports: {added}", flush=True)
+            if added:
+                print(f"[shots-autofix] added lib.js imports: {added}", flush=True)
 
     # 2. Repair undefined C.<color> and bad addColorStop stops BEFORE Chrome
     valid_colors = extract_palette_keys(proj / "src" / "core" / "lib.js")
@@ -2097,6 +2177,102 @@ def generate_safe_fallback_deep_dive_shots_js(
     anatomy_js = "true" if anatomy else "false"
     space_js = "true" if is_space else "false"
     first_sprite_js = avail_sprites[0].replace("'", "\\'") if avail_sprites else ""
+    used_modes = {modes[idx % len(modes)] for idx in range(len(line_ranges))}
+    stage_chunks: list[str] = ["  const cam = camera(IS_WIDE ? 38 : 30);\n\n"]
+    if "tonyLab" in used_modes:
+        stage_chunks.append(
+            "  // Stage 1: Flagship The Tony Lab Studio + Canonical Tony + Hero Rig / Hologram Billboard\n"
+            "  const labStage = typeof SETS.tonyLab === 'function'\n"
+            "    ? SETS.tonyLab(E)\n"
+            "    : Props3D.studioPlinth(E, { color: '#0B1422', floorPreset: 'grid', beamColor: '#4FD1E8' });\n"
+            "  const tony = makeTony({ scale: 0.95 });\n"
+            "  tony.group.position.set(IS_WIDE ? -0.56 : -0.26, 0.0, 0.14);\n"
+            "  labStage.scene.add(tony.group);\n"
+            "  const labHero = _IS_ANATOMY && typeof Props3D.dnaHelix === 'function'\n"
+            "    ? Props3D.dnaHelix({ height: 0.92 })\n"
+            "    : (_IS_SPACE && typeof Props3D.blackHoleCore === 'function'\n"
+            "      ? Props3D.blackHoleCore({ radius: 0.24 })\n"
+            "      : Props3D.planetOrb(_IS_SPACE ? 'blackhole' : 'earth', { radius: 0.30 }));\n"
+            "  labHero.group.position.set(IS_WIDE ? 0.56 : 0.36, 1.18, -0.45);\n"
+            "  labStage.scene.add(labHero.group);\n"
+            f"  const propCard = '{first_sprite_js}' ? Props3D.billboardProp('{first_sprite_js}', {{ height: 0.95, pos: [IS_WIDE ? 0.95 : 0.38, 1.15, -0.52], rimCol: '#4FD1E8', hologramFrame: true }}) : null;\n"
+            "  if (propCard) labStage.scene.add(propCard);\n"
+            "  const waves = FX3D.wavePulses({ count: 4, color: '#4FD1E8', maxRadius: 0.52, spreadZ: 0.72 });\n"
+            "  waves.group.position.set(IS_WIDE ? 0.56 : 0.3, 1.16, -0.12);\n"
+            "  labStage.scene.add(waves.group);\n"
+            "  const labParts = FX3D.particleSystem({ count: 95, mode: 'sparks', color: '#7AE8FF', size: 0.018, spread: [2.8, 2.2, 2.4], center: [0, 1.15, 0], speed: 0.55 });\n"
+            "  labStage.scene.add(labParts.points);\n"
+            "  const stLab = { scene: labStage.scene, stage: labStage, tony, hero: labHero, propCard, waves, parts: labParts };\n\n"
+        )
+    if "spaceStage" in used_modes:
+        stage_chunks.append(
+            "  // Stage 2: Space & Extreme Physics Stage + Black Hole Core + Planet Orb\n"
+            "  const spaceStage = typeof SETS.spaceStage === 'function'\n"
+            "    ? SETS.spaceStage(E)\n"
+            "    : Props3D.studioPlinth(E, { color: '#050914', floorPreset: 'tarmac', beamColor: '#6AA8FF' });\n"
+            "  const bh = typeof Props3D.blackHoleCore === 'function' ? Props3D.blackHoleCore({ radius: 0.42 }) : Props3D.planetOrb('blackhole', { radius: 0.42 });\n"
+            "  bh.group.position.set(0.0, 1.02, -0.15);\n"
+            "  spaceStage.scene.add(bh.group);\n"
+            "  const spaceOrb = Props3D.planetOrb('earth', { radius: 0.28 });\n"
+            "  spaceOrb.group.position.set(-0.78, 0.85, 0.15);\n"
+            "  spaceStage.scene.add(spaceOrb.group);\n"
+            "  const spaceParts = FX3D.particleSystem({ count: 140, mode: 'stars', color: '#9FD4FF', size: 0.02, spread: [3.6, 2.6, 3.2], center: [0, 1.2, -0.4], speed: 0.45 });\n"
+            "  spaceStage.scene.add(spaceParts.points);\n"
+            "  const stSpace = { scene: spaceStage.scene, stage: spaceStage, bh, orb: spaceOrb, parts: spaceParts };\n\n"
+        )
+    if "physicsLab" in used_modes:
+        stage_chunks.append(
+            "  // Stage 3: Physics Lab Test Chamber + Turbine Cutaway + Lightning Arc\n"
+            "  const physStage = typeof SETS.physicsLab === 'function'\n"
+            "    ? SETS.physicsLab(E)\n"
+            "    : Props3D.monochromeDiorama(E, { focusCol: '#FF6A2B', secondCol: '#4FD1E8' });\n"
+            "  const turbine = Props3D.turbineCutaway({ blades: 12, radius: 0.36 });\n"
+            "  turbine.group.position.set(0, 0.86, 0.05);\n"
+            "  physStage.scene.add(turbine.group);\n"
+            "  const arc = typeof Props3D.lightningArc === 'function' ? Props3D.lightningArc({ height: 1.05 }) : FX3D.wavePulses({ count: 5, color: '#FFD43B', maxRadius: 0.6, spreadZ: 0.7 });\n"
+            "  arc.group.position.set(-0.62, 0.72, 0.15);\n"
+            "  physStage.scene.add(arc.group);\n"
+            "  const physParts = FX3D.particleSystem({ count: 90, mode: 'airflow', color: '#FFD43B', size: 0.02, spread: [2.6, 1.8, 2.2], center: [0, 0.9, 0], speed: 0.9 });\n"
+            "  physStage.scene.add(physParts.points);\n"
+            "  const stPhys = { scene: physStage.scene, stage: physStage, rig: turbine, arc, parts: physParts };\n\n"
+        )
+    if "oceanAbyss" in used_modes:
+        stage_chunks.append(
+            "  // Stage 4: Ocean Abyss Stage + DNA Helix / Hologram\n"
+            "  const oceanStage = typeof SETS.oceanAbyss === 'function'\n"
+            "    ? SETS.oceanAbyss(E)\n"
+            "    : Props3D.studioPlinth(E, { color: '#041828', floorPreset: 'rock', beamColor: '#4FD1E8' });\n"
+            "  const oceanDna = typeof Props3D.dnaHelix === 'function' ? Props3D.dnaHelix({ height: 0.95 }) : Props3D.planetOrb('ice', { radius: 0.36 });\n"
+            "  oceanDna.group.position.set(0, 0.95, 0);\n"
+            "  oceanStage.scene.add(oceanDna.group);\n"
+            f"  const oceanCard = '{first_sprite_js}' ? Props3D.billboardProp('{first_sprite_js}', {{ height: 0.92, pos: [0.55, 1.0, -0.3], rimCol: '#4FD1E8', hologramFrame: true }}) : null;\n"
+            "  if (oceanCard) oceanStage.scene.add(oceanCard);\n"
+            "  const oceanParts = FX3D.particleSystem({ count: 120, mode: 'bubbles', color: '#8AE8FF', size: 0.022, spread: [3.0, 2.4, 2.8], center: [0, 1.1, 0], speed: 0.8 });\n"
+            "  oceanStage.scene.add(oceanParts.points);\n"
+            "  const stOcean = { scene: oceanStage.scene, stage: oceanStage, dna: oceanDna, propCard: oceanCard, parts: oceanParts };\n\n"
+        )
+    if "xrayStage" in used_modes:
+        stage_chunks.append(
+            "  // Stage 5: Diagnostic X-Ray Stage (organs shown only on anatomy topics)\n"
+            "  const xrayStage = SETS.xrayStage(E);\n"
+            "  const h = makeTony({ scale: 0.92 });\n"
+            "  if (_IS_ANATOMY) { h.setBodyMaterial(SETS.xrayMaterial('#4FD1E8', 1.1)); h.spine.add(SETS.insides().group); }\n"
+            "  xrayStage.scene.add(h.group);\n"
+            "  const xrayRig = Props3D.scannerRig({ ringCol: '#4FD1E8' });\n"
+            "  xrayRig.group.scale.setScalar(0.85);\n"
+            "  xrayRig.group.position.set(0, 0.0, -0.2);\n"
+            "  xrayStage.scene.add(xrayRig.group);\n"
+            "  const xrayWaves = FX3D.wavePulses({ count: 4, color: '#4FD1E8', maxRadius: 0.5, spreadZ: 0.7 });\n"
+            "  xrayWaves.group.position.set(0, 1.15, 0.1);\n"
+            "  xrayStage.scene.add(xrayWaves.group);\n"
+            "  const stXray = { scene: xrayStage.scene, stage: xrayStage, h, rig: xrayRig, waves: xrayWaves };\n\n"
+        )
+    if "vessel" in used_modes:
+        stage_chunks.append(
+            "  // Stage 6: Vessel Macro Interior\n"
+            "  const vesObj = SETS.vessel(E);\n"
+            "  const stVessel = { scene: vesObj.scene, ves: vesObj };\n\n"
+        )
     return (
         "// Auto-generated deterministic 3D PBR safe-fallback shots.js (The Tony Lab studio & pillar sets).\n"
         "import * as THREE from 'three';\n"
@@ -2138,83 +2314,7 @@ def generate_safe_fallback_deep_dive_shots_js(
         "  const add = (o) => (S.push(o), o);\n"
         "  const cue = (t, type, o = {}) => CUES.push({ t: +(Number(t) || 0).toFixed(3), type, ...o });\n"
         "  const cut = (i) => (i <= 0 ? 0 : Math.max(0, TIMING.L(i) - 0.08));\n"
-        "  const cam = camera(IS_WIDE ? 38 : 30);\n\n"
-        "  // Stage 1: Flagship The Tony Lab Studio + Canonical Tony + Hero Rig / Hologram Billboard\n"
-        "  const labStage = typeof SETS.tonyLab === 'function'\n"
-        "    ? SETS.tonyLab(E)\n"
-        "    : Props3D.studioPlinth(E, { color: '#0B1422', floorPreset: 'grid', beamColor: '#4FD1E8' });\n"
-        "  const tony = makeTony({ scale: 0.95 });\n"
-        "  tony.group.position.set(IS_WIDE ? -0.56 : -0.22, 0.0, 0.06);\n"
-        "  labStage.scene.add(tony.group);\n"
-        "  const labHero = _IS_ANATOMY && typeof Props3D.dnaHelix === 'function'\n"
-        "    ? Props3D.dnaHelix({ height: 0.92 })\n"
-        "    : (_IS_SPACE && typeof Props3D.blackHoleCore === 'function'\n"
-        "      ? Props3D.blackHoleCore({ radius: 0.34 })\n"
-        "      : Props3D.planetOrb(_IS_SPACE ? 'blackhole' : 'earth', { radius: 0.34 }));\n"
-        "  labHero.group.position.set(IS_WIDE ? 0.56 : 0.3, 1.18, -0.18);\n"
-        "  labStage.scene.add(labHero.group);\n"
-        f"  const propCard = '{first_sprite_js}' ? Props3D.billboardProp('{first_sprite_js}', {{ height: 0.95, pos: [IS_WIDE ? 0.95 : 0.38, 1.15, -0.52], rimCol: '#4FD1E8', hologramFrame: true }}) : null;\n"
-        "  if (propCard) labStage.scene.add(propCard);\n"
-        "  const waves = FX3D.wavePulses({ count: 4, color: '#4FD1E8', maxRadius: 0.52, spreadZ: 0.72 });\n"
-        "  waves.group.position.set(IS_WIDE ? 0.56 : 0.3, 1.16, -0.12);\n"
-        "  labStage.scene.add(waves.group);\n"
-        "  const labParts = FX3D.particleSystem({ count: 95, mode: 'sparks', color: '#7AE8FF', size: 0.018, spread: [2.8, 2.2, 2.4], center: [0, 1.15, 0], speed: 0.55 });\n"
-        "  labStage.scene.add(labParts.points);\n"
-        "  const stLab = { scene: labStage.scene, stage: labStage, tony, hero: labHero, propCard, waves, parts: labParts };\n\n"
-        "  // Stage 2: Space & Extreme Physics Stage + Black Hole Core + Planet Orb\n"
-        "  const spaceStage = typeof SETS.spaceStage === 'function'\n"
-        "    ? SETS.spaceStage(E)\n"
-        "    : Props3D.studioPlinth(E, { color: '#050914', floorPreset: 'tarmac', beamColor: '#6AA8FF' });\n"
-        "  const bh = typeof Props3D.blackHoleCore === 'function' ? Props3D.blackHoleCore({ radius: 0.42 }) : Props3D.planetOrb('blackhole', { radius: 0.42 });\n"
-        "  bh.group.position.set(0.0, 1.02, -0.15);\n"
-        "  spaceStage.scene.add(bh.group);\n"
-        "  const spaceOrb = Props3D.planetOrb('earth', { radius: 0.28 });\n"
-        "  spaceOrb.group.position.set(-0.78, 0.85, 0.15);\n"
-        "  spaceStage.scene.add(spaceOrb.group);\n"
-        "  const spaceParts = FX3D.particleSystem({ count: 140, mode: 'stars', color: '#9FD4FF', size: 0.02, spread: [3.6, 2.6, 3.2], center: [0, 1.2, -0.4], speed: 0.45 });\n"
-        "  spaceStage.scene.add(spaceParts.points);\n"
-        "  const stSpace = { scene: spaceStage.scene, stage: spaceStage, bh, orb: spaceOrb, parts: spaceParts };\n\n"
-        "  // Stage 3: Physics Lab Test Chamber + Turbine Cutaway + Lightning Arc\n"
-        "  const physStage = typeof SETS.physicsLab === 'function'\n"
-        "    ? SETS.physicsLab(E)\n"
-        "    : Props3D.monochromeDiorama(E, { focusCol: '#FF6A2B', secondCol: '#4FD1E8' });\n"
-        "  const turbine = Props3D.turbineCutaway({ blades: 12, radius: 0.36 });\n"
-        "  turbine.group.position.set(0, 0.86, 0.05);\n"
-        "  physStage.scene.add(turbine.group);\n"
-        "  const arc = typeof Props3D.lightningArc === 'function' ? Props3D.lightningArc({ height: 1.05 }) : FX3D.wavePulses({ count: 5, color: '#FFD43B', maxRadius: 0.6, spreadZ: 0.7 });\n"
-        "  arc.group.position.set(-0.62, 0.72, 0.15);\n"
-        "  physStage.scene.add(arc.group);\n"
-        "  const physParts = FX3D.particleSystem({ count: 90, mode: 'airflow', color: '#FFD43B', size: 0.02, spread: [2.6, 1.8, 2.2], center: [0, 0.9, 0], speed: 0.9 });\n"
-        "  physStage.scene.add(physParts.points);\n"
-        "  const stPhys = { scene: physStage.scene, stage: physStage, rig: turbine, arc, parts: physParts };\n\n"
-        "  // Stage 4: Ocean Abyss Stage + DNA Helix / Hologram\n"
-        "  const oceanStage = typeof SETS.oceanAbyss === 'function'\n"
-        "    ? SETS.oceanAbyss(E)\n"
-        "    : Props3D.studioPlinth(E, { color: '#041828', floorPreset: 'rock', beamColor: '#4FD1E8' });\n"
-        "  const oceanDna = typeof Props3D.dnaHelix === 'function' ? Props3D.dnaHelix({ height: 0.95 }) : Props3D.planetOrb('ice', { radius: 0.36 });\n"
-        "  oceanDna.group.position.set(0, 0.95, 0);\n"
-        "  oceanStage.scene.add(oceanDna.group);\n"
-        f"  const oceanCard = '{first_sprite_js}' ? Props3D.billboardProp('{first_sprite_js}', {{ height: 0.92, pos: [0.55, 1.0, -0.3], rimCol: '#4FD1E8', hologramFrame: true }}) : null;\n"
-        "  if (oceanCard) oceanStage.scene.add(oceanCard);\n"
-        "  const oceanParts = FX3D.particleSystem({ count: 120, mode: 'bubbles', color: '#8AE8FF', size: 0.022, spread: [3.0, 2.4, 2.8], center: [0, 1.1, 0], speed: 0.8 });\n"
-        "  oceanStage.scene.add(oceanParts.points);\n"
-        "  const stOcean = { scene: oceanStage.scene, stage: oceanStage, dna: oceanDna, propCard: oceanCard, parts: oceanParts };\n\n"
-        "  // Stage 5: Diagnostic X-Ray Stage (organs shown only on anatomy topics)\n"
-        "  const xrayStage = SETS.xrayStage(E);\n"
-        "  const h = makeTony({ scale: 0.92 });\n"
-        "  if (_IS_ANATOMY) { h.setBodyMaterial(SETS.xrayMaterial('#4FD1E8', 1.1)); h.spine.add(SETS.insides().group); }\n"
-        "  xrayStage.scene.add(h.group);\n"
-        "  const xrayRig = Props3D.scannerRig({ ringCol: '#4FD1E8' });\n"
-        "  xrayRig.group.scale.setScalar(0.85);\n"
-        "  xrayRig.group.position.set(0, 0.0, -0.2);\n"
-        "  xrayStage.scene.add(xrayRig.group);\n"
-        "  const xrayWaves = FX3D.wavePulses({ count: 4, color: '#4FD1E8', maxRadius: 0.5, spreadZ: 0.7 });\n"
-        "  xrayWaves.group.position.set(0, 1.15, 0.1);\n"
-        "  xrayStage.scene.add(xrayWaves.group);\n"
-        "  const stXray = { scene: xrayStage.scene, stage: xrayStage, h, rig: xrayRig, waves: xrayWaves };\n\n"
-        "  // Stage 6: Vessel Macro Interior\n"
-        "  const vesObj = SETS.vessel(E);\n"
-        "  const stVessel = { scene: vesObj.scene, ves: vesObj };\n\n"
+        + "".join(stage_chunks)
         + "\n".join(cue_lines) + "\n\n"
         + "\n\n".join(shot_blocks)
         + "\n\n  return { shots: S, cues: CUES };\n}\n"
@@ -2295,6 +2395,8 @@ def _lint_shots_visuals(code: str, aspect: str = "9x16") -> list[str]:
         if is_3d_code:
             if not re.search(r"(?:\bE\.render\s*\(|\bblit\s*\(|\bSETS\.|\bProps3D\.|\bFX3D\.|\bPBR\.|\bTHREE\.)", block):
                 warnings.append(f"{sid}: empty 3D shot — has no Three.js render/blit or 3D rig call.")
+            if re.search(r"\bnew\s+THREE\.Scene\s*\(", block) and not re.search(r"\blightRig\s*\(|\bSETS\.|\bProps3D\.(?:studioPlinth|monochromeDiorama)\b", block):
+                warnings.append(f"{sid}: uses raw unlit THREE.Scene() without lightRig or SETS/studioPlinth.")
         else:
             if not FOCAL_RE.search(block):
                 warnings.append(f"{sid}: empty shot — has no focal K.sprite/K.asset/K.man/diagram primitive.")
@@ -2346,6 +2448,22 @@ def generate_and_verify_shots(
             return generate_safe_fallback_deep_dive_shots_js(proj, topic_info, aspect=aspect, storyboard=storyboard)
         return generate_safe_fallback_shots_js(proj, topic_info, aspect=aspect, storyboard=storyboard)
 
+    def _run_check_and_cues() -> tuple[bool, str]:
+        cues_p = proj / "data" / "cues.json"
+        if cues_p.exists():
+            try:
+                cues_p.unlink()
+            except OSError:
+                pass
+        chk_res = _run(["node", "tools/capture.mjs", "check", "--draft", "--write-cues", *asp_flags], cwd=proj, check=False)
+        if not (chk_res.returncode == 0 and "CHECK OK" in chk_res.stdout):
+            return False, f"STDOUT:\n{chk_res.stdout}\nSTDERR:\n{chk_res.stderr}"
+        if not cues_p.exists():
+            cues_res = _run(["node", "tools/capture.mjs", "cues", "--draft", *asp_flags], cwd=proj, check=False)
+            if cues_res.returncode != 0:
+                return False, f"CUES ERROR:\n{cues_res.stdout}\n{cues_res.stderr}"
+        return True, ""
+
     def _install_safe_fallback(reason: str) -> None:
         print(f"[shots-fallback] {reason}; installing deterministic safe-fallback shots.js", flush=True)
         fb_code = _fallback_for_style()
@@ -2354,12 +2472,9 @@ def generate_and_verify_shots(
         fb_syn = _run(["node", "--check", "src/shots.js"], cwd=proj, check=False)
         if fb_syn.returncode != 0:
             raise RuntimeError(f"Safe-fallback shots.js failed syntax check: {fb_syn.stderr}")
-        fb_chk = _run(["node", "tools/capture.mjs", "check", *asp_flags], cwd=proj, check=False)
-        if fb_chk.returncode != 0:
-            print(f"[shots-fallback] capture.mjs check warning: {(fb_chk.stderr or fb_chk.stdout)[-400:]}", flush=True)
-        fb_cues = _run(["node", "tools/capture.mjs", "cues", *asp_flags], cwd=proj, check=False)
-        if fb_cues.returncode != 0:
-            print(f"[shots-fallback] capture.mjs cues warning: {(fb_cues.stderr or fb_cues.stdout)[-400:]}", flush=True)
+        fb_ok, fb_err = _run_check_and_cues()
+        if not fb_ok:
+            print(f"[shots-fallback] capture.mjs check/cues warning: {fb_err[-400:]}", flush=True)
 
     sys_codegen = (
         "You are an expert Three.js WebGL 3D PBR animator and technical director. Output valid ES module code only."
@@ -2414,14 +2529,7 @@ def generate_and_verify_shots(
             ok = False
             last_err = "PRE-CHROME CODE LINT ERRORS:\n" + "\n".join(pre_lint["errors"])
         else:
-            chk = _run(["node", "tools/capture.mjs", "check", *asp_flags], cwd=proj, check=False)
-            if chk.returncode == 0 and "CHECK OK" in chk.stdout:
-                cues = _run(["node", "tools/capture.mjs", "cues", *asp_flags], cwd=proj, check=False)
-                ok = cues.returncode == 0
-                last_err = f"CUES ERROR:\n{cues.stdout}\n{cues.stderr}"
-            else:
-                ok = False
-                last_err = f"STDOUT:\n{chk.stdout}\nSTDERR:\n{chk.stderr}"
+            ok, last_err = _run_check_and_cues()
         if ok:
             comp_val = validate_composition_inputs(
                 proj,
@@ -2510,7 +2618,7 @@ Return ONLY the COMPLETE fixed `src/shots.js` ES module."""
         used_fallback = True
 
     # Render per-shot keyframe sheet & run semantic + visual Gemini Vision QA
-    _run(["node", "tools/capture.mjs", "sheet-shots", "review/all.jpg", sheet_cols, *asp_flags], cwd=proj, check=False)
+    _run(["node", "tools/capture.mjs", "sheet-shots", "review/all.jpg", sheet_cols, "--draft", *asp_flags], cwd=proj, check=False)
     sheet_path = proj / "review" / "all.jpg"
     shots_code_cur = shots_path.read_text(encoding="utf-8")
     n_shots = max(1, len(re.findall(r"id:\s*['\"](S\d+)['\"]", shots_code_cur)))
@@ -2568,7 +2676,8 @@ Set status to "FIX" if overall_score < 8 or any defect (plain empties, flat shad
         for iss in det_check["issues"][:8]:
             print(f"[frame-qa]   - {iss}", flush=True)
 
-    max_qa_rounds = 0 if used_fallback else (2 if (time.time() - _PIPE_T0) > 720 else 3)
+    sw_gl = os.environ.get("SOFTWARE_GL", "").strip() in ("1", "true", "yes")
+    max_qa_rounds = 0 if used_fallback else (2 if (sw_gl or (time.time() - _PIPE_T0) > 600) else 3)
     try:
         for qa_round in range(1, max_qa_rounds + 1):
             qa_raw = call_gemini(qa_prompt, image_path=sheet_path, json_mode=True, temperature=0.2)
@@ -2649,10 +2758,9 @@ Return ONLY the complete valid updated `src/shots.js` ES module."""
                 shots_path.write_text(extracted_fix, encoding="utf-8")
                 _autofix_shots_js(proj, (topic_info or {}).get("topic", ""))
             syn2 = _run(["node", "--check", "src/shots.js"], cwd=proj, check=False)
-            chk2 = _run(["node", "tools/capture.mjs", "check", *asp_flags], cwd=proj, check=False) if syn2.returncode == 0 else syn2
-            cues2 = _run(["node", "tools/capture.mjs", "cues", *asp_flags], cwd=proj, check=False) if (chk2.returncode == 0 and "CHECK OK" in chk2.stdout) else chk2
-            if chk2.returncode == 0 and "CHECK OK" in chk2.stdout and cues2.returncode == 0:
-                _run(["node", "tools/capture.mjs", "sheet-shots", "review/all.jpg", sheet_cols, *asp_flags], cwd=proj)
+            chk2_ok, chk2_err = _run_check_and_cues() if syn2.returncode == 0 else (False, syn2.stderr or syn2.stdout)
+            if chk2_ok:
+                _run(["node", "tools/capture.mjs", "sheet-shots", "review/all.jpg", sheet_cols, "--draft", *asp_flags], cwd=proj)
                 cur_js_2 = shots_path.read_text(encoding="utf-8")
                 n_shots_2 = max(1, len(re.findall(r"id:\s*['\"](S\d+)['\"]", cur_js_2)))
                 det_check = check_contact_sheet_frames(
@@ -2671,7 +2779,7 @@ Return ONLY the complete valid updated `src/shots.js` ES module."""
                     print("[vision-qa final]", qa_verify, flush=True)
                     qa_passed = qa_verify.get("status") != "FIX" and qa_score >= 8 and det_check["passed"]
             else:
-                err_txt = (chk2.stderr or chk2.stdout or cues2.stderr or cues2.stdout)[-1000:]
+                err_txt = chk2_err[-1000:]
                 print(f"[vision-qa] round {qa_round} patch failed check ({err_txt[:180]}), repairing patch...", flush=True)
                 repair_patch_prompt = f"""Fix the syntax/timing error in this patched `src/shots.js` without reverting the visual improvements:
 ERROR:
@@ -2688,10 +2796,9 @@ Return ONLY the complete fixed `src/shots.js`."""
                     if _shots_has_visuals(repaired):
                         shots_path.write_text(repaired, encoding="utf-8")
                         _autofix_shots_js(proj, (topic_info or {}).get("topic", ""))
-                        chk3 = _run(["node", "tools/capture.mjs", "check", *asp_flags], cwd=proj, check=False)
-                        cues3 = _run(["node", "tools/capture.mjs", "cues", *asp_flags], cwd=proj, check=False)
-                        if chk3.returncode == 0 and "CHECK OK" in chk3.stdout and cues3.returncode == 0:
-                            _run(["node", "tools/capture.mjs", "sheet-shots", "review/all.jpg", sheet_cols, *asp_flags], cwd=proj)
+                        chk3_ok, _ = _run_check_and_cues()
+                        if chk3_ok:
+                            _run(["node", "tools/capture.mjs", "sheet-shots", "review/all.jpg", sheet_cols, "--draft", *asp_flags], cwd=proj)
                             cur_js_3 = shots_path.read_text(encoding="utf-8")
                             n_shots_3 = max(1, len(re.findall(r"id:\s*['\"](S\d+)['\"]", cur_js_3)))
                             det_check = check_contact_sheet_frames(
@@ -2705,8 +2812,7 @@ Return ONLY the complete fixed `src/shots.js`."""
                     pass
                 print(f"[vision-qa] round {qa_round} reverting to previous verified version", flush=True)
                 shots_path.write_text(backup, encoding="utf-8")
-                _run(["node", "tools/capture.mjs", "check", *asp_flags], cwd=proj)
-                _run(["node", "tools/capture.mjs", "cues", *asp_flags], cwd=proj)
+                _run_check_and_cues()
     except Exception as exc:
         print(f"[vision-qa] non-fatal QA exception: {exc}", flush=True)
         if not det_check["passed"]:
@@ -2944,9 +3050,10 @@ def produce_segment(
             _autofix_shots_js(proj, topic_info.get("topic", ""))
             asp_flags = ["--aspect", "16x9"] if aspect == "16x9" else []
             sheet_cols = "2" if aspect == "16x9" else "4"
-            _run(["node", "tools/capture.mjs", "check", *asp_flags], cwd=proj, check=False)
-            _run(["node", "tools/capture.mjs", "cues", *asp_flags], cwd=proj, check=False)
-            _run(["node", "tools/capture.mjs", "sheet-shots", "review/all.jpg", sheet_cols, *asp_flags], cwd=proj, check=False)
+            _run(["node", "tools/capture.mjs", "check", "--draft", "--write-cues", *asp_flags], cwd=proj, check=False)
+            if not (proj / "data" / "cues.json").exists():
+                _run(["node", "tools/capture.mjs", "cues", "--draft", *asp_flags], cwd=proj, check=False)
+            _run(["node", "tools/capture.mjs", "sheet-shots", "review/all.jpg", sheet_cols, "--draft", *asp_flags], cwd=proj, check=False)
             fb_js = shots_file.read_text(encoding="utf-8")
             fb_n = max(1, len(re.findall(r"id:\s*['\"](S\d+)['\"]", fb_js)))
             fb_det = check_contact_sheet_frames(proj / "review" / "all.jpg", fb_n, aspect=aspect, shots_code=fb_js)

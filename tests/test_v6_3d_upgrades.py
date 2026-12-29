@@ -343,6 +343,88 @@ class TestV6ThreeJSQAAndFallback(unittest.TestCase):
             "branding/character_sheet_3d.png",
         )
 
+    def test_autofix_deep_dive_ignores_object_keys_and_nonexistent_lib_exports(self) -> None:
+        dd_lib = ROOT / ".agents" / "skills" / "faceless-shorts" / "styles" / "deep-dive" / "example" / "src" / "core" / "lib.js"
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td)
+            (proj / "src" / "core").mkdir(parents=True)
+            (proj / "data").mkdir(parents=True)
+            (proj / "src" / "core" / "lib.js").write_text(dd_lib.read_text(encoding="utf-8"), encoding="utf-8")
+            lines = [{"s": i * 3.0, "e": i * 3.0 + 2.8, "text": f"Line {i} about Project Orion atomic propulsion"} for i in range(6)]
+            (proj / "data" / "lines.json").write_text(json.dumps({"lines": lines}), encoding="utf-8")
+            (proj / "data" / "words.json").write_text(json.dumps([]), encoding="utf-8")
+
+            # Fallback code uses `vignette: 0.20` inside E.render(...) — _autofix must NOT import `vignette` from lib.js
+            fb_code = pipeline.generate_safe_fallback_deep_dive_shots_js(
+                proj,
+                {"topic": "Project Orion's Atomic Propulsion"},
+                aspect="9x16",
+            )
+            shots_p = proj / "src" / "shots.js"
+            shots_p.write_text(fb_code, encoding="utf-8")
+            pipeline._autofix_shots_js(proj, "Project Orion's Atomic Propulsion")
+            fixed = shots_p.read_text(encoding="utf-8")
+            imp_header = fixed.split("from './core/lib.js'")[0]
+            self.assertNotIn("vignette", imp_header)
+            for req in ("C", "IS_WIDE", "SAFE", "clamp", "seg"):
+                self.assertIn(req, imp_header)
+
+            # Even if bad imports from ./core/lib.js are already present, _autofix strips missing exports
+            bad_code = fb_code.replace(
+                "import { C, IS_WIDE, SAFE, clamp, seg } from './core/lib.js';",
+                "import { C, IS_WIDE, SAFE, clamp, seg, vignette } from './core/lib.js';",
+            )
+            shots_p.write_text(bad_code, encoding="utf-8")
+            pipeline._autofix_shots_js(proj, "Project Orion's Atomic Propulsion")
+            cleaned = shots_p.read_text(encoding="utf-8")
+            cleaned_header = cleaned.split("from './core/lib.js'")[0]
+            self.assertNotIn("vignette", cleaned_header)
+            for req in ("C", "IS_WIDE", "SAFE", "clamp", "seg"):
+                self.assertIn(req, cleaned_header)
+
+    def test_overlays_clear_tony_face_and_selective_fallback_stages(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td)
+            (proj / "data").mkdir(parents=True)
+            lines = [
+                {"s": 0.0, "e": 3.0, "text": "Why does Project Orion use nuclear bombs?"},
+                {"s": 3.1, "e": 6.0, "text": "It is not ordinary rocket fuel."},
+                {"s": 6.1, "e": 9.0, "text": "Shockwaves hit the pusher plate."},
+            ]
+            (proj / "data" / "lines.json").write_text(json.dumps({"lines": lines}), encoding="utf-8")
+            (proj / "data" / "words.json").write_text(json.dumps([
+                {"w": "orion", "s": 0.5, "e": 1.0, "line": 0},
+                {"w": "not", "s": 3.5, "e": 3.8, "line": 1},
+                {"w": "plate", "s": 7.0, "e": 7.5, "line": 2},
+            ]), encoding="utf-8")
+            sb = [
+                {
+                    "id": "S01",
+                    "lines": [0, 0],
+                    "overlays": [{"type": "question", "line": 0, "word": "orion", "placement": "top"}],
+                }
+            ]
+            doc = pipeline.build_overlays_json(proj, sb, aspect="9x16")
+            q_ovs = [o for o in doc["overlays"] if o["type"] == "question"]
+            self.assertTrue(q_ovs)
+            # Must clear centered Tony head (x near 540, y near 310..500)
+            self.assertGreaterEqual(q_ovs[0]["x"], 760)
+
+            fb_space = pipeline.generate_safe_fallback_deep_dive_shots_js(
+                proj, {"topic": "Project Orion Space Craft"}, aspect="9x16"
+            )
+            self.assertIn("stSpace", fb_space)
+            self.assertNotIn("SETS.xrayStage(E)", fb_space)
+            self.assertNotIn("SETS.vessel(E)", fb_space)
+
+    def test_capture_and_workflow_force_nodof_on_cpu_gl(self) -> None:
+        dd_cap = (ROOT / ".agents" / "skills" / "faceless-shorts" / "styles" / "deep-dive" / "example" / "tools" / "capture.mjs").read_text(encoding="utf-8")
+        self.assertIn("--write-cues", dd_cap)
+        self.assertIn("nodof=1", dd_cap)
+        for wf in ("weekly-shorts.yml", "weekly-long.yml"):
+            txt = (ROOT / ".github" / "workflows" / wf).read_text(encoding="utf-8")
+            self.assertIn("nodof=1", txt)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -75,7 +75,12 @@ async function openPage(port) {
     }
     if (!dbg) throw new Error('Chrome did not start');
     const isDraft = flags.has('--draft');
-    const defaultQs = process.env.QS || (process.env.SOFTWARE_GL ? (isDraft ? '&res=0.55&aa=0&shadow=512&nodof=1' : '&res=0.72&aa=0&shadow=1024') : (isDraft ? '&res=0.65&aa=0&shadow=1024&nodof=1' : '&res=0.85&aa=2&shadow=1024'));
+    let defaultQs = isDraft
+      ? (process.env.SOFTWARE_GL ? '&res=0.50&aa=0&shadow=512&nodof=1' : '&res=0.65&aa=0&shadow=1024&nodof=1')
+      : (process.env.QS || (process.env.SOFTWARE_GL ? '&res=0.65&aa=0&shadow=1024&nodof=1' : '&res=0.85&aa=2&shadow=1024'));
+    if (process.env.SOFTWARE_GL && !process.env.ENABLE_DOF && !defaultQs.includes('nodof=')) {
+      defaultQs += '&nodof=1';
+    }
     const r = await fetch(`http://127.0.0.1:${dbg}/json/new?${encodeURIComponent(`http://127.0.0.1:${port}/index.html?capture=1&aspect=${ASPECT}${defaultQs}`)}`, { method: 'PUT' });
     const target = await r.json();
     ws = new WebSocket(target.webSocketDebuggerUrl);
@@ -142,6 +147,13 @@ if (mode === 'preview') {
       if (shotErrs.length) console.log('SHOT ERRORS:\n' + shotErrs.join('\n'));
       if (P.logs.length) console.log(P.logs.join('\n'));
       console.log(bad || P.logs.length || shotErrs.length ? 'CHECK FAILED' : 'CHECK OK');
+      if (!(bad || P.logs.length || shotErrs.length) && flags.has('--write-cues')) {
+        const cues = await P.ev('OP.cues()');
+        const transitions = await P.ev('OP.transitions ? OP.transitions() : []');
+        fs.mkdirSync(path.join(ROOT, 'data'), { recursive: true });
+        fs.writeFileSync(path.join(ROOT, 'data/cues.json'), JSON.stringify({ duration: dur, cues, transitions }, null, 1));
+        console.log(`data/cues.json: ${cues.length} cues, ${transitions.length} transitions, ${dur.toFixed(2)} s`);
+      }
     } else if (mode === 'cues') {
       const cues = await P.ev('OP.cues()');
       const transitions = await P.ev('OP.transitions ? OP.transitions() : []');

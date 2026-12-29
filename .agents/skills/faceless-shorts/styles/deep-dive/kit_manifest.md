@@ -9,7 +9,7 @@ Canvas & WebGL automatically adapt to aspect:
 ```js
 import * as THREE from 'three';
 import { ctx, C, W, H, IS_WIDE, SAFE, clamp, lerp, seg, eo, eio, eob } from './core/lib.js';
-import { L, Le, Wd, T, mouthShapeAt } from './core/timing.js';
+import { L, Le, Wd, T, mouthShapeAt, speechStateAt } from './core/timing.js';
 import { camera, lightRig } from './core/engine.js';
 import { Human, createTony } from './core/human.js';
 import * as SETS from './core/sets.js';
@@ -21,8 +21,8 @@ import * as K2D from './core/look2d.js';
 
 ## 1. Host Rig — 3D Tony (`./core/human.js`)
 - `createTony(opts)` / `Tony` / `new Human(opts)` — defaults to canonical **Tony** (`@thetonylab`): swept-back dark espresso hair (`#24150E`) with warm golden rim highlight & single forehead strand, thick mustache & angular anchor goatee, steel-blue eyes (no glasses), dark slate-navy crew-neck tee (`#273242`) with glowing cyan pulse-wave chest emblem (`#4FD1E8`), dark tailored pants (`#1F2A44`), dark-navy sneakers with cyan lace ticks + white midsole.
-- `.talkAt(t, mouthShapeAt)` — pure-time audio-driven lip-sync (`closed|narrow|open|wide|o|smile|smirk|grin`).
-- `.act(preset, t)` — pure-time gesture presets (`'present'|'shrug'|'point'|'think'|'shock'|'explain'|'idle'`).
+- `.talkAt(t, speechStateAt)` — pure-time coarticulated lip-sync (`closed|narrow|open|wide|o|smile|smirk|grin`). Call **only** during active speaking host beats (never when silent, breath-holding, X-rayed, or unconscious).
+- `.act(preset, t, { lipSync })` — pure-time human acting (`'present'|'shrug'|'point'|'think'|'shock'|'explain'|'idle'`) with contrapposto weight shift, saccades & overlapping follow-through.
 - `.pose({ head, spine, shL, elL, shR, elR, hipL, knL, hipR, knR, lid, look, brow, smirk, frown })` — direct joint/expression control.
 - `.walk(phase)` — walk cycle; `.setBodyMaterial(SETS.xrayMaterial())` — converts torso/limbs to cyan X-ray glass while keeping Tony's head solid (anatomy topics only).
 
@@ -36,26 +36,25 @@ import * as K2D from './core/look2d.js';
 - `SETS.insides()` — `{ group, stomach, heart, lungs }` attached to `tony.spine` (anatomy/body topics only).
 - `SETS.xrayMaterial(color, strength)` — additive cyan Fresnel glass shader for X-ray body shell.
 - `SETS.kitchen(E)` — legacy backward-compatible domestic set (do NOT select for new Tony Lab episodes).
-- `Props3D.studioPlinth(E, { color, floorPreset, beamColor })` — reflective pedestal studio plinth + overhead volumetric spotlight cone (`floorPreset`: `'tarmac'|'rock'|'snow'|'grid'|'wood'|'ice'`).
-- `Props3D.monochromeDiorama(E, { focusCol, secondCol })` — dark charcoal isometric blocks + grid + saturated hero accent pedestals.
-- Pass `look` options to `E.render(scene, cam, look)`: `{ focus, aperture, maxblur, bloom, bloomThreshold, exposure, vignette, grain, warm, contrast, motionBlur, t }`.
+- `Props3D.studioPlinth(E, { color, floorPreset, beamColor })` — matte museum-grade reflective pedestal studio plinth (`floorPreset`: `'tarmac'|'rock'|'snow'|'grid'|'wood'|'ice'`). Returns `{ scene, beam, update }`.
+- `Props3D.monochromeDiorama(E, { focusCol, secondCol })` — dark slate architectural blocks + grid + saturated hero accent pedestals. Returns `{ scene, blocks, update }`.
+- Pass `look` options to `E.render(scene, cam, look)`: `{ focus, aperture, maxblur, bloom: 0, exposure: 1.06, vignette: 0.20, grain: 0.014, warm: 0.03, contrast: 1.05, shadowLift: 0.016, motionBlur, t }`. Note: keep `bloom: 0` (zero overshining light glare!).
 
-## 3. Procedural 3D Hero Rigs & Hologram PBR Props (`./core/props3d.js`)
+## 3. Procedural 3D Hero Rigs & Display Frames (`./core/props3d.js`)
+Note: All `Props3D.*` rigs return wrapper objects `{ group, update }` (except `billboardProp`/`backdropPlate` which return a `THREE.Group`/`THREE.Mesh`); never access `.opacity` or `.material` directly on a `{ group, update }` wrapper.
 - `Props3D.dnaHelix(opts)` — animated rotating 3D double helix rig (`.update(t)`).
 - `Props3D.blackHoleCore(opts)` — gravitational black hole core with glowing swirling accretion disk & lensing halo (`.update(t)`).
 - `Props3D.lightningArc(opts)` — animated high-voltage plasma lightning arc rig (`.update(t)`).
-- `Props3D.scannerRig({ ringCol, accentCol, beamCol })` — animated CT/MRI gantry ring + sliding bed + moving laser scan sheet (`.update(t)`).
-- `Props3D.turbineCutaway({ blades, radius })` — cutaway jet/power turbine with spinning blades + combustion glow (`.update(t, rpm)`).
+- `Props3D.scannerRig({ ringCol, accentCol, beamCol })` — animated carbon/titanium CT/MRI gantry ring + sliding bed (`.update(t)`).
+- `Props3D.turbineCutaway({ blades, radius })` — brushed-titanium cutaway jet/power turbine with spinning blades (`.update(t, rpm)`).
 - `Props3D.planetOrb('earth'|'mars'|'ice'|'sun'|'blackhole', { radius })` — procedural normal/roughness planet or glowing accretion orb (`.update(t)`).
-- `Props3D.billboardProp(name, { height, pos, rimCol, hologramFrame: true })` — wraps preloaded Kaggle PBR PNG cutouts (`assets/props/` / `data/props/`) in a glowing 3D holographic pedestal frame (smooth prism fallback if missing).
+- `Props3D.billboardProp(name, { height, pos, rimCol, hologramFrame: true })` — wraps preloaded Kaggle PBR PNG cutouts (`assets/props/` / `data/props/`) in a dark gunmetal bezel frame (`THREE.Group`).
 - `Props3D.backdropPlate(name, { pos, width, height, tint })` — full-bleed background plate behind 3D subject.
 
-## 4. Volumetric FX, Shaders & 2D Overlays (`fx3d.js`, `pbr.js`, `look2d.js`)
-- `FX3D.lightCone({ color, radiusTop, radiusBottom, height, opacity, pos, rot })`
-- `FX3D.scanSheet({ color, width, depth, thickness })`
+## 4. Subtle FX, Shaders & 2D Overlays (`fx3d.js`, `pbr.js`, `look2d.js`)
 - `FX3D.texturedFloor({ preset, color, size, repeat, roughness, metalness, clearcoat })`
-- `FX3D.particleSystem({ count, mode, color, size, spread, center, speed })` (`mode`: `'sparks'|'snow'|'bubbles'|'stars'|'embers'|'airflow'`, `.update(t)`)
-- `FX3D.wavePulses({ count, color, maxRadius, spreadZ })` (`.update(t)`)
+- `FX3D.particleSystem({ count, mode, color, size, spread, center, speed })` (`mode`: `'sparks'|'snow'|'bubbles'|'stars'|'embers'|'airflow'`, returns `{ points, update(t) }`)
+- `FX3D.wavePulses({ count, color, maxRadius, spreadZ })` (returns `{ group, update(t) }`)
 - `PBR.sssMaterial(color, { sheenColor, emissiveIntensity, transmission, thickness })`
 - `PBR.pbrMaterial(preset, { color, roughness, metalness, clearcoat })`
 - `K2D.label(text, x, y, tx, ty, sc)` · `K2D.pill(text, x, y, sc, col, bg, size)` · `K2D.warning(x, y, s)` (`s <= 1.2`) · `K2D.blackout(k)`
