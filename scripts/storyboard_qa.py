@@ -37,13 +37,42 @@ GENERIC_VISUAL_PHRASES = (
     "solid color",
 )
 
-ANATOMY_KEYWORDS = frozenset({
-    "body", "heart", "brain", "lung", "lungs", "stomach", "gut", "intestine", "blood", "vein",
-    "artery", "nerve", "neuron", "vagus", "bone", "collarbone", "clavicle", "skull", "muscle",
-    "organ", "liver", "kidney", "skin", "eye", "ear", "tongue", "tooth", "teeth", "digest",
-    "digestion", "breathe", "breath", "oxygen", "immune", "cell", "cells", "dna", "tick", "meat",
-    "allergy", "alpha-gal", "hormone", "adrenaline", "sleep", "dream", "pain", "reflex", "pulse",
-    "human", "throat", "esophagus", "skeleton", "spine", "rib", "ribs", "fever", "sweat",
+STRONG_ANATOMY_KEYWORDS = frozenset({
+    "brain", "lung", "lungs", "stomach", "gut", "intestine", "blood", "vein", "artery",
+    "neuron", "vagus", "collarbone", "clavicle", "skull", "muscle", "organ", "liver",
+    "kidney", "tongue", "tooth", "teeth", "digest", "digestion", "immune", "dna",
+    "allergy", "alpha-gal", "hormone", "adrenaline", "reflex", "throat", "esophagus",
+    "skeleton", "fever", "sweat",
+})
+
+AMBIGUOUS_ANATOMY_KEYWORDS = frozenset({
+    "body", "heart", "nerve", "bone", "skin", "eye", "ear", "breathe", "breath",
+    "oxygen", "cell", "cells", "tick", "meat", "sleep", "dream", "pain", "pulse",
+    "human", "spine", "rib", "ribs",
+})
+
+ANATOMY_KEYWORDS = STRONG_ANATOMY_KEYWORDS | AMBIGUOUS_ANATOMY_KEYWORDS
+
+_NON_BIO_COMPOUND_RE = re.compile(
+    r"\b(?:"
+    r"(?:titanium|aluminum|aluminium|metal|alloy|aircraft|airplane|jet|plane|rocket|fuselage|wing|hull|outer)\s+skin"
+    r"|(?:fuel|solar|battery|storm|jail|prison|photovoltaic|electrochemical)\s+cells?"
+    r"|(?:electromagnetic|radar|laser|sonar|engine|thruster|detonation)\s+pulse"
+    r"|(?:liquid|solid|compressed|tank|oxidizer)\s+oxygen|oxygen\s+tank"
+    r"|(?:celestial|airframe|fuselage|vehicle|car|water)\s+body"
+    r"|(?:wing|fuselage|hull|bridge)\s+ribs?"
+    r"|(?:human)\s+(?:error|history|flight|civilization|engineering|ingenuity)"
+    r"|(?:eye)\s+of\s+the\s+storm|(?:naked|bull'?s)\s+eye"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_NON_BIO_TECH_KEYWORDS = frozenset({
+    "plane", "aircraft", "airframe", "jet", "blackbird", "sr-71", "titanium", "rocket",
+    "satellite", "orbit", "spacecraft", "capsule", "parachute", "missile", "turbine",
+    "engine", "fuel", "propulsion", "reactor", "nuclear", "bomb", "black", "hole",
+    "planet", "galaxy", "star", "submarine", "submersible", "ocean", "trench", "volcano",
+    "earthquake", "bridge", "dam", "tower", "skyscraper", "computer", "chip", "transistor",
 })
 
 STATIC_MOTION_WORDS = ("static", "still", "none", "n/a", "frozen", "unchanged", "no motion")
@@ -306,8 +335,19 @@ def lint_shots_code(
 
 
 def _is_anatomy_topic(text: str) -> bool:
-    tokens = set(re.findall(r"[a-z0-9-]+", text.lower()))
-    return bool(tokens & ANATOMY_KEYWORDS)
+    scrubbed = _NON_BIO_COMPOUND_RE.sub(" ", text.lower())
+    tokens = set(re.findall(r"[a-z0-9-]+", scrubbed))
+    if tokens & STRONG_ANATOMY_KEYWORDS:
+        return True
+    weak_hits = tokens & AMBIGUOUS_ANATOMY_KEYWORDS
+    if not weak_hits:
+        return False
+    if re.search(r"\b(?:your|our|human)\s+(?:body|skin|eye|eyes|ear|ears|heart|nerve|bone|spine|pulse|breath)\b", scrubbed):
+        return True
+    tech_hits = tokens & _NON_BIO_TECH_KEYWORDS
+    if tech_hits and len(weak_hits) <= len(tech_hits):
+        return False
+    return len(weak_hits) >= 2 or not tech_hits
 
 
 def _norm_asset(name: str) -> str:

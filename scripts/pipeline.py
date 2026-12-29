@@ -1699,7 +1699,8 @@ def _autofix_shots_js(proj: Path, topic_text: str = "") -> None:
         code = re.sub(r"\bK\.gridScene\s*\(", "K.blueprintScene(", code)
         code = re.sub(r"\bK\.(?:spark|sparks)\s*\(", "K.burst(", code)
 
-    # 1. Auto-add missing ./core/lib.js imports (strictly filtered against actual lib.js exports, ignoring object keys!)
+    # 1. Auto-add missing ./core/lib.js imports (strictly filtered against actual lib.js exports,
+    # preserving `${...}` template expressions, ignoring object keys, and synthesizing the import if omitted)
     lib_exports = [
         "ctx", "C", "W", "H", "IS_WIDE", "SAFE", "clamp", "lerp", "seg", "eo", "eio", "eob",
         "rnd", "TAU", "rr", "circle", "ell", "line", "fillAll", "bigText",
@@ -1709,34 +1710,72 @@ def _autofix_shots_js(proj: Path, topic_text: str = "") -> None:
     actual_lib_exports = _read_lib_exports(proj / "src" / "core" / "lib.js")
     allowed_lib_exports = [s for s in lib_exports if not actual_lib_exports or s in actual_lib_exports]
     lib_imp = re.search(
-        r"(import\s*\{)([^}]+)(\}\s*from\s*['\"]\./core/lib\.js['\"]\s*;?)",
+        r"(import\s*\{)([^}]*)(\}\s*from\s*['\"]\./core/lib\.js['\"]\s*;?)",
         code,
     )
+    # Strip comments and 'single'/"double" strings in ONE pass so quotes inside `...` cannot mis-pair,
+    # while keeping template `${...}` expressions visible for import scanning.
+    def _scrub_for_imp(m: re.Match[str]) -> str:
+        tok = m.group(0)
+        if tok.startswith("`") and "${" in tok:
+            return " " + " ".join(re.findall(r"\$\{([^}]+)\}", tok)) + " "
+        return re.sub(r"[^\n]", " ", tok)
+
+    scrubbed_for_imports = re.sub(
+        r"//[^\n]*|/\*[\s\S]*?\*/|'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"|`(?:\\.|[^`\\])*`",
+        _scrub_for_imp,
+        code,
+    )
+
     if lib_imp:
-        imported_raw = [s.strip() for s in lib_imp.group(2).split(",") if s.strip()]
-        if actual_lib_exports:
-            removed = [s for s in imported_raw if s not in actual_lib_exports]
-            imported = {s for s in imported_raw if s in actual_lib_exports}
-            if removed:
-                print(f"[shots-autofix] removed invalid lib.js imports: {removed}", flush=True)
-        else:
-            removed = []
-            imported = set(imported_raw)
-        scrubbed_for_imports = strip_js_comments_and_strings(code)
-        added = []
-        for sym in allowed_lib_exports:
-            if sym in imported:
+        raw_specs = [s.strip() for s in lib_imp.group(2).split(",") if s.strip()]
+        kept_specs: list[str] = []
+        imported_sources: set[str] = set()
+        imported_locals: set[str] = set()
+        removed: list[str] = []
+        for spec in raw_specs:
+            m_as = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)\s+as\s+([A-Za-z_][A-Za-z0-9_]*)$", spec)
+            src_name = m_as.group(1) if m_as else spec
+            loc_name = m_as.group(2) if m_as else spec
+            if actual_lib_exports and src_name not in actual_lib_exports:
+                removed.append(spec)
                 continue
-            shadowed = re.search(rf"\b(?:const|let|var|function)\s+{sym}\b", scrubbed_for_imports)
-            # Negative lookahead (?!\s*:) prevents matching object literal keys like `vignette: 0.20`
-            used = re.search(rf"(?<![.\w$]){sym}\b(?!\s*:)", scrubbed_for_imports)
-            if used and not shadowed:
-                added.append(sym)
-        if added or removed:
-            new_list = ", ".join(sorted(imported | set(added)))
-            code = code[:lib_imp.start(2)] + f" {new_list} " + code[lib_imp.end(2):]
-            if added:
-                print(f"[shots-autofix] added lib.js imports: {added}", flush=True)
+            kept_specs.append(spec)
+            imported_sources.add(src_name)
+            imported_locals.add(loc_name)
+        if removed:
+            print(f"[shots-autofix] removed invalid lib.js imports: {removed}", flush=True)
+    else:
+        kept_specs = []
+        imported_sources = set()
+        imported_locals = set()
+        removed = []
+
+    other_imports = re.sub(r"import\s*\{[^}]*\}\s*from\s*['\"]\./core/lib\.js['\"]\s*;?", "", scrubbed_for_imports)
+    added: list[str] = []
+    for sym in allowed_lib_exports:
+        if sym in imported_sources or sym in imported_locals:
+            continue
+        # Only skip when declared at module top level or explicitly imported from another module
+        top_shadowed = re.search(rf"(?m)^(?:export\s+)?(?:const|let|var|function|class)\s+{sym}\b", other_imports)
+        other_imp = re.search(rf"import\s*\{{[^}}]*\b{sym}\b[^}}]*\}}", other_imports)
+        used = re.search(rf"(?<![.\w$]){sym}\b(?!\s*:)", scrubbed_for_imports)
+        if used and not top_shadowed and not other_imp:
+            added.append(sym)
+
+    if lib_imp and (added or removed):
+        new_list = ", ".join(sorted(set(kept_specs) | set(added)))
+        code = code[:lib_imp.start(2)] + f" {new_list} " + code[lib_imp.end(2):]
+        if added:
+            print(f"[shots-autofix] added lib.js imports: {added}", flush=True)
+    elif not lib_imp and added:
+        imp_line = f"import {{ {', '.join(sorted(added))} }} from './core/lib.js';\n"
+        first_imp = re.search(r"(?m)^import\b", code)
+        if first_imp:
+            code = code[:first_imp.start()] + imp_line + code[first_imp.start():]
+        else:
+            code = imp_line + code
+        print(f"[shots-autofix] inserted lib.js imports: {added}", flush=True)
 
     # 2. Repair undefined C.<color> and bad addColorStop stops BEFORE Chrome
     valid_colors = extract_palette_keys(proj / "src" / "core" / "lib.js")

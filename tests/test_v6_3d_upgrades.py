@@ -575,6 +575,73 @@ class TestV6ThreeJSQAAndFallback(unittest.TestCase):
         rms_db = 20.0 * np.log10(float(np.sqrt(np.mean(out ** 2))) + 1e-12)
         self.assertAlmostEqual(rms_db, -16.2, places=1)
 
+    def test_autofix_inserts_missing_lib_imports_and_handles_templates(self) -> None:
+        dd_lib = ROOT / ".agents" / "skills" / "faceless-shorts" / "styles" / "deep-dive" / "example" / "src" / "core" / "lib.js"
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td)
+            (proj / "src" / "core").mkdir(parents=True)
+            (proj / "data").mkdir(parents=True)
+            (proj / "src" / "core" / "lib.js").write_text(dd_lib.read_text(encoding="utf-8"), encoding="utf-8")
+            (proj / "data" / "lines.json").write_text(json.dumps({"lines": [{"s": 0.0, "e": 2.0, "text": "Line 0"}]}), encoding="utf-8")
+            (proj / "data" / "words.json").write_text(json.dumps([]), encoding="utf-8")
+
+            # Case 1: Completely omitted ./core/lib.js import alongside multiline import + backtick `${IS_WIDE}` + quote
+            omitted = (
+                "import {\n  camera,\n  camSweep,\n} from './core/engine.js';\n"
+                "export function buildShots(E) {\n"
+                "  const msg = `don't fail ${IS_WIDE ? 46 : 50}`;\n"
+                "  const px = SAFE.cx;\n"
+                "  return { shots: [{ id: 'S01', at: 0, note: msg, draw() { return px; } }], cues: [] };\n"
+                "}\n"
+            )
+            shots_p = proj / "src" / "shots.js"
+            shots_p.write_text(omitted, encoding="utf-8")
+            pipeline._autofix_shots_js(proj, "SR-71 Blackbird")
+            fixed = shots_p.read_text(encoding="utf-8")
+            self.assertIn("from './core/lib.js'", fixed)
+            imp_line = [ln for ln in fixed.splitlines() if "from './core/lib.js'" in ln][0]
+            self.assertIn("IS_WIDE", imp_line)
+            self.assertIn("SAFE", imp_line)
+            syn = subprocess.run(["node", "--check", str(shots_p)], capture_output=True, text=True, check=False)
+            self.assertEqual(syn.returncode, 0, msg=f"Syntax broken after import synthesis:\n{fixed}\n{syn.stderr}")
+
+    def test_non_anatomy_aerospace_topics_not_hijacked_by_titanium_skin(self) -> None:
+        from storyboard_qa import _is_anatomy_topic
+
+        sr71_blob = (
+            "Why the SR-71 Leaked Fuel. The world's fastest plane leaked fuel on purpose. "
+            "This heated the titanium skin to over six hundred degrees. "
+            "If the joints were tight on the ground, the airframe would shatter."
+        )
+        self.assertFalse(_is_anatomy_topic(sr71_blob))
+        self.assertFalse(_is_anatomy_topic("How Solar Cells and Liquid Oxygen Rocket Thrusters Handle EMP Pulses"))
+        self.assertTrue(_is_anatomy_topic("How Your Skin Heals After a Burn"))
+        self.assertTrue(_is_anatomy_topic("What Happens When You Hold Your Breath Underwater"))
+        self.assertTrue(_is_anatomy_topic("Why Your Heart Races Before Sleep"))
+
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td)
+            (proj / "src").mkdir()
+            (proj / "data").mkdir()
+            lines = [
+                {"s": 0.0, "e": 3.0, "text": "The world's fastest plane leaked fuel on purpose."},
+                {"s": 3.1, "e": 6.0, "text": "This heated the titanium skin to over six hundred degrees."},
+                {"s": 6.1, "e": 9.0, "text": "If the joints were tight on the ground, the airframe would shatter."},
+                {"s": 9.1, "e": 12.0, "text": "You let it drip until thermal expansion seals the gaps."},
+            ]
+            (proj / "data" / "lines.json").write_text(json.dumps({"lines": lines}), encoding="utf-8")
+            (proj / "data" / "words.json").write_text(json.dumps([{"w": "titanium", "s": 3.5, "e": 4.0, "line": 1}]), encoding="utf-8")
+            fb_sr71 = pipeline.generate_safe_fallback_deep_dive_shots_js(
+                proj, {"topic": "The SR-71's Thermal Expansion"}, aspect="9x16"
+            )
+            self.assertIn("const _IS_ANATOMY = false;", fb_sr71)
+            self.assertIn("const _IS_AERO = true;", fb_sr71)
+            self.assertNotIn("const mode = 'xrayStage'", fb_sr71)
+            self.assertNotIn("const mode = 'vessel'", fb_sr71)
+            self.assertNotIn("SETS.xrayStage(E)", fb_sr71)
+            self.assertNotIn("SETS.vessel(E)", fb_sr71)
+            self.assertIn("aerospaceCraft", fb_sr71)
+
 
 if __name__ == "__main__":
     unittest.main()
