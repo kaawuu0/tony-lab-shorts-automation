@@ -1005,3 +1005,369 @@ export function planetOrb(type = 'earth', { radius = 0.52, rings = false } = {})
     },
   };
 }
+
+/**
+ * Articulated Zack D. Films 3D Aerospace Rigs (`'satellite' | 'capsule' | 'aircraft' | 'rocket'`).
+ * Pure-time `.update(t, param)` controls capsule separation, parachute inflation, propeller spin + hook drop, or thrust.
+ */
+export function aerospaceCraft(kind = 'satellite', { accentCol = '#4FD1E8' } = {}) {
+  const grp = new THREE.Group();
+  const metalM = pbrMaterial('metal', { color: '#C6D4E4', roughness: 0.32, metalness: 0.72, clearcoat: 0.16, envMapIntensity: 0.68 });
+  const darkM = pbrMaterial('brushedDark', { color: '#6E8298', roughness: 0.44, metalness: 0.65, envMapIntensity: 0.56 });
+  const goldFoilM = new THREE.MeshStandardMaterial({ color: '#DFA638', roughness: 0.36, metalness: 0.78, envMapIntensity: 0.75 });
+  const panelM = new THREE.MeshStandardMaterial({ color: '#183C6C', roughness: 0.28, metalness: 0.45, emissive: '#0B1E3C', emissiveIntensity: 0.22 });
+  const accentM = new THREE.MeshStandardMaterial({ color: accentCol, emissive: accentCol, emissiveIntensity: 0.22, roughness: 0.38 });
+
+  if (kind === 'capsule') {
+    const bodyGrp = new THREE.Group();
+    const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.34, 0.34, 28), darkM);
+    cone.castShadow = true;
+    const shield = new THREE.Mesh(new THREE.SphereGeometry(0.35, 28, 16, 0, Math.PI * 2, Math.PI * 0.66, Math.PI * 0.34), new THREE.MeshStandardMaterial({ color: '#C85224', emissive: '#7E2408', emissiveIntensity: 0.28, roughness: 0.55, metalness: 0.25 }));
+    shield.position.y = -0.02;
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.018, 8, 28), metalM);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.y = 0.04;
+    bodyGrp.add(cone, shield, collar);
+    grp.add(bodyGrp);
+
+    const chuteGrp = new THREE.Group();
+    chuteGrp.position.y = 0.22;
+    const canopyMat = new THREE.MeshStandardMaterial({ color: '#E85C2A', roughness: 0.62, metalness: 0.04, side: THREE.DoubleSide });
+    const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.56, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.48), canopyMat);
+    canopy.position.y = 0.68;
+    const capBand = new THREE.Mesh(new THREE.TorusGeometry(0.555, 0.012, 8, 28), new THREE.MeshStandardMaterial({ color: '#F2F4F8', roughness: 0.6 }));
+    capBand.rotation.x = Math.PI / 2;
+    capBand.position.y = 0.69;
+    chuteGrp.add(canopy, capBand);
+    const cordM = new THREE.MeshStandardMaterial({ color: '#D8DEE8', roughness: 0.7 });
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.76, 6), cordM);
+      cord.position.set(Math.cos(a) * 0.25, 0.36, Math.sin(a) * 0.25);
+      cord.rotation.z = Math.cos(a) * 0.34;
+      cord.rotation.x = -Math.sin(a) * 0.34;
+      chuteGrp.add(cord);
+    }
+    grp.add(chuteGrp);
+    return {
+      group: grp,
+      capsule: bodyGrp,
+      chute: chuteGrp,
+      update(t = 0, chuteOpen = 1.0) {
+        const s = Math.max(0.02, Math.min(1.0, Number(chuteOpen) || 0));
+        chuteGrp.scale.set(s, s, s);
+        chuteGrp.visible = s > 0.05;
+        grp.rotation.z = Math.sin(t * 1.4) * 0.08;
+        grp.rotation.y = t * 0.25;
+      },
+    };
+  }
+
+  if (kind === 'aircraft') {
+    const fuse = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 1.38, 20), metalM);
+    fuse.rotation.z = Math.PI / 2;
+    fuse.castShadow = true;
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.11, 18, 14), metalM);
+    nose.scale.set(1.5, 1.0, 1.0);
+    nose.position.x = 0.68;
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.11, 0.15), new THREE.MeshPhysicalMaterial({ color: '#18344E', roughness: 0.18, clearcoat: 0.6 }));
+    canopy.position.set(0.38, 0.10, 0);
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.032, 1.72), darkM);
+    wing.position.set(0.08, 0.08, 0);
+    wing.castShadow = true;
+    const tailV = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.34, 0.03), accentM);
+    tailV.position.set(-0.56, 0.20, 0);
+    const tailH = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.025, 0.62), darkM);
+    tailH.position.set(-0.56, 0.08, 0);
+    grp.add(fuse, nose, canopy, wing, tailV, tailH);
+
+    const props = [];
+    for (const sz of [-0.42, 0.42]) {
+      const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.055, 0.26, 12), darkM);
+      pod.rotation.z = Math.PI / 2;
+      pod.position.set(0.18, 0.02, sz);
+      const prop = new THREE.Group();
+      prop.position.set(0.32, 0.02, sz);
+      for (let b = 0; b < 3; b++) {
+        const bl = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.28, 0.032), metalM);
+        bl.rotation.x = (b / 3) * Math.PI;
+        prop.add(bl);
+      }
+      grp.add(pod, prop);
+      props.push(prop);
+    }
+
+    const hookRig = new THREE.Group();
+    hookRig.position.set(-0.62, -0.05, 0);
+    const poleL = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.72, 8), metalM);
+    poleL.position.set(-0.20, -0.30, 0.14);
+    poleL.rotation.z = 0.55;
+    const poleR = poleL.clone();
+    poleR.position.z = -0.14;
+    const hookBar = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.30, 8), new THREE.MeshStandardMaterial({ color: '#FF5038', emissive: '#992214', emissiveIntensity: 0.25, roughness: 0.4 }));
+    hookBar.rotation.x = Math.PI / 2;
+    hookBar.position.set(-0.39, -0.60, 0);
+    hookRig.add(poleL, poleR, hookBar);
+    grp.add(hookRig);
+
+    return {
+      group: grp,
+      hook: hookRig,
+      update(t = 0, hookDrop = 1.0) {
+        for (const p of props) p.rotation.x = t * 28.0;
+        hookRig.rotation.z = (1.0 - Math.max(0, Math.min(1, hookDrop))) * 0.65;
+        grp.rotation.x = Math.sin(t * 1.3) * 0.04;
+        grp.position.y += Math.sin(t * 1.9) * 0.002;
+      },
+    };
+  }
+
+  if (kind === 'rocket') {
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 1.35, 24), metalM);
+    body.castShadow = true;
+    const fairing = new THREE.Mesh(new THREE.ConeGeometry(0.145, 0.42, 24), new THREE.MeshStandardMaterial({ color: '#E8EDF4', roughness: 0.42 }));
+    fairing.position.y = 0.88;
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.152, 0.152, 0.10, 24), darkM);
+    band.position.y = 0.28;
+    const nozzle = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.22, 20, 1, true), darkM);
+    nozzle.position.y = -0.78;
+    const plume = new THREE.Mesh(
+      new THREE.ConeGeometry(0.13, 0.72, 20),
+      new THREE.MeshBasicMaterial({ color: '#FF9838', transparent: true, opacity: 0.82 }),
+    );
+    plume.rotation.x = Math.PI;
+    plume.position.y = -1.22;
+    grp.add(body, fairing, band, nozzle, plume);
+    return {
+      group: grp,
+      plume,
+      update(t = 0, thrust = 1.0) {
+        const th = Math.max(0.1, Math.min(1.8, thrust));
+        plume.scale.set(0.85 + Math.sin(t * 30) * 0.08, th * (0.95 + Math.cos(t * 24) * 0.1), 0.85 + Math.sin(t * 30) * 0.08);
+        grp.rotation.y = Math.sin(t * 0.6) * 0.15;
+      },
+    };
+  }
+
+  // Default: 'satellite' with articulated solar wings, lens barrel, dish & detaching canister
+  const bus = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.56, 8), goldFoilM);
+  bus.rotation.z = Math.PI / 2;
+  bus.castShadow = true;
+  const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.12, 0.22, 16), darkM);
+  lens.rotation.z = Math.PI / 2;
+  lens.position.x = 0.34;
+  const optic = new THREE.Mesh(new THREE.CircleGeometry(0.088, 16), accentM);
+  optic.rotation.y = Math.PI / 2;
+  optic.position.x = 0.452;
+  const dish = new THREE.Mesh(new THREE.SphereGeometry(0.18, 20, 12, 0, Math.PI * 2, Math.PI * 0.65, Math.PI * 0.35), metalM);
+  dish.position.set(-0.08, 0.30, 0);
+  grp.add(bus, lens, optic, dish);
+
+  const wings = [];
+  for (const sz of [-1, 1]) {
+    const wg = new THREE.Group();
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.22, 8), metalM);
+    arm.rotation.x = Math.PI / 2;
+    arm.position.z = sz * 0.24;
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.016, 0.72), panelM);
+    panel.position.z = sz * 0.68;
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.010, 0.74), darkM);
+    frame.position.z = sz * 0.68;
+    wg.add(arm, frame, panel);
+    grp.add(wg);
+    wings.push(wg);
+  }
+  const canister = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 0.18, 16), darkM);
+  canister.position.set(-0.18, -0.26, 0);
+  grp.add(canister);
+
+  return {
+    group: grp,
+    canister,
+    update(t = 0, detachFrac = 0) {
+      const df = Math.max(0, Math.min(1, Number(detachFrac) || 0));
+      canister.position.set(-0.18 - df * 0.18, -0.26 - df * 0.55, 0);
+      canister.rotation.z = df * 0.45;
+      for (const w of wings) w.rotation.z = Math.sin(t * 0.7) * 0.08;
+      grp.rotation.y = Math.sin(t * 0.45) * 0.25;
+    },
+  };
+}
+
+/**
+ * Expanding 3D Mach Shockwave, Pressure Rings & Debris Fragments (replaces blackHoleCore on impact/blast topics).
+ */
+export function shockwaveBlast({ coreCol = '#FF6A2B', ringCol = '#FFD43B' } = {}) {
+  const grp = new THREE.Group();
+  const core = new THREE.Mesh(
+    new THREE.SphereGeometry(0.28, 28, 20),
+    new THREE.MeshStandardMaterial({ color: coreCol, emissive: coreCol, emissiveIntensity: 0.72, roughness: 0.42 }),
+  );
+  const domeMat = new THREE.MeshBasicMaterial({
+    color: ringCol,
+    transparent: true,
+    opacity: 0.08,
+    side: THREE.FrontSide,
+    depthWrite: false,
+  });
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.58, 32, 20), domeMat);
+  const ring1 = new THREE.Mesh(new THREE.TorusGeometry(0.65, 0.022, 10, 48), new THREE.MeshStandardMaterial({ color: ringCol, emissive: ringCol, emissiveIntensity: 0.35, roughness: 0.4 }));
+  ring1.rotation.x = Math.PI / 2;
+  const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.88, 0.015, 8, 48), new THREE.MeshStandardMaterial({ color: coreCol, emissive: coreCol, emissiveIntensity: 0.28, roughness: 0.45 }));
+  ring2.rotation.x = Math.PI / 2;
+  grp.add(core, dome, ring1, ring2);
+
+  const shards = [];
+  const shardM = pbrMaterial('metal', { color: '#A8B6C6', roughness: 0.45, metalness: 0.65 });
+  for (let i = 0; i < 16; i++) {
+    const m = new THREE.Mesh(new THREE.DodecahedronGeometry(0.032 + (i % 3) * 0.012, 0), shardM);
+    const a = (i / 16) * Math.PI * 2;
+    const h = ((i % 5) - 2) * 0.28;
+    shards.push({ m, dir: [Math.cos(a), h, Math.sin(a)] });
+    grp.add(m);
+  }
+
+  return {
+    group: grp,
+    update(t = 0, progress = null) {
+      const cyc = progress != null ? Math.max(0.05, Math.min(1, progress)) : ((t * 0.48) % 1.0);
+      const ease = 1 - Math.pow(1 - cyc, 3);
+      core.scale.setScalar(0.65 + Math.sin(cyc * Math.PI) * 0.65);
+      dome.scale.setScalar(0.45 + ease * 1.45);
+      domeMat.opacity = 0.42 * (1 - cyc * 0.78);
+      ring1.scale.setScalar(0.4 + ease * 1.65);
+      ring2.scale.setScalar(0.25 + ease * 2.05);
+      for (let i = 0; i < shards.length; i++) {
+        const s = shards[i];
+        const dist = 0.25 + ease * 1.15;
+        s.m.position.set(s.dir[0] * dist, s.dir[1] * dist, s.dir[2] * dist);
+        s.m.rotation.set(t * 3 + i, t * 2.2, i);
+      }
+    },
+  };
+}
+
+/**
+ * True 3D Sculpted Brain & Live Synaptic Impulse Rig (zero 2D stickers!).
+ */
+export function brainNeuralRig({ pulseCol = '#4FD1E8', tissueCol = '#D27A8A' } = {}) {
+  const grp = new THREE.Group();
+  const maps = proceduralMaps('organic', { repeat: [2, 2], strength: 2.8, baseHex: tissueCol });
+  const cortexMat = new THREE.MeshPhysicalMaterial({
+    map: maps.map,
+    normalMap: maps.normalMap,
+    normalScale: new THREE.Vector2(1.2, 1.2),
+    color: tissueCol,
+    roughness: 0.46,
+    clearcoat: 0.25,
+    sheen: 0.35,
+    sheenColor: new THREE.Color('#F2A6B4'),
+  });
+  for (const sx of [-1, 1]) {
+    const hemi = new THREE.Mesh(new THREE.SphereGeometry(0.28, 28, 22), cortexMat);
+    hemi.scale.set(0.82, 0.96, 1.26);
+    hemi.position.set(sx * 0.145, 0.14, 0);
+    hemi.castShadow = true;
+    grp.add(hemi);
+  }
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.052, 0.28, 16), cortexMat);
+  stem.position.set(0, -0.14, -0.06);
+  stem.rotation.x = 0.18;
+  grp.add(stem);
+
+  const pulseM = new THREE.MeshStandardMaterial({ color: pulseCol, emissive: pulseCol, emissiveIntensity: 0.85, roughness: 0.2 });
+  const pulses = [];
+  for (let i = 0; i < 8; i++) {
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 10), pulseM);
+    grp.add(dot);
+    pulses.push(dot);
+  }
+  return {
+    group: grp,
+    update(t = 0) {
+      grp.rotation.y = Math.sin(t * 0.45) * 0.42;
+      const pulseScale = 1 + Math.sin(t * 3.5) * 0.02;
+      grp.scale.setScalar(pulseScale);
+      for (let i = 0; i < pulses.length; i++) {
+        const a = (i / pulses.length) * Math.PI * 2 + t * (1.8 + (i % 3) * 0.4);
+        const r = 0.26 + Math.sin(t * 3 + i) * 0.05;
+        pulses[i].position.set(Math.cos(a) * r, 0.14 + Math.sin(a * 2) * 0.16, Math.sin(a) * r * 1.2);
+      }
+    },
+  };
+}
+
+/**
+ * Abyssal 3D Submersible Rig with acrylic viewport dome, spinning thruster & manipulator claws.
+ */
+export function submarineRig({ hullCol = '#E4B82E', trimCol = '#2E4056' } = {}) {
+  const grp = new THREE.Group();
+  const hullM = pbrMaterial('metal', { color: hullCol, roughness: 0.36, metalness: 0.42, clearcoat: 0.28 });
+  const trimM = pbrMaterial('brushedDark', { color: trimCol, roughness: 0.46, metalness: 0.65 });
+  const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.22, 0.88, 24), hullM);
+  hull.rotation.z = Math.PI / 2;
+  hull.castShadow = true;
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.24, 24, 18), new THREE.MeshPhysicalMaterial({ color: '#8AE8FF', roughness: 0.12, metalness: 0.05, clearcoat: 0.85, transparent: true, opacity: 0.56 }));
+  dome.position.x = 0.42;
+  const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.24, 16), trimM);
+  tower.position.set(0.04, 0.32, 0);
+  const shroud = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.024, 10, 24), trimM);
+  shroud.rotation.y = Math.PI / 2;
+  shroud.position.x = -0.52;
+  const prop = new THREE.Group();
+  prop.position.x = -0.52;
+  for (let b = 0; b < 4; b++) {
+    const bl = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.26, 0.045), pbrMaterial('metal', { color: '#C6D4E4' }));
+    bl.rotation.x = (b / 4) * Math.PI;
+    prop.add(bl);
+  }
+  const skid = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.036, 0.44), trimM);
+  skid.position.set(0.04, -0.30, 0);
+  grp.add(hull, dome, tower, shroud, prop, skid);
+  return {
+    group: grp,
+    update(t = 0) {
+      prop.rotation.x = t * 14.0;
+      grp.position.y += Math.sin(t * 1.4) * 0.0015;
+      grp.rotation.z = Math.sin(t * 1.1) * 0.05;
+    },
+  };
+}
+
+/**
+ * Zack D. Cutaway Pressure / Fluid / Piston Chamber (`level`: 0..1, `stress`: 0..1).
+ */
+export function cutawayChamber({ fluidCol = '#2E98B4', accentCol = '#FF5A36' } = {}) {
+  const grp = new THREE.Group();
+  const housingM = pbrMaterial('brushedDark', { color: '#5A6E86', roughness: 0.46, metalness: 0.65 }).clone();
+  housingM.side = THREE.DoubleSide;
+  const steelM = pbrMaterial('metal', { color: '#C6D4E4', roughness: 0.34, metalness: 0.72 });
+  const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 1.05, 32, 1, true, Math.PI * 0.28, Math.PI * 1.44), housingM);
+  cyl.castShadow = true;
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.41, 0.43, 0.08, 32), steelM);
+  base.position.y = -0.54;
+  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.41, 0.41, 0.08, 32), steelM);
+  top.position.y = 0.54;
+  const fluidMat = new THREE.MeshPhysicalMaterial({ color: fluidCol, emissive: fluidCol, emissiveIntensity: 0.14, roughness: 0.22, transparent: true, opacity: 0.76 });
+  const fluid = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.90, 28), fluidMat);
+  fluid.position.y = -0.05;
+  const piston = new THREE.Group();
+  const pHead = new THREE.Mesh(new THREE.CylinderGeometry(0.345, 0.345, 0.09, 28), new THREE.MeshStandardMaterial({ color: accentCol, roughness: 0.4, metalness: 0.4 }));
+  const pRod = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.68, 16), steelM);
+  pRod.position.y = 0.36;
+  piston.add(pHead, pRod);
+  grp.add(cyl, base, top, fluid, piston);
+
+  return {
+    group: grp,
+    piston,
+    fluid,
+    update(t = 0, level = 0.55, stress = 0.3) {
+      const lv = Math.max(0.12, Math.min(0.92, level));
+      fluid.scale.y = lv;
+      fluid.position.y = -0.49 + lv * 0.45;
+      piston.position.y = -0.46 + lv * 0.90 + Math.sin(t * 6.0) * 0.03 * stress;
+      fluidMat.emissiveIntensity = 0.12 + stress * 0.45;
+    },
+  };
+}

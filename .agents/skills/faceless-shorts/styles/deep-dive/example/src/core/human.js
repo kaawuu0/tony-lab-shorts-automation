@@ -74,7 +74,7 @@ export const TONY_DEFAULTS = {
 };
 
 export const MOUTH_SHAPES = ['closed', 'narrow', 'open', 'wide', 'o', 'smile', 'smirk', 'grin'];
-export const GESTURE_PRESETS = ['idle', 'present', 'shrug', 'point', 'think', 'shock', 'explain'];
+export const GESTURE_PRESETS = ['idle', 'present', 'shrug', 'point', 'think', 'shock', 'explain', 'demonstrate', 'brace', 'recoil', 'float', 'inspect'];
 
 const hash1 = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123; return s - Math.floor(s); };
 
@@ -4137,6 +4137,98 @@ export class Human {
           },
         ];
         break;
+      case 'demonstrate':
+        // Dynamic 3/4 teacher stance: torso angled toward co-star prop, active presenting hands
+        period = 6.2; holdFrac = 0.52; seed = 43;
+        beats = [
+          {
+            shift: 0.64, spine: [3.2, -10.5, -1.8], head: [-1.8, 8.2, 1.5],
+            shL: [22 * k, 8, 12], elL: 58, shR: [42 * k, -18, 22 * k], elR: 62,
+            wrL: [-12, 34, 8], wrR: [-18, -16, -12], handL: 'cup', handR: 'open',
+            brow: 0.32, smirk: 0.44, look: [3.2, 0.4], mouth: 'narrow',
+          },
+          {
+            shift: -0.24, spine: [2.4, -7.2, 0.8], head: [-1.2, 5.4, -0.8],
+            shL: [26 * k, 6, 14], elL: 64, shR: [36 * k, -14, 18 * k], elR: 54,
+            wrL: [-14, 28, 10], wrR: [-14, -24, -10], handL: 'open', handR: 'point',
+            brow: 0.24, smirk: 0.36, look: [2.2, 0.8], mouth: 'narrow',
+          },
+        ];
+        break;
+      case 'brace':
+        // Defensive impact stance: hunched shoulders, forearms guarding chest, tense squinted brow
+        period = 4.4; holdFrac = 0.58; seed = 61; contrapposto = 0.72;
+        beats = [
+          {
+            shift: -0.58, spine: [8.5, -6.2, 2.2], head: [5.5, 4.8, -2.5],
+            shL: [54 * k, 22, 16], elL: 102, shR: [62 * k, -26, 18], elR: 108,
+            wrL: [-18, 28, 14], wrR: [-20, -30, -14], handL: 'fist', handR: 'fist',
+            brow: -0.18, frown: 0.68, smirk: 0.0, look: [1.5, 1.8], mouth: 'closed',
+          },
+          {
+            shift: -0.44, spine: [7.2, -4.5, 1.4], head: [4.2, 3.2, -1.6],
+            shL: [48 * k, 18, 14], elL: 96, shR: [56 * k, -22, 16], elR: 100,
+            wrL: [-14, 24, 12], wrR: [-16, -26, -12], handL: 'hold', handR: 'fist',
+            brow: -0.12, frown: 0.56, smirk: 0.0, look: [-0.8, 1.2], mouth: 'closed',
+          },
+        ];
+        eyeMode = 'squint';
+        break;
+      case 'recoil':
+        // Sudden shock recoil leaning back with flared hands
+        period = 4.0; holdFrac = 0.55; seed = 79; contrapposto = 0.65;
+        beats = [
+          {
+            shift: -0.72, spine: [-7.5, -4.2, 2.4], head: [-6.5, 3.5, -3.2],
+            shL: [34 * k, -14, 30 * k], elL: 78, shR: [40 * k, 16, 34 * k], elR: 82,
+            wrL: [-22, 14, 10], wrR: [-24, -14, -10], handL: 'open', handR: 'open',
+            brow: 0.92, smirk: 0.0, frown: 0.0, look: [0.0, 2.2], mouth: 'o',
+          },
+          {
+            shift: -0.52, spine: [-5.2, -2.5, 1.4], head: [-4.5, 2.0, -1.8],
+            shL: [28 * k, -10, 24 * k], elL: 70, shR: [34 * k, 12, 28 * k], elR: 74,
+            wrL: [-18, 18, 8], wrR: [-20, -18, -8], handL: 'open', handR: 'cup',
+            brow: 0.78, smirk: 0.0, frown: 0.0, look: [-1.0, 1.6], mouth: 'o',
+          },
+        ];
+        eyeMode = 'wide';
+        break;
+      case 'float':
+        // Weightless zero-G / underwater drift
+        period = 6.8; holdFrac = 0.48; seed = 83; contrapposto = 0.35;
+        beats = [
+          {
+            shift: 0.30, spine: [3.8, -5.5, 4.2], head: [-3.2, 4.2, 3.5],
+            shL: [26 * k, -14, 24 * k], elL: 48, shR: [34 * k, 12, 28 * k], elR: 54,
+            wrL: [-14, 24, 12], wrR: [-18, -22, -14], handL: 'relax', handR: 'open',
+            brow: 0.24, smirk: 0.08, look: [2.4, 2.2], mouth: 'closed',
+          },
+          {
+            shift: -0.30, spine: [-2.4, 5.2, -3.8], head: [2.2, -4.0, -3.0],
+            shL: [32 * k, -10, 28 * k], elL: 56, shR: [24 * k, 14, 22 * k], elR: 46,
+            wrL: [-18, 20, 10], wrR: [-12, -26, -12], handL: 'open', handR: 'relax',
+            brow: 0.32, smirk: 0.06, look: [-2.2, 1.8], mouth: 'closed',
+          },
+        ];
+        break;
+      case 'inspect':
+        // Leaning forward intently with tilted head inspecting a 3D specimen
+        period = 6.4; holdFrac = 0.56; seed = 91;
+        beats = [
+          {
+            shift: 0.52, spine: [6.8, -5.2, -2.0], head: [4.5, 5.8, -5.2 * k],
+            shL: [34 * k, 16, 10], elL: 86, shR: [44 * k, -18, 12], elR: 92,
+            wrL: [-12, 42, 6], wrR: [-16, -24, -8], handL: 'hold', handR: 'point',
+            brow: -0.04, smirk: 0.34, frown: 0.22, look: [2.8, -2.2], mouth: 'closed',
+          },
+          {
+            shift: 0.36, spine: [5.6, -3.4, -1.2], head: [3.2, 3.8, -3.4 * k],
+            shL: [30 * k, 14, 10], elL: 80, shR: [40 * k, -14, 12], elR: 86,
+            wrL: [-10, 46, 6], wrR: [-14, -20, -6], handL: 'cup', handR: 'point',
+            brow: 0.08, smirk: 0.30, frown: 0.14, look: [1.8, -1.6], mouth: 'closed',
+          },
+        ];
+        break;
       case 'shock':
         period = 4.6; holdFrac = 0.60; seed = 97; contrapposto = 0.6;
         beats = [
@@ -4258,6 +4350,47 @@ export class Human {
     if (opts.mouth) p.mouth = opts.mouth;
     this.pose(p);
     if (opts.lipSync) this.talkAt(time, opts.mouthShapeFn, { rest: p.mouth, headBob: false });
+    return p;
+  }
+
+  /** Smoothly cross-blend between any two acting presets (`0..1` eased transition) so multi-beat choreography never snaps. */
+  actBlend(presetA, presetB, blend = 0, t = 0, opts = {}) {
+    const u = clamp(blend, 0, 1);
+    if (u <= 0.001) return this.act(presetA, t, opts);
+    if (u >= 0.999) return this.act(presetB, t, opts);
+    const e = u * u * (3 - 2 * u);
+    const a = this.act(presetA, t, { ...opts, lipSync: false });
+    const b = this.act(presetB, t, { ...opts, lipSync: false });
+    const l3 = (x, y) => [lerp(x[0], y[0], e), lerp(x[1], y[1], e), lerp(x[2], y[2], e)];
+    const l2 = (x, y) => [lerp(x[0], y[0], e), lerp(x[1], y[1], e)];
+    const p = {
+      hips: l3(a.hips, b.hips),
+      hipsRot: l3(a.hipsRot, b.hipsRot),
+      spine: l3(a.spine, b.spine),
+      head: l3(a.head, b.head),
+      shL: l3(a.shL, b.shL),
+      shR: l3(a.shR, b.shR),
+      elL: lerp(a.elL, b.elL, e),
+      elR: lerp(a.elR, b.elR, e),
+      wrL: l3(a.wrL, b.wrL),
+      wrR: l3(a.wrR, b.wrR),
+      handL: e < 0.5 ? a.handL : b.handL,
+      handR: e < 0.5 ? a.handR : b.handR,
+      handWaveL: lerp(a.handWaveL, b.handWaveL, e),
+      handWaveR: lerp(a.handWaveR, b.handWaveR, e),
+      hipL: l3(a.hipL, b.hipL),
+      hipR: l3(a.hipR, b.hipR),
+      knL: lerp(a.knL, b.knL, e),
+      knR: lerp(a.knR, b.knR, e),
+      brow: lerp(a.brow, b.brow, e),
+      smirk: lerp(a.smirk, b.smirk, e),
+      frown: lerp(a.frown, b.frown, e),
+      look: l2(a.look, b.look),
+      mouth: e < 0.5 ? a.mouth : b.mouth,
+      lid: lerp(a.lid, b.lid, e),
+    };
+    this.pose(p);
+    if (opts.lipSync) this.talkAt(t, opts.mouthShapeFn, { rest: p.mouth, headBob: false });
     return p;
   }
 

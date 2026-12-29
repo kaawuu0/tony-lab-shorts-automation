@@ -32,14 +32,14 @@ Real 3D, rendered in the browser with three.js: sculpted host **Tony** in a slee
 ## 3. Engine map (`example/src/`)
 | file | gives you |
 |---|---|
-| `core/engine.js` | `makeEngine(canvas, { w, h, samples, envMood })` → `E.render(scene, cam, look)`: ACES tone, soft shadows, studio HDRI reflections, shallow DOF, bloom, split-tone color grade, motion blur, vignette + grain (`W`, `H`, `IS_WIDE`, `SAFE`). |
+| `core/engine.js` | `makeEngine`, `lightRig`, `camera`, `camSweep(cam, fromPos, toPos, fromLook, toLook, k, { shakeAmp, t })`: ACES tone, soft shadows, studio HDRI reflections, shallow DOF, split-tone color grade, vignette + grain (`W`, `H`, `IS_WIDE`, `SAFE`). |
 | `core/pbr.js` | `proceduralMaps(preset)` (`wood|tarmac|snow|rock|metal|skin|organic|grid|ice|resin`), `pbrMaterial`, `sssMaterial`, `createHDRIEnv`, `loadSpriteTextures`. |
 | `core/fx3d.js` | `lightCone` (volumetric beam), `scanSheet` (CT laser), `texturedFloor` (PBR reflective floor), `particleSystem` (`sparks|snow|bubbles|stars|embers|airflow`), `wavePulses` (3D acoustic resonance rings). |
-| `core/props3d.js` | `billboardProp(name, { height, pos, rimCol, hologramFrame })` (Kaggle PNG cutouts in a glowing 3D holographic pedestal frame), `backdropPlate`, `studioPlinth`, `monochromeDiorama`, `dnaHelix`, `blackHoleCore`, `lightningArc`, `scannerRig`, `turbineCutaway`, `planetOrb`. |
+| `core/props3d.js` | `aerospaceCraft` (`satellite|capsule|aircraft|rocket`), `shockwaveBlast`, `brainNeuralRig`, `submarineRig`, `cutawayChamber`, `studioPlinth`, `monochromeDiorama`, `dnaHelix`, `blackHoleCore`, `lightningArc`, `scannerRig`, `turbineCutaway`, `planetOrb`. |
 | `core/sdf.js` | sculpting: `sphere, ellipsoid, capsule, rbox, torus, smin/smax/ssub, noise3`, `mesh(sdf, bounds, step, colorFn)`. |
-| `core/human.js` | `createTony(opts)` / `Tony` / `new Human(opts)`: `.pose(...)`, `.walk(phase)`, `.talkAt(t, speechStateAt)`, `.act(preset, t, { lipSync })`, `.setBodyMaterial(m)`. |
+| `core/human.js` | `createTony(opts)` / `Tony` / `new Human(opts)`: `.pose(...)`, `.walk(phase)`, `.talkAt(t, speechStateAt)`, `.act(preset, t, { lipSync })` (`present|shrug|point|think|shock|explain|demonstrate|brace|recoil|float|inspect`), `.actBlend(a, b, blend, t, opts)`, `.setBodyMaterial(m)`. |
 | `core/sets.js` | `tonyLab(E)`, `spaceStage(E)`, `physicsLab(E)`, `oceanAbyss(E)`, `xrayStage(E)`, `vessel(E)` (`.update(t, camZ, co2, dark)`), `xrayMaterial(color)`, `insides()`, legacy `kitchen(E)`. |
-| `core/look2d.js` | `caption`, `label`, `pill`, `warning`, `blackout`, `stageHud`, `arrow3d`, `listX`, `pin3d`, `label3d`, `circleInset`, `mediaCard`, `handleBadge`. |
+| `core/look2d.js` | `caption`, `label`, `pill`, `callout3d`, `warning`, `blackout`, `stageHud`, `arrow3d`, `listX`, `pin3d`, `label3d`, `circleInset`, `mediaCard`, `handleBadge`. |
 | `src/main.js` | Renders 3D WebGL `#gl` -> `#cv`, applies `stageHud`, declarative `data/overlays.json` (`@thetonylab`), and clean shadow-stroked captions. |
 
 ## 4. A shot

@@ -192,3 +192,19 @@ export function lightRig(scene, {
 export function camera(fov = IS_WIDE ? 38 : 30) {
   return new THREE.PerspectiveCamera(fov, W / H, 0.05, 160);
 }
+
+/** Smooth Zack D. Films cinema dolly/orbit camera sweep with optional deterministic impact micro-shake. */
+export function camSweep(cam, fromPos, toPos, fromLook, toLook, k = 0, { shakeAmp = 0, t = 0 } = {}) {
+  const s = Math.max(0, Math.min(1, Number(k) || 0));
+  const e = s * s * (3 - 2 * s);
+  const px = fromPos[0] + (toPos[0] - fromPos[0]) * e;
+  const py = fromPos[1] + (toPos[1] - fromPos[1]) * e;
+  const pz = fromPos[2] + (toPos[2] - fromPos[2]) * e;
+  const sx = shakeAmp > 0 ? Math.sin(t * 47.0) * shakeAmp : 0;
+  const sy = shakeAmp > 0 ? Math.cos(t * 53.0) * shakeAmp * 0.75 : 0;
+  cam.position.set(px + sx, py + sy, pz);
+  const lx = fromLook[0] + (toLook[0] - fromLook[0]) * e;
+  const ly = fromLook[1] + (toLook[1] - fromLook[1]) * e;
+  const lz = fromLook[2] + (toLook[2] - fromLook[2]) * e;
+  cam.lookAt(lx + sx * 0.4, ly + sy * 0.4, lz);
+}

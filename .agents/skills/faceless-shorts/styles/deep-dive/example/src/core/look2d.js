@@ -194,9 +194,13 @@ export function label3d(text, x, y, size = 84, style = 'red3d', opts = {}) {
   const txt = style === 'question' ? '?' : cleanText(text);
   const sc = fin(opts.scale, 1), al = fin(opts.alpha, 1);
   if (!ctx || !txt || sc <= 0.01 || al <= 0.01) return;
-  ctx.save(); ctx.globalAlpha *= clamp(al); ctx.translate(fin(x), fin(y));
+  ctx.save(); ctx.globalAlpha *= clamp(al);
+  ctx.font = `900 ${size}px Inter, sans-serif`;
+  const estHalf = Math.min((W - 80) * 0.5, (ctx.measureText(txt).width * sc) * 0.5 + size * 0.25);
+  const drawX = clamp(fin(x), estHalf + 24, W - estHalf - 24);
+  ctx.translate(drawX, fin(y));
   if (opts.angle) ctx.rotate((fin(opts.angle) * Math.PI) / 180);
-  ctx.scale(sc, sc); ctx.font = `900 ${size}px Inter, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  ctx.scale(sc, sc); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
   if (style === 'title') {
     const bw = Math.min(W - 80, ctx.measureText(txt).width + size * 1.25), bh = size * 1.6, rad = Math.min(18, bh * 0.24);
     softShadow(0, 10, 20, 'rgba(0,0,0,0.55)', () => { rr(-bw / 2, -bh / 2, bw, bh, rad); ctx.fillStyle = safeColor(opts.color, '#D9141C'); ctx.fill(); });
@@ -270,5 +274,53 @@ export function handleBadge(text = '@thetonylab', x = 34, y = 46, alpha = 0.85) 
   ctx.fillStyle = '#FFFFFF'; ctx.fill();
   ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   ctx.fillText(lbl, x + 44, y + 1);
+  ctx.restore();
+}
+
+/** Project a 3D world position `[x, y, z]` to screen space and draw a crisp Zack D.-style leader callout clamped inside SAFE margins. */
+export function callout3d(cam, worldPos, text, opts = {}) {
+  const lbl = cleanText(text);
+  if (!ctx || !cam || !lbl || !worldPos) return;
+  const sc = fin(opts.scale, 1), al = fin(opts.alpha, 1);
+  if (sc <= 0.01 || al <= 0.01) return;
+  const v = Array.isArray(worldPos)
+    ? { x: fin(worldPos[0]), y: fin(worldPos[1]), z: fin(worldPos[2]) }
+    : { x: fin(worldPos.x), y: fin(worldPos.y), z: fin(worldPos.z) };
+  // Manual view-projection using cam.matrixWorldInverse & cam.projectionMatrix (zero Three.js import needed)
+  const e = cam.matrixWorldInverse?.elements;
+  const p = cam.projectionMatrix?.elements;
+  if (!e || !p) return;
+  const vx = e[0] * v.x + e[4] * v.y + e[8] * v.z + e[12];
+  const vy = e[1] * v.x + e[5] * v.y + e[9] * v.z + e[13];
+  const vz = e[2] * v.x + e[6] * v.y + e[10] * v.z + e[14];
+  const vw = e[3] * v.x + e[7] * v.y + e[11] * v.z + e[15];
+  const cx = p[0] * vx + p[4] * vy + p[8] * vz + p[12] * vw;
+  const cy = p[1] * vx + p[5] * vy + p[9] * vz + p[13] * vw;
+  const cw = p[3] * vx + p[7] * vy + p[11] * vz + p[15] * vw;
+  if (cw <= 0.05) return;
+  const sx = clamp(((cx / cw) * 0.5 + 0.5) * W, 54, W - 54);
+  const maxSafeY = IS_WIDE ? 770 : 1160;
+  const sy = clamp((-(cy / cw) * 0.5 + 0.5) * H, 130, maxSafeY);
+  const col = safeColor(opts.color, '#4FD1E8');
+  const ox = opts.ox != null ? fin(opts.ox) : (sx > W * 0.54 ? -150 : 150);
+  const oy = opts.oy != null ? fin(opts.oy) : (sy < 320 ? 90 : -95);
+  const sz = clamp(fin(opts.size, IS_WIDE ? 28 : 30), 20, 44);
+  ctx.save(); ctx.globalAlpha *= clamp(al);
+  ctx.font = `900 ${sz}px Inter, sans-serif`;
+  const bw = Math.min(W * 0.44, ctx.measureText(lbl).width + sz * 1.1);
+  const bh = sz * 1.55;
+  const tx = clamp(sx + ox, bw * 0.5 + 32, W - bw * 0.5 - 32);
+  const ty = clamp(sy + oy, 110 + bh * 0.5, maxSafeY - bh * 0.5);
+  ctx.strokeStyle = col; ctx.lineWidth = 3.5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo((sx + tx) * 0.5, ty); ctx.lineTo(tx, ty); ctx.stroke();
+  circle(sx, sy, 8, '#FFFFFF'); circle(sx, sy, 5, col);
+  softShadow(0, 6, 14, 'rgba(0,0,0,0.52)', () => {
+    rr(tx - bw * 0.5, ty - bh * 0.5, bw, bh, bh * 0.46);
+    ctx.fillStyle = safeColor(opts.bg, 'rgba(10, 16, 28, 0.88)'); ctx.fill();
+  });
+  rr(tx - bw * 0.5, ty - bh * 0.5, bw, bh, bh * 0.46);
+  ctx.lineWidth = 2.5; ctx.strokeStyle = col; ctx.stroke();
+  ctx.fillStyle = '#FFFFFF'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(lbl, tx, ty + 1, bw - sz * 0.45);
   ctx.restore();
 }

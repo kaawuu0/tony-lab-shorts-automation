@@ -449,6 +449,97 @@ class TestV6ThreeJSQAAndFallback(unittest.TestCase):
                     res = qa_gate.validate_render(mp4, aspect="9x16")
                 self.assertEqual(res["passed"], expect_ok, msg=f"rate={rate}: {res}")
 
+    def test_zack_d_3d_rigs_acting_cam_sweep_and_no_billboards(self) -> None:
+        dd_core = ROOT / ".agents" / "skills" / "faceless-shorts" / "styles" / "deep-dive" / "example" / "src" / "core"
+        props_src = (dd_core / "props3d.js").read_text(encoding="utf-8")
+        for fn in ("aerospaceCraft", "shockwaveBlast", "brainNeuralRig", "submarineRig", "cutawayChamber"):
+            self.assertRegex(props_src, rf"export\s+function\s+{fn}\b")
+        eng_src = (dd_core / "engine.js").read_text(encoding="utf-8")
+        self.assertRegex(eng_src, r"export\s+function\s+camSweep\b")
+        l2d_src = (dd_core / "look2d.js").read_text(encoding="utf-8")
+        self.assertRegex(l2d_src, r"export\s+function\s+callout3d\b")
+        self.assertIn("drawX = clamp(", l2d_src)
+        hum_src = (dd_core / "human.js").read_text(encoding="utf-8")
+        for preset in ("demonstrate", "brace", "recoil", "float", "inspect"):
+            self.assertIn(f"'{preset}'", hum_src)
+        self.assertIn("actBlend(", hum_src)
+
+        # Functional Node test constructing aerospace, shockwave, cutaway, submarine & camSweep cleanly
+        node_test = """
+        import { registerHooks } from 'node:module';
+        import path from 'node:path';
+        import { pathToFileURL } from 'node:url';
+        const root = process.cwd();
+        registerHooks({
+          resolve(specifier, context, next) {
+            if (specifier === 'three') return next(pathToFileURL(path.join(root, 'vendor/three.module.js')).href, context);
+            if (specifier.startsWith('three/addons/')) {
+              return next(pathToFileURL(path.join(root, 'vendor/addons', specifier.slice('three/addons/'.length))).href, context);
+            }
+            return next(specifier, context);
+          },
+        });
+        const dummyCtx = {
+          createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+          putImageData() {}, createLinearGradient: () => ({ addColorStop() {} }),
+          fillRect() {}, strokeRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, arc() {},
+          quadraticCurveTo() {}, bezierCurveTo() {}, fill() {}, stroke() {}, save() {}, restore() {},
+        };
+        globalThis.document = { createElement: () => ({ width: 256, height: 256, getContext: () => dummyCtx }) };
+        const { aerospaceCraft, shockwaveBlast, cutawayChamber, submarineRig } = await import('./src/core/props3d.js');
+        const { camera, camSweep } = await import('./src/core/engine.js');
+        const c = camera(30);
+        camSweep(c, [0.4, 1.5, 2.5], [0.1, 1.3, 2.1], [0, 1.2, 0], [0, 1.2, 0], 0.5, { shakeAmp: 0.01, t: 1.2 });
+        if (!Number.isFinite(c.position.x)) throw new Error('bad cam');
+        for (const k of ['satellite', 'capsule', 'aircraft', 'rocket']) {
+          const r = aerospaceCraft(k);
+          r.update(1.2, 0.7);
+          if (!r.group) throw new Error('missing group ' + k);
+        }
+        shockwaveBlast().update(1.2, 0.5);
+        cutawayChamber().update(1.2, 0.6, 0.8);
+        submarineRig().update(1.2);
+        console.log('ZACKD_3D_RIGS_OK');
+        """
+        r = subprocess.run(
+            ["node", "--input-type=module", "-e", node_test],
+            cwd=str(dd_core.parent.parent),
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual(r.returncode, 0, msg=f"{r.stdout}\n{r.stderr}")
+        self.assertIn("ZACKD_3D_RIGS_OK", r.stdout)
+
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td)
+            (proj / "src").mkdir()
+            (proj / "data").mkdir()
+            lines = [
+                {"s": 0.0, "e": 3.0, "text": "Spy satellites dropped film capsules from space."},
+                {"s": 3.1, "e": 6.0, "text": "A parachute slowed the descent through thin air."},
+                {"s": 6.1, "e": 9.0, "text": "Twin-engine aircraft snagged the steel hook midair."},
+            ]
+            (proj / "data" / "lines.json").write_text(json.dumps({"lines": lines}), encoding="utf-8")
+            (proj / "data" / "words.json").write_text(json.dumps([
+                {"w": "snagged", "s": 6.5, "e": 7.0, "line": 2}
+            ]), encoding="utf-8")
+            fb_aero = pipeline.generate_safe_fallback_deep_dive_shots_js(
+                proj, {"topic": "Project Corona Mid-Air Catch"}, aspect="9x16"
+            )
+            self.assertNotIn("billboardProp", fb_aero)
+            self.assertIn("aerospaceCraft", fb_aero)
+            self.assertIn("camSweep", fb_aero)
+            self.assertEqual(pipeline._lint_shots_visuals(fb_aero, aspect="9x16"), [])
+
+            # Long right-placed label must clamp inward cleanly inside 1080 width
+            sb = [{"id": "S03", "lines": [2, 2], "overlays": [{"type": "label", "line": 2, "word": "snagged", "text": "STEEL GRAPPLE HOOK", "placement": "right"}]}]
+            ov = pipeline.build_overlays_json(proj, sb, aspect="9x16")
+            lbls = [o for o in ov["overlays"] if o["type"] == "label"]
+            self.assertTrue(lbls)
+            self.assertLess(lbls[0]["x"], 760)
+
 
 if __name__ == "__main__":
     unittest.main()

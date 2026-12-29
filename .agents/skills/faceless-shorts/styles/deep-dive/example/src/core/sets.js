@@ -776,10 +776,11 @@ export function tonyLab(E) {
           if (uv.y < bh && fract(uv.x * 36.0) > 0.28 && fract(uv.x * 36.0) < 0.76) bars = 0.36;
         }
 
-        vec3 col = uDeep * 0.92
-          + uCyan * (grid + l1 + glow1 + l3 + ring + border + bars * 0.72)
-          + uGold * (l2 + glow2);
-        gl_FragColor = vec4(col, 0.88);
+        float centerCalm = 1.0 - 0.52 * exp(-pow((uv.x - 0.5) / 0.14, 2.0));
+        vec3 col = uDeep * 0.90
+          + uCyan * (grid * 0.72 + (l1 + glow1 + l3) * 0.72 * centerCalm + ring * 0.65 + border + bars * 0.65)
+          + uGold * ((l2 + glow2) * 0.74 * centerCalm);
+        gl_FragColor = vec4(col, 0.78);
       }
     `,
     transparent: true,
