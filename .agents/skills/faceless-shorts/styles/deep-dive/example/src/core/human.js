@@ -328,9 +328,9 @@ function makeInternalXrayMat(color = '#48A8C8', strength = 0.72) {
 // Single source of truth calibrated directly to @thetonylab avatar (media_1798438753960_8b7c6a37.jpg):
 // Bold masculine hero width (~±0.086 cheek, ±0.084 temple, ±0.072 jaw), compact height (chin y=0.022 .. hairline y=0.206).
 const HEAD_Y_MIN = 0.004;
-const HEAD_Y_MAX = 0.272;
+const HEAD_Y_MAX = 0.260;
 const HEAD_Y_SPAN = HEAD_Y_MAX - HEAD_Y_MIN;
-const HEAD_Y_TOP = 0.264;
+const HEAD_Y_TOP = 0.252;
 
 function headThetaToU(theta) {
   const th = clamp(theta, -Math.PI, Math.PI);
@@ -865,45 +865,32 @@ function paintTonyFaceMaps(skinHex = TONY_PALETTE.skin, hairHex = TONY_PALETTE.h
     }
     cg.restore();
 
-    // ── 2. BOLD FLAT-BOTTOMED STARK GOATEE + WIDE CHIN-BEARD + CLEAN JAW STRAP (4e575d07.jpg!) ──
+    // ── 2. BOLD FLAT-BOTTOMED STARK GOATEE (clean bare jawline back to ears — exact 17bfe8b8.jpg!) ──
     const drawAnchorBeard = (ctx2, fill, stroke = null, sw = 0) => {
       ctx2.fillStyle = fill;
       ctx2.beginPath();
-      ctx2.moveTo(px(-0.165), py(0.0568));
-      ctx2.lineTo(px(0.165), py(0.0568));
-      // Bold T-shaped soul patch plunging straight into broad solid square chin beard
-      ctx2.quadraticCurveTo(px(0.120), py(0.0475), px(0.095), py(0.0398));
+      ctx2.moveTo(px(-0.155), py(0.0568));
+      ctx2.lineTo(px(0.155), py(0.0568));
+      // Bold T-shaped soul patch plunging straight into broad flat-bottomed square chin beard
+      ctx2.quadraticCurveTo(px(0.110), py(0.0475), px(0.090), py(0.0398));
       ctx2.lineTo(px(0.240), py(0.0392));
-      ctx2.lineTo(px(0.368), py(0.0420));
-      ctx2.lineTo(px(0.458), py(0.0410));
-      ctx2.lineTo(px(0.460), py(0.0285));
-      for (let i = 1; i <= 16; i++) {
-        const th = lerp(0.460, 0.900, i / 16);
-        ctx2.lineTo(px(th), py(jawRimY(th) + 0.0105));
+      ctx2.lineTo(px(0.365), py(0.0422));
+      ctx2.lineTo(px(0.460), py(0.0410));
+      ctx2.lineTo(px(0.465), py(0.0210));
+      for (let i = 10; i >= 0; i--) {
+        const th = lerp(0, 0.440, i / 10);
+        ctx2.lineTo(px(th), py(jawRimY(th) - 0.0065));
       }
-      ctx2.lineTo(px(0.875), py(jawRimY(0.875) + 0.0220));
-      ctx2.lineTo(px(0.965), py(jawRimY(0.965) + 0.0175));
-      ctx2.lineTo(px(1.008), py(jawRimY(1.008) + 0.0020));
-      for (let i = 20; i >= 0; i--) {
-        const th = lerp(0, 1.008, i / 20);
-        ctx2.lineTo(px(th), py(jawRimY(th) - 0.0120));
+      for (let i = 1; i <= 10; i++) {
+        const th = lerp(0, 0.440, i / 10);
+        ctx2.lineTo(px(-th), py(jawRimY(th) - 0.0065));
       }
-      for (let i = 1; i <= 20; i++) {
-        const th = lerp(0, 1.008, i / 20);
-        ctx2.lineTo(px(-th), py(jawRimY(th) - 0.0120));
-      }
-      ctx2.lineTo(px(-0.965), py(jawRimY(0.965) + 0.0175));
-      ctx2.lineTo(px(-0.875), py(jawRimY(0.875) + 0.0220));
-      for (let i = 16; i >= 1; i--) {
-        const th = lerp(0.460, 0.900, i / 16);
-        ctx2.lineTo(px(-th), py(jawRimY(th) + 0.0105));
-      }
-      ctx2.lineTo(px(-0.460), py(0.0285));
-      ctx2.lineTo(px(-0.458), py(0.0410));
-      ctx2.lineTo(px(-0.368), py(0.0420));
+      ctx2.lineTo(px(-0.465), py(0.0210));
+      ctx2.lineTo(px(-0.460), py(0.0410));
+      ctx2.lineTo(px(-0.365), py(0.0422));
       ctx2.lineTo(px(-0.240), py(0.0392));
-      ctx2.lineTo(px(-0.095), py(0.0398));
-      ctx2.quadraticCurveTo(px(-0.120), py(0.0475), px(-0.165), py(0.0568));
+      ctx2.lineTo(px(-0.090), py(0.0398));
+      ctx2.quadraticCurveTo(px(-0.110), py(0.0475), px(-0.155), py(0.0568));
       ctx2.closePath();
       ctx2.fill();
       if (stroke && sw > 0) {
@@ -1509,7 +1496,7 @@ function paintPalmMaps(skinHex = TONY_PALETTE.skin) {
 
 // ── Fitted Navy Crew Tee Map (1024x1024): knitted jersey weave, double-stitch seams, pec/rib tension folds! ──
 function paintShirtMaps(shirtHex = TONY_PALETTE.shirt) {
-  const k = `tony-shirt-maps-v3:${shirtHex}`;
+  const k = `tony-shirt-maps-v4:${shirtHex}`;
   if (texCache.has(k)) return texCache.get(k);
   const S = 1024;
   const colCv = document.createElement('canvas'); colCv.width = colCv.height = S; const cg = colCv.getContext('2d');
@@ -1517,124 +1504,72 @@ function paintShirtMaps(shirtHex = TONY_PALETTE.shirt) {
   const bmpCv = document.createElement('canvas'); bmpCv.width = bmpCv.height = S; const bg = bmpCv.getContext('2d');
   const px = (u) => u * S, py = (v) => (1 - v) * S;
 
-  _paintJerseyWeave(cg, rg, bg, S, S, shirtHex, { pitch: 6, contrast: 0.04, rBase: 226 });
+  _paintJerseyWeave(cg, rg, bg, S, S, shirtHex, { pitch: 6, contrast: 0.035, rBase: 226 });
 
-  // Exact two-tone athletic compression tee from 4f2f3ede.jpg: cool steel-grey shoulders/yoke/flanks + charcoal core + thin silver piping!
-  const panelCol = '#7A818B';
+  // Exact sleek compression tee panel geometry (71aa5045.jpg: steel-grey raglan shoulders/sides, dark pectoral shield, clean solid silver rib seams!)
+  const panelCol = '#79808A';
   const pipeCol = '#C6CCD4';
   cg.save();
   cg.fillStyle = panelCol;
   for (const s of [-1, 1]) {
-    // Broad steel-grey raglan shoulder & collar-side compression yoke wrapping cleanly over trap/deltoid
+    // Broad steel-grey raglan cap wrapping shoulders smoothly (NO dashed baseball stitching!)
     cg.beginPath();
-    cg.moveTo(px(0.50 + s * 0.068), py(0.95));
-    cg.quadraticCurveTo(px(0.50 + s * 0.145), py(0.78), px(0.50 + s * 0.225), py(0.64));
-    cg.lineTo(px(0.50 + s * 0.275), py(0.66));
-    cg.lineTo(px(0.50 + s * 0.275), py(0.98));
+    cg.moveTo(px(0.50 + s * 0.055), py(0.96));
+    cg.quadraticCurveTo(px(0.50 + s * 0.145), py(0.84), px(0.50 + s * 0.185), py(0.68));
+    cg.quadraticCurveTo(px(0.50 + s * 0.195), py(0.58), px(0.50 + s * 0.255), py(0.58));
+    cg.lineTo(px(0.50 + s * 0.285), py(0.98));
     cg.closePath();
     cg.fill();
-    // Side waist/oblique steel-grey compression flank sweeping neatly up toward ribs (matching 4f2f3ede.jpg!)
+    // Tapered steel-grey lower oblique rib flank
     cg.beginPath();
-    cg.moveTo(px(0.50 + s * 0.145), py(0.52));
-    cg.quadraticCurveTo(px(0.50 + s * 0.105), py(0.28), px(0.50 + s * 0.125), py(0.04));
-    cg.lineTo(px(0.50 + s * 0.265), py(0.04));
-    cg.lineTo(px(0.50 + s * 0.265), py(0.56));
+    cg.moveTo(px(0.50 + s * 0.148), py(0.50));
+    cg.quadraticCurveTo(px(0.50 + s * 0.115), py(0.28), px(0.50 + s * 0.125), py(0.02));
+    cg.lineTo(px(0.50 + s * 0.265), py(0.02));
+    cg.lineTo(px(0.50 + s * 0.265), py(0.52));
     cg.closePath();
     cg.fill();
-    // Crisp light-silver curved compression piping lines down ribs & waist (matching 4f2f3ede.jpg!)
+    // Clean solid light-silver compression piping down waist (zero chunky dashed stitches!)
     _stitchLine(cg, bg, [
-      [px(0.50 + s * 0.132), py(0.52)],
-      [px(0.50 + s * 0.095), py(0.28)],
-      [px(0.50 + s * 0.115), py(0.05)],
-    ], { col: pipeCol, width: 2.2 });
-    _stitchLine(cg, bg, [
-      [px(0.50 + s * 0.070), py(0.94)],
-      [px(0.50 + s * 0.160), py(0.74)],
-    ], { col: '#5C636E', width: 2.0 });
+      [px(0.50 + s * 0.144), py(0.50)],
+      [px(0.50 + s * 0.112), py(0.28)],
+      [px(0.50 + s * 0.122), py(0.03)],
+    ], { col: pipeCol, width: 2.0 });
   }
-  // Upper-back steel-grey compression yoke matching front raglan panels
-  cg.fillRect(0, py(0.96), px(0.26), py(0.66) - py(0.96));
-  cg.fillRect(px(0.74), py(0.96), px(0.26), py(0.66) - py(0.96));
+  // Upper-back steel-grey compression yoke
+  cg.fillRect(0, py(0.96), px(0.26), py(0.64) - py(0.96));
+  cg.fillRect(px(0.74), py(0.96), px(0.26), py(0.64) - py(0.96));
   cg.restore();
 
-  // Graphic underarm / waist / lower-chest ambient occlusion planes!
+  // Subtle underarm & hem shading
   for (const sU of [0.25, 0.75]) {
     const pitAO = cg.createRadialGradient(px(sU), py(0.76), 14, px(sU), py(0.76), 150);
-    pitAO.addColorStop(0, 'rgba(6,10,18,0.34)'); pitAO.addColorStop(1, 'rgba(6,10,18,0)');
+    pitAO.addColorStop(0, 'rgba(6,10,18,0.28)'); pitAO.addColorStop(1, 'rgba(6,10,18,0)');
     cg.fillStyle = pitAO; cg.fillRect(px(sU - 0.16), py(0.95), px(0.32), py(0.54) - py(0.95));
   }
-  const hemAO = cg.createLinearGradient(0, py(0.18), 0, py(0.0));
-  hemAO.addColorStop(0, 'rgba(6,10,18,0)'); hemAO.addColorStop(1, 'rgba(6,10,18,0.42)');
-  cg.fillStyle = hemAO; cg.fillRect(0, py(0.18), S, py(0.0) - py(0.18));
+  const hemAO = cg.createLinearGradient(0, py(0.16), 0, py(0.0));
+  hemAO.addColorStop(0, 'rgba(6,10,18,0)'); hemAO.addColorStop(1, 'rgba(6,10,18,0.34)');
+  cg.fillStyle = hemAO; cg.fillRect(0, py(0.16), S, py(0.0) - py(0.16));
 
-  // Ribbed crew-neck top-stitch collar shadow arc (subtle real garment top-stitching!)
-  cg.fillStyle = 'rgba(10,16,28,0.28)';
-  cg.fillRect(0, py(1.0), S, py(0.915) - py(1.0));
-  _stitchLine(cg, bg, [[0, py(0.935)], [S, py(0.935)]], { col: '#5B769B', width: 1.8, dash: [4, 4] });
-  _stitchLine(cg, bg, [[0, py(0.922)], [S, py(0.922)]], { col: '#4A6386', width: 1.4, dash: [4, 4] });
+  // Subtle crew-neck band & bottom hem
+  cg.fillStyle = 'rgba(14,18,24,0.34)';
+  cg.fillRect(0, py(1.0), S, py(0.925) - py(1.0));
 
-  // Bottom hem twin-needle stitch band
-  cg.fillStyle = 'rgba(10,16,28,0.22)'; cg.fillRect(0, py(0.068), S, py(0.0) - py(0.068));
-  _stitchLine(cg, bg, [[0, py(0.056)], [S, py(0.056)]], { col: '#607BA0', width: 2.0, dash: [5, 4] });
-  _stitchLine(cg, bg, [[0, py(0.040)], [S, py(0.040)]], { col: '#50698B', width: 1.6, dash: [5, 4] });
-
-  // Vertical side torso seams + curved raglan / armhole shoulder seams!
-  for (const sU of [0.25, 0.75]) {
-    _stitchLine(cg, bg, [[px(sU), py(0.78)], [px(sU), py(0.05)]], { col: '#5B7599', width: 2.2, dash: [6, 5] });
-    // Armhole raglan seam curves wrapping over shoulder!
-    const dSign = sU > 0.5 ? -1 : 1;
-    _stitchLine(cg, bg, [
-      [px(sU), py(0.74)],
-      [px(sU + dSign * 0.045), py(0.84)],
-      [px(sU + dSign * 0.065), py(0.96)],
-    ], { col: '#617BA0', width: 1.9, dash: [4, 4] });
-    _stitchLine(cg, bg, [
-      [px(sU), py(0.74)],
-      [px(sU - dSign * 0.045), py(0.84)],
-      [px(sU - dSign * 0.065), py(0.96)],
-    ], { col: '#617BA0', width: 1.9, dash: [4, 4] });
-  }
-
-  // Heroic Marvel pectoral plate planes & tension folds (FRONT: u=0.50 center!)
+  // Clean pectoral tension creases (71aa5045.jpg subtle athletic shirt folds)
   for (const s of [-1, 1]) {
-    // Under-pec comic cel shadow crescent
-    cg.fillStyle = 'rgba(8,12,22,0.34)';
+    cg.fillStyle = 'rgba(8,12,20,0.24)';
     cg.beginPath();
     cg.moveTo(px(0.50 + s * 0.014), py(0.62));
-    cg.quadraticCurveTo(px(0.50 + s * 0.088), py(0.545), px(0.50 + s * 0.175), py(0.64));
-    cg.lineTo(px(0.50 + s * 0.165), py(0.59));
-    cg.quadraticCurveTo(px(0.50 + s * 0.088), py(0.515), px(0.50 + s * 0.012), py(0.59));
+    cg.quadraticCurveTo(px(0.50 + s * 0.088), py(0.555), px(0.50 + s * 0.165), py(0.64));
+    cg.lineTo(px(0.50 + s * 0.155), py(0.60));
+    cg.quadraticCurveTo(px(0.50 + s * 0.088), py(0.525), px(0.50 + s * 0.012), py(0.59));
     cg.closePath();
     cg.fill();
-    _comicFold(cg, bg, px(0.50 + s * 0.016), py(0.608), px(0.50 + s * 0.088), py(0.556), px(0.50 + s * 0.172), py(0.635), { alpha: 0.48, w: 3.4, hiAlpha: 0.18 });
-    // Upper chest subtle cool fabric highlight wedge
-    cg.fillStyle = 'rgba(130,162,202,0.10)';
-    cg.beginPath();
-    cg.ellipse(px(0.50 + s * 0.085), py(0.73), 68, 42, s * -0.18, 0, Math.PI * 2);
-    cg.fill();
-    // Diagonal fabric pull creases radiating from armpit toward sternum / pec
-    _comicFold(cg, bg, px(0.50 + s * 0.215), py(0.72), px(0.50 + s * 0.165), py(0.69), px(0.50 + s * 0.125), py(0.66), { alpha: 0.36, w: 2.6, hiAlpha: 0.10 });
-    // Oblique / ribcage tension folds sweeping cleanly down toward waist!
-    _comicFold(cg, bg, px(0.50 + s * 0.210), py(0.46), px(0.50 + s * 0.130), py(0.41), px(0.50 + s * 0.075), py(0.35), { alpha: 0.34, w: 2.8, hiAlpha: 0.12 });
-    _comicFold(cg, bg, px(0.50 + s * 0.195), py(0.30), px(0.50 + s * 0.115), py(0.25), px(0.50 + s * 0.055), py(0.21), { alpha: 0.32, w: 2.6, hiAlpha: 0.10 });
-    _comicFold(cg, bg, px(0.50 + s * 0.175), py(0.16), px(0.50 + s * 0.110), py(0.13), px(0.50 + s * 0.045), py(0.11), { alpha: 0.28, w: 2.4, hiAlpha: 0.08 });
+    _comicFold(cg, bg, px(0.50 + s * 0.016), py(0.610), px(0.50 + s * 0.088), py(0.562), px(0.50 + s * 0.160), py(0.638), { alpha: 0.36, w: 2.8, hiAlpha: 0.12 });
+    _comicFold(cg, bg, px(0.50 + s * 0.125), py(0.32), px(0.50 + s * 0.065), py(0.28), px(0.50 + s * 0.018), py(0.25), { alpha: 0.24, w: 2.2, hiAlpha: 0.06 });
   }
-  // Center sternum valley fold
-  _comicFold(cg, bg, px(0.50), py(0.75), px(0.502), py(0.64), px(0.50), py(0.56), { alpha: 0.36, w: 2.6, hiAlpha: 0.08 });
-  // Faint ab-contour vertical drape creases
-  _comicFold(cg, bg, px(0.46), py(0.48), px(0.455), py(0.34), px(0.465), py(0.22), { alpha: 0.22, w: 2.2, hiAlpha: 0.08 });
-  _comicFold(cg, bg, px(0.54), py(0.48), px(0.545), py(0.34), px(0.535), py(0.22), { alpha: 0.22, w: 2.2, hiAlpha: 0.08 });
-
-  // Back Panel Detail (u near 0.0 and 1.0 — visible cleanly in Panel 04!)
-  _stitchLine(cg, bg, [[0, py(0.84)], [px(0.25), py(0.84)]], { col: '#4F6788', width: 2.0, dash: [6, 5] });
-  _stitchLine(cg, bg, [[px(0.75), py(0.84)], [S, py(0.84)]], { col: '#4F6788', width: 2.0, dash: [6, 5] });
-  // Central back spine crease & scapular tension lines
-  _comicFold(cg, bg, px(0.008), py(0.84), px(0.006), py(0.52), px(0.008), py(0.18), { alpha: 0.42, w: 3.0, hiAlpha: 0.12 });
-  _comicFold(cg, bg, px(0.992), py(0.84), px(0.994), py(0.52), px(0.992), py(0.18), { alpha: 0.42, w: 3.0, hiAlpha: 0.12 });
-  _comicFold(cg, bg, px(0.18), py(0.72), px(0.11), py(0.65), px(0.04), py(0.58), { alpha: 0.34, w: 2.8, hiAlpha: 0.12 });
-  _comicFold(cg, bg, px(0.82), py(0.72), px(0.89), py(0.65), px(0.96), py(0.58), { alpha: 0.34, w: 2.8, hiAlpha: 0.12 });
-  _comicFold(cg, bg, px(0.16), py(0.32), px(0.09), py(0.27), px(0.03), py(0.23), { alpha: 0.28, w: 2.4, hiAlpha: 0.08 });
-  _comicFold(cg, bg, px(0.84), py(0.32), px(0.91), py(0.27), px(0.97), py(0.23), { alpha: 0.28, w: 2.4, hiAlpha: 0.08 });
+  _comicFold(cg, bg, px(0.50), py(0.75), px(0.502), py(0.64), px(0.50), py(0.56), { alpha: 0.28, w: 2.2, hiAlpha: 0.06 });
+  _comicFold(cg, bg, px(0.18), py(0.70), px(0.11), py(0.64), px(0.04), py(0.58), { alpha: 0.28, w: 2.4, hiAlpha: 0.08 });
+  _comicFold(cg, bg, px(0.82), py(0.70), px(0.89), py(0.64), px(0.96), py(0.58), { alpha: 0.28, w: 2.4, hiAlpha: 0.08 });
 
   const out = _makeMaps(colCv, rghCv, bmpCv);
   texCache.set(k, out);
@@ -1964,18 +1899,18 @@ function buildBrowRibbonGeo(s) {
   const fIdx = (i, j) => i * H + j;
   for (let i = 0; i <= uSteps; i++) {
     const u = i / uSteps;
-    // Sharp confident masculine Stark brow ridge (matching 55ff7e01.jpg!)
-    const theta = s * lerp(0.068, 0.560, u);
+    // Sharp intense inward-sloped masculine Stark brows (exact 17bfe8b8.jpg angle!)
+    const theta = s * lerp(0.064, 0.555, u);
     const yMid = s > 0
-      ? (u < 0.68
-          ? lerp(0.1462, 0.1536, Math.pow(u / 0.68, 0.90))
-          : lerp(0.1536, 0.1490, (u - 0.68) / 0.32))
-      : (u < 0.68
-          ? lerp(0.1458, 0.1510, u / 0.68)
-          : lerp(0.1510, 0.1476, (u - 0.68) / 0.32));
-    const halfH = u < 0.68
-      ? lerp(0.0056, 0.0044, u / 0.68)
-      : lerp(0.0044, 0.0010, Math.pow((u - 0.68) / 0.32, 0.88));
+      ? (u < 0.64
+          ? lerp(0.1436, 0.1544, Math.pow(u / 0.64, 0.85))
+          : lerp(0.1544, 0.1488, (u - 0.64) / 0.36))
+      : (u < 0.64
+          ? lerp(0.1432, 0.1524, Math.pow(u / 0.64, 0.85))
+          : lerp(0.1524, 0.1476, (u - 0.64) / 0.36));
+    const halfH = u < 0.64
+      ? lerp(0.0060, 0.0046, u / 0.64)
+      : lerp(0.0046, 0.0010, Math.pow((u - 0.64) / 0.36, 0.88));
     const innerSkew = sstep(0.10, 0.0, u) * 0.016 * s;
     for (let j = 0; j <= vSteps; j++) {
       const v = j / vSteps;
@@ -2150,52 +2085,60 @@ function sculptedHairLock(points, widthFn, heightFn, tubularSegs = 28) {
   return geo;
 }
 
-// Build ONE cohesive low-profile sculpted athletic Stark haircut (tapered sides, spiky forward bangs, NO tall Elvis dome!)
+// Build cohesive sculpted athletic Stark haircut with visible spiky top & asymmetrical bangs fringe (17bfe8b8.jpg + 71aa5045.jpg!)
 function buildCohesivePompadourGeo() {
-  const k = 'tony-stark-crop-solid-v7';
+  const k = 'tony-stark-crop-solid-v8';
   if (geoCache.has(k)) return geoCache.get(k);
 
   const geo = mesh((p) => {
     const x = p[0], y = p[1], z = p[2];
     const ax = Math.abs(x);
 
-    // Sleek fitted cranial cap + athletic low crown (matching 55ff7e01.jpg & 8632730b.jpg!)
-    let d = ellipsoid(p, [0, 0.178, -0.012], [0.092, 0.092, 0.104]);
-    d = smin(d, ellipsoid(p, [0.000, 0.228, 0.004], [0.076, 0.036, 0.074]), 0.026);
-    d = smin(d, ellipsoid(p, [0.032, 0.226, 0.000], [0.056, 0.034, 0.068]), 0.024);
-    d = smin(d, ellipsoid(p, [-0.032, 0.224, 0.002], [0.054, 0.034, 0.066]), 0.024);
-    d = smin(d, ellipsoid(p, [0.000, 0.214, 0.046], [0.068, 0.026, 0.036]), 0.022);
+    // Compact fitted cranial cap + sculpted center spiky crown peak (matches 71aa5045.jpg!)
+    let d = ellipsoid(p, [0, 0.174, -0.012], [0.092, 0.086, 0.104]);
+    d = smin(d, ellipsoid(p, [0.000, 0.224, 0.002], [0.068, 0.036, 0.072]), 0.024);
+    d = smin(d, ellipsoid(p, [0.028, 0.220, 0.000], [0.052, 0.030, 0.066]), 0.022);
+    d = smin(d, ellipsoid(p, [-0.028, 0.218, 0.002], [0.052, 0.030, 0.066]), 0.022);
     // Clean tapered temple hair flowing into angular sideburns
     for (const s of [-1, 1]) {
-      d = smin(d, ellipsoid(p, [s * 0.079, 0.172, 0.008], [0.017, 0.044, 0.040]), 0.018);
-      d = smin(d, capsule(p, [s * 0.078, 0.168, 0.018], [s * 0.076, 0.118, 0.012], 0.010, 0.005), 0.012);
+      d = smin(d, ellipsoid(p, [s * 0.079, 0.168, 0.008], [0.017, 0.042, 0.040]), 0.018);
+      d = smin(d, capsule(p, [s * 0.078, 0.164, 0.018], [s * 0.076, 0.114, 0.012], 0.010, 0.005), 0.012);
     }
     // Smooth occipital back taper into nape
-    d = smin(d, ellipsoid(p, [0, 0.146, -0.064], [0.082, 0.062, 0.052]), 0.024);
+    d = smin(d, ellipsoid(p, [0, 0.144, -0.064], [0.082, 0.060, 0.052]), 0.024);
 
-    // Subtle sculpted forward-swept strand grooves across crown & fringe
-    const frontCrown = sstep(0.188, 0.218, y) * sstep(-0.07, 0.07, z + 0.02);
+    // Subtle sculpted forward-swept strand grooves across crown
+    const frontCrown = sstep(0.184, 0.214, y) * sstep(-0.07, 0.07, z + 0.02);
     const waveCoord = (x * 64 + z * 24 - y * 16) + Math.sin(z * 16 + x * 14) * 0.8;
-    d += 0.0036 * Math.pow(Math.abs(Math.sin(waveCoord * 0.90)), 1.45) * frontCrown;
-    const sideMask = sstep(0.064, 0.082, ax) * sstep(0.140, 0.218, y) * (1 - sstep(0.228, 0.256, y));
+    d += 0.0034 * Math.pow(Math.abs(Math.sin(waveCoord * 0.90)), 1.45) * frontCrown;
+    const sideMask = sstep(0.064, 0.082, ax) * sstep(0.136, 0.212, y) * (1 - sstep(0.222, 0.250, y));
     d += 0.0018 * Math.pow(Math.sin(y * 80 + z * 26), 2.0) * sideMask;
 
-    // Sharp angular spiky bangs fringe over forehead (exact 4e575d07.jpg!)
+    // Clean masculine forehead hairline
     const frontMask = sstep(0.010, 0.056, z);
-    const templeDrop = sstep(0.064, 0.080, ax) * 0.044 + sstep(0.080, 0.096, ax) * 0.036;
-    const saw = Math.abs((((x * 36 + 0.65) % 2) + 2) % 2 - 1);
-    const bangTeeth = (1 - saw) * 0.0125 * (1 - sstep(0.054, 0.072, ax));
-    const backNapeY = 0.084 + 0.114 * sstep(-0.064, 0.054, z);
-    const frontLineY = 0.197 - templeDrop * frontMask - bangTeeth * frontMask;
+    const templeDrop = sstep(0.062, 0.080, ax) * 0.046 + sstep(0.080, 0.096, ax) * 0.036;
+    const backNapeY = 0.084 + 0.110 * sstep(-0.064, 0.054, z);
+    const frontLineY = 0.194 - templeDrop * frontMask;
     const hairlineY = lerp(backNapeY, frontLineY, frontMask);
-    d = smax(d, -(y - hairlineY), 0.0075);
+    d = smax(d, -(y - hairlineY), 0.0070);
+
+    // Sculpted overhanging asymmetric spiky fringe locks on forehead (clearly visible in 17bfe8b8.jpg!)
+    const bangs = [
+      [-0.036, 0.198, 0.076, -0.044, 0.174, 0.088, 0.013, 0.002],
+      [-0.008, 0.200, 0.080, -0.016, 0.170, 0.092, 0.014, 0.002],
+      [ 0.020, 0.199, 0.079,  0.014, 0.171, 0.091, 0.014, 0.002],
+      [ 0.046, 0.196, 0.072,  0.050, 0.176, 0.082, 0.012, 0.002],
+    ];
+    for (const [x0, y0, z0, x1, y1, z1, r0, r1] of bangs) {
+      d = smin(d, capsule(p, [x0, y0, z0], [x1, y1, z1], r0, r1), 0.005);
+    }
 
     // Clean cutouts behind/around both sculpted ears
     for (const s of [-1, 1]) {
-      d = ssub(d, ellipsoid(p, [s * 0.095, 0.130, -0.010], [0.029, 0.044, 0.030]), 0.0075);
+      d = ssub(d, ellipsoid(p, [s * 0.095, 0.128, -0.010], [0.029, 0.044, 0.030]), 0.0075);
     }
     return d;
-  }, [[-0.124, 0.068, -0.140], [0.124, 0.278, 0.126]], 0.0034, null, { smooth: 2 });
+  }, [[-0.124, 0.068, -0.140], [0.124, 0.268, 0.126]], 0.0032, null, { smooth: 2 });
 
   const pArr = geo.getAttribute('position').array;
   const nV = pArr.length / 3;
@@ -2310,16 +2253,17 @@ function buildLidCreaseGeo(s, { R = 0.0268, hw = 0.0184, openY = 0.0052, segs = 
 // ─────────────────────────── Athletic Body SDF Definitions ───────────────────────────
 function torsoShirtSDF(p) {
   const x = p[0], y = p[1], z = p[2];
-  let d = ellipsoid(p, [0, 0.356, 0.002], [0.194, 0.144, 0.118]);
-  d = smin(d, ellipsoid(p, [0, 0.215, 0.004], [0.154, 0.130, 0.104]), 0.075);
-  d = smin(d, ellipsoid(p, [0, 0.092, 0.004], [0.142, 0.104, 0.098]), 0.068);
-  d = smin(d, ellipsoid(p, [0, 0.022, 0.002], [0.146, 0.062, 0.098]), 0.056);
-  for (const s of [-1, 1]) {
-    d = smin(d, capsule(p, [s * 0.054, 0.514, -0.012], [s * 0.194, 0.436, -0.006], 0.048, 0.054), 0.052);
-    d = smin(d, ellipsoid(p, [s * 0.084, 0.362, 0.044], [0.096, 0.068, 0.080]), 0.052);
-    d = smin(d, capsule(p, [s * 0.160, 0.398, -0.028], [s * 0.104, 0.148, -0.022], 0.064, 0.046), 0.056);
-    d = smin(d, capsule(p, [s * 0.060, 0.468, 0.022], [s * 0.192, 0.432, 0.002], 0.038, 0.048), 0.048);
-  }
+    // Heroic broad-shouldered V-taper torso matching 71aa5045.jpg
+    let d = ellipsoid(p, [0, 0.362, 0.002], [0.214, 0.144, 0.118]);
+    d = smin(d, ellipsoid(p, [0, 0.215, 0.004], [0.156, 0.130, 0.102]), 0.075);
+    d = smin(d, ellipsoid(p, [0, 0.092, 0.004], [0.138, 0.104, 0.096]), 0.068);
+    d = smin(d, ellipsoid(p, [0, 0.022, 0.002], [0.142, 0.062, 0.096]), 0.056);
+    for (const s of [-1, 1]) {
+      d = smin(d, capsule(p, [s * 0.054, 0.514, -0.012], [s * 0.210, 0.438, -0.006], 0.048, 0.056), 0.052);
+      d = smin(d, ellipsoid(p, [s * 0.088, 0.366, 0.044], [0.102, 0.068, 0.080]), 0.052);
+      d = smin(d, capsule(p, [s * 0.168, 0.402, -0.028], [s * 0.104, 0.148, -0.022], 0.066, 0.044), 0.056);
+      d = smin(d, capsule(p, [s * 0.060, 0.468, 0.022], [s * 0.208, 0.436, 0.002], 0.038, 0.050), 0.048);
+    }
   d = ssub(d, capsule(p, [0, 0.10, -0.138], [0, 0.41, -0.136], 0.022, 0.018), 0.026);
   d = ssub(d, ellipsoid(p, [0, 0.524, 0.052], [0.068, 0.050, 0.060]), 0.018);
   d = smax(d, -(y - 0.004), 0.014);
@@ -3125,9 +3069,9 @@ export class Human {
       this.spine.add(this.emblemGroup);
     }
 
-    // ── Head: High-Res Parametric Anatomical Mesh + 1024x1024 UV Face Map (Heroic 8-head proportion matching 8632730b.jpg!) ──
-    this.head = G(this.spine, [0, 0.540, 0]);
-    this.head.scale.setScalar(1.01);
+    // ── Head: High-Res Parametric Anatomical Mesh + 1024x1024 UV Face Map (Heroic 7.8-head proportion matching 71aa5045.jpg!) ──
+    this.head = G(this.spine, [0, 0.542, 0]);
+    this.head.scale.setScalar(0.96);
     this.headMesh = add(
       this.head,
       buildParametricHeadGeo(face, 160, 104),
@@ -3324,8 +3268,8 @@ export class Human {
       const teethMat = new THREE.MeshPhysicalMaterial({ color: TONY_PALETTE.teeth, roughness: 0.48, clearcoat: 0.04, emissive: '#000000', emissiveIntensity: 0.0, side: THREE.DoubleSide });
       const lowTeethMat = new THREE.MeshPhysicalMaterial({ color: TONY_PALETTE.teethLow, roughness: 0.52, clearcoat: 0.0, side: THREE.DoubleSide });
       const tongueMat = new THREE.MeshPhysicalMaterial({ color: TONY_PALETTE.tongue, roughness: 0.72, clearcoat: 0.0, emissive: '#000000', emissiveIntensity: 0.0 });
-      const lipUpMat = applyArcaneCelRamp(new THREE.MeshPhysicalMaterial({ color: '#BD8D6E', roughness: 0.78, specularIntensity: 0.05, clearcoat: 0.0, envMapIntensity: 0.12 }), { shadowTint: '#94684C', warmRim: '#D6AA88', coolRim: '#627A92', rimStr: 0.05, specScale: 0.05, inkCol: '#24140E', inkStr: 0.36, cacheKey: 'marvel-lip-v7' });
-      const lipLoMat = applyArcaneCelRamp(new THREE.MeshPhysicalMaterial({ color: '#C69778', roughness: 0.74, specularIntensity: 0.05, clearcoat: 0.0, envMapIntensity: 0.12 }), { shadowTint: '#94684C', warmRim: '#D6AA88', coolRim: '#627A92', rimStr: 0.05, specScale: 0.05, inkCol: '#24140E', inkStr: 0.36, cacheKey: 'marvel-lip-v7' });
+      const lipUpMat = applyArcaneCelRamp(new THREE.MeshPhysicalMaterial({ color: '#C69974', roughness: 0.80, specularIntensity: 0.04, clearcoat: 0.0, envMapIntensity: 0.12 }), { shadowTint: '#9C7254', warmRim: '#D8B08C', coolRim: '#627A92', rimStr: 0.04, specScale: 0.04, inkCol: '#24140E', inkStr: 0.24, cacheKey: 'marvel-lip-v8' });
+      const lipLoMat = applyArcaneCelRamp(new THREE.MeshPhysicalMaterial({ color: '#C99C78', roughness: 0.78, specularIntensity: 0.04, clearcoat: 0.0, envMapIntensity: 0.12 }), { shadowTint: '#9C7254', warmRim: '#D8B08C', coolRim: '#627A92', rimStr: 0.04, specScale: 0.04, inkCol: '#24140E', inkStr: 0.24, cacheKey: 'marvel-lip-v8' });
       const lipSeamMat = new THREE.MeshBasicMaterial({ color: '#381610' });
 
       const rMouthArc = 0.025;
@@ -3397,7 +3341,7 @@ export class Human {
     this.hands = {};
     for (const s of [-1, 1]) {
       const k = s < 0 ? 'L' : 'R';
-      const sh = G(this.spine, [s * 0.194, 0.434, -0.004]);
+      const sh = G(this.spine, [s * 0.212, 0.438, -0.004]);
 
       add(
         sh,
@@ -3543,23 +3487,16 @@ export class Human {
       add(
         kn,
         applySeamSafeCylUV(
-          sculpt(`tony-shin-v5-${s}`, (p) => {
-            let d = capsule(p, [0, 0.024, 0], [0, -0.352, -0.004], 0.056, 0.049);
+          sculpt(`tony-shin-v6-${s}`, (p) => {
+            let d = capsule(p, [0, 0.024, 0], [0, -0.392, -0.004], 0.056, 0.051);
             d = smin(d, ellipsoid(p, [s * 0.002, -0.118, -0.014], [0.056, 0.098, 0.058]), 0.040);
-            return smax(d, -(p[1] + 0.365), 0.010);
-          }, [[-0.092, -0.39, -0.098], [0.092, 0.095, 0.090]], 0.0068, null, { smooth: 2 }),
-          -0.365, 0.056
+            return smax(d, -(p[1] + 0.402), 0.009);
+          }, [[-0.092, -0.41, -0.098], [0.092, 0.095, 0.090]], 0.0068, null, { smooth: 2 }),
+          -0.402, 0.056
         ),
         this._shinMats[String(s)],
         { body: true }
       );
-      const pCuff = add(
-        kn,
-        new THREE.TorusGeometry(0.050, 0.0060, 8, 28),
-        this.pantsTrimMat,
-        { pos: [0, -0.352, -0.004], cast: false, decor: true }
-      );
-      pCuff.rotation.x = Math.PI / 2;
 
       const shinBones = new THREE.Group();
       const patella = new THREE.Mesh(new THREE.SphereGeometry(0.018, 12, 10), this.xrayBoneMat);
@@ -3617,7 +3554,7 @@ export class Human {
       add(
         kn,
         applyShoeUV(
-          sculpt('tony-shoe-midsole', (p) => {
+          sculpt('tony-shoe-midsole-v2', (p) => {
             let d = ellipsoid(p, [0, -0.434, 0.046], [0.057, 0.020, 0.114]);
             d = smax(d, -(p[1] + 0.448), 0.003);
             d = smax(d, p[1] + 0.418, 0.003);
@@ -3625,7 +3562,7 @@ export class Human {
           }, [[-0.075, -0.460, -0.08], [0.075, -0.405, 0.175]], 0.0055),
           { zMin: -0.070, zMax: 0.162, yMin: -0.449, yMax: -0.418 }
         ),
-        this.soleMat,
+        this.outsoleMat,
         { body: true }
       );
       add(
@@ -3639,15 +3576,6 @@ export class Human {
         this.outsoleMat,
         { body: true }
       );
-      for (const [ly, lz, lw] of [[-0.365, 0.068, 0.044], [-0.379, 0.094, 0.040]]) {
-        const tick = add(
-          kn,
-          new THREE.CapsuleGeometry(0.0050, lw, 4, 8),
-          this.cyanLaceMat,
-          { pos: [0, ly, lz], cast: false, decor: true }
-        );
-        tick.rotation.z = Math.PI / 2;
-      }
 
       this.leg[k] = { hip, kn };
     }
