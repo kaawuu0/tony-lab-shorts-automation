@@ -24,12 +24,67 @@ FILES = {
     'voices-v1.0.bin': 'https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin',
 }
 GOOD = {
-    'am_michael': 'US male, steady explainer (default)', 'am_puck': 'US male, lively, playful', 'am_fenrir': 'US male, deeper',
-    'am_onyx': 'US male, low', 'af_heart': 'US female, warm (best overall)', 'af_bella': 'US female, bright',
+    '0.75*am_onyx+0.25*am_echo': 'US male, deep velvety studio baritone blend (The Tony Lab default)',
+    'am_onyx': 'US male, ultra-low authoritative baritone (~90 Hz)',
+    'am_echo': 'US male, warm resonant baritone',
+    'am_fenrir': 'US male, deeper cinematic',
+    'am_adam': 'US male, classic steady narrator',
+    'am_michael': 'US male, lighter mid explainer',
+    'am_puck': 'US male, lively, playful',
+    'af_heart': 'US female, warm (best overall)', 'af_bella': 'US female, bright',
     'af_nicole': 'US female, soft and close', 'bm_george': 'UK male, documentary', 'bm_fable': 'UK male, storyteller',
     'bf_emma': 'UK female, calm',
 }
+VOICE_ALIASES = {
+    'tony_deep': '0.75*am_onyx+0.25*am_echo',
+    'deep_male': '0.75*am_onyx+0.25*am_echo',
+}
+DEFAULT_VOICE = '0.75*am_onyx+0.25*am_echo'
 SR = 24000
+
+
+def parse_voice_spec(voice_spec: str) -> list[tuple[float, str]]:
+    """Parse `'0.75*am_onyx+0.25*am_echo'` or `'am_onyx'` into normalized `(weight, voice_id)` pairs."""
+    raw = VOICE_ALIASES.get(str(voice_spec or '').strip().lower(), str(voice_spec or '').strip())
+    if not raw:
+        return [(1.0, 'am_onyx')]
+    if '+' not in raw and '*' not in raw:
+        return [(1.0, raw)]
+    pairs: list[tuple[float, str]] = []
+    for part in raw.split('+'):
+        part = part.strip()
+        if not part:
+            continue
+        if '*' in part:
+            w_str, name = part.split('*', 1)
+            try:
+                w = max(0.0, float(w_str.strip()))
+            except ValueError:
+                w = 1.0
+            vname = name.strip()
+        else:
+            w, vname = 1.0, part
+        if vname and w > 0:
+            pairs.append((w, vname))
+    total = sum(w for w, _ in pairs)
+    if total <= 0 or not pairs:
+        return [(1.0, 'am_onyx')]
+    return [(w / total, n) for w, n in pairs]
+
+
+def resolve_voice_style(kokoro_obj, voice_spec: str):
+    """Resolve a single voice name or weighted blend spec into a Kokoro style vector (falling back cleanly)."""
+    parts = parse_voice_spec(voice_spec)
+    if len(parts) == 1:
+        return parts[0][1]
+    blended = None
+    for weight, vname in parts:
+        try:
+            vec = np.asarray(kokoro_obj.get_voice_style(vname), dtype=np.float32)
+            blended = vec * float(weight) if blended is None else (blended + vec * float(weight))
+        except Exception:
+            continue
+    return blended if blended is not None else parts[0][1]
 
 
 def ensure_models():
@@ -81,10 +136,12 @@ def main():
     if not a.project: ap.error('project folder missing')
     from kokoro_onnx import Kokoro
     P = Path(a.project); S = json.loads((P / 'script.json').read_text())
-    voice = a.voice or S.get('voice', 'am_michael'); speed = a.speed or S.get('speed', 1.0)
+    voice = a.voice or S.get('voice', DEFAULT_VOICE); speed = a.speed or S.get('speed', 1.04)
     k = Kokoro(str(KDIR / 'kokoro-v1.0.onnx'), str(KDIR / 'voices-v1.0.bin'))
-    lang = 'en-gb' if voice.startswith('b') else 'en-us'
-    say = lambda text, sp=speed: trim(np.asarray(k.create(text, voice=voice, speed=float(sp), lang=lang)[0], dtype=np.float64))
+    style_obj = resolve_voice_style(k, voice)
+    lead_v = parse_voice_spec(voice)[0][1]
+    lang = 'en-gb' if lead_v.startswith('b') else 'en-us'
+    say = lambda text, sp=speed: trim(np.asarray(k.create(text, voice=style_obj, speed=float(sp), lang=lang)[0], dtype=np.float64))
     # group lines into sentences; split if explicit per-line speed overrides differ
     groups, cur = [], []
     for i, ln in enumerate(S['lines']):

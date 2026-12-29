@@ -53,12 +53,13 @@ def _asymmetric_envelope(abs_sig: np.ndarray, attack_ms: float, release_ms: floa
 
 
 def master_voice(v: np.ndarray) -> np.ndarray:
-    """Broadcast condenser voice chain: 80Hz HPF, warmth/presence/air EQ, de-esser, asymmetric 2.6:1 compressor."""
-    x = hp(v, 80, o=2)
-    warmth = bp(x, 115, 220, o=1) * 0.23
-    presence = bp(x, 2200, 4400, o=1) * 0.31
-    air = hp(x, 9500, o=1) * 0.18
-    x = x + warmth + presence + air
+    """Broadcast deep-baritone studio condenser chain: 62Hz HPF, chest warmth/clarity EQ, subtle tube body, de-esser, 2.6:1 RMS compressor."""
+    x = hp(v, 62, o=2)
+    warmth = bp(x, 85, 185, o=1) * 0.34
+    mud_cut = bp(x, 340, 580, o=1) * 0.14
+    presence = bp(x, 2400, 4500, o=1) * 0.25
+    air = hp(x, 9500, o=1) * 0.14
+    x = np.tanh((x + warmth - mud_cut + presence + air) * 1.08) / 1.08
 
     # Dynamic de-esser on 6-9.5 kHz sibilance band
     sib = bp(x, 6000, 9500, o=2)

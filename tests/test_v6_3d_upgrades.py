@@ -540,6 +540,41 @@ class TestV6ThreeJSQAAndFallback(unittest.TestCase):
             self.assertTrue(lbls)
             self.assertLess(lbls[0]["x"], 760)
 
+    def test_deep_baritone_voice_blend_and_warm_mastering(self) -> None:
+        import importlib.util
+
+        voice_py = ROOT / ".agents" / "skills" / "faceless-shorts" / "scripts" / "voice.py"
+        spec = importlib.util.spec_from_file_location("fs_voice_mod", str(voice_py))
+        self.assertIsNotNone(spec)
+        vmod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(vmod)
+
+        self.assertEqual(vmod.DEFAULT_VOICE, "0.75*am_onyx+0.25*am_echo")
+        self.assertEqual(vmod.parse_voice_spec("tony_deep"), [(0.75, "am_onyx"), (0.25, "am_echo")])
+        self.assertEqual(vmod.parse_voice_spec("am_onyx"), [(1.0, "am_onyx")])
+
+        class FakeKokoro:
+            def get_voice_style(self, name: str):
+                return np.full((1, 4), 2.0 if name == "am_onyx" else 6.0, dtype=np.float32)
+
+        blended = vmod.resolve_voice_style(FakeKokoro(), "0.75*am_onyx+0.25*am_echo")
+        self.assertTrue(np.allclose(blended, 3.0), msg=f"Unexpected blend vector: {blended}")
+
+        mix_dd_py = ROOT / ".agents" / "skills" / "faceless-shorts" / "styles" / "deep-dive" / "example" / "tools" / "mix.py"
+        mspec = importlib.util.spec_from_file_location("dd_mix_mod", str(mix_dd_py))
+        mmod = importlib.util.module_from_spec(mspec)
+        mspec.loader.exec_module(mmod)
+
+        # Synthetic 93 Hz baritone chest voice + harmonics -> verify finite output & -16.2 dBFS RMS
+        sr = mmod.SR
+        t = np.arange(int(1.5 * sr)) / sr
+        sig = 0.25 * (np.sin(2 * np.pi * 93.0 * t) + 0.55 * np.sin(2 * np.pi * 186.0 * t) + 0.2 * np.sin(2 * np.pi * 2400.0 * t))
+        st = np.stack([sig, sig], axis=1)
+        out = mmod.master_voice(st)
+        self.assertTrue(np.isfinite(out).all())
+        rms_db = 20.0 * np.log10(float(np.sqrt(np.mean(out ** 2))) + 1e-12)
+        self.assertAlmostEqual(rms_db, -16.2, places=1)
+
 
 if __name__ == "__main__":
     unittest.main()

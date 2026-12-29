@@ -20,7 +20,7 @@ Real 3D, rendered in the browser with three.js: sculpted host **Tony** in a slee
 - Captions: sentence case, 1-3 words, white with a dark outline, one yellow highlight (`src/core/captions.js`, bottom band). Labels: dark pills with leader line (`K2D.label()`), facts as pills (`K2D.pill()`), `K2D.warning()` for danger (`s <= 1.2`).
 
 ## 2. Format & Channel Pillars (`branding/channel_profile.json`)
-- **9:16 Shorts:** 1080×1920, 24 fps, 30-45 s. **16:9 Cinema:** 1920×1080, 24 fps, multi-chapter (~40 s/chapter). Narration `am_michael`, conversational US English, "What happens if…?" zero-filler pacing.
+- **9:16 Shorts:** 1080×1920, 24 fps, 30-45 s. **16:9 Cinema:** 1920×1080, 24 fps, multi-chapter (~40 s/chapter). Deep baritone narration `0.75*am_onyx+0.25*am_echo` (`speed: 1.04`), conversational US English, "What happens if…?" zero-filler pacing.
 - **4 Core Content Pillars:**
   1. What Happens If (Physics, Space & Extreme Scenarios)
   2. Human Body & Everyday Science Mysteries

@@ -770,8 +770,8 @@ def write_script(topic_info: dict[str, Any]) -> dict[str, Any]:
     style_doc = (SKILL_DIR / "styles" / style / "STYLE.md").read_text(encoding="utf-8")
     ex_script = (SKILL_DIR / "styles" / style / "example" / "script.json").read_text(encoding="utf-8")
 
-    voice_default = "am_michael"
-    speed_default = 1.09
+    voice_default = "0.75*am_onyx+0.25*am_echo"
+    speed_default = 1.04
     music_default = topic_info.get("music_mood") if topic_info.get("music_mood") in ALLOWED_MUSIC else "bed"
     best_hook = _draft_best_line0_hook(topic_info)
     locked_hook_note = (
