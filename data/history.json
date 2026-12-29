@@ -424,6 +424,50 @@
         "NASA History Office",
         "The Wilson Center Digital Archive"
       ]
+    },
+    {
+      "schema_version": 2,
+      "format": "short",
+      "topic": "Superfluid Helium's Gravity Defiance",
+      "title": "How Superfluid Helium Escapes Containers",
+      "style": "deep-dive",
+      "music_mood": "pulse",
+      "video_id": "S5itWiU9gFY",
+      "url": "https://www.youtube.com/shorts/S5itWiU9gFY",
+      "privacy": "scheduled",
+      "publish_at": "2026-12-30T20:00:00Z",
+      "published_at": "2026-12-29T21:45:29.693113+00:00",
+      "metrics": {
+        "duration_sec": 30.54,
+        "lufs": -14.09,
+        "true_peak_dbtp": -1.81,
+        "lra_lu": 2.1,
+        "qa_gate_passed": true,
+        "vision_qa_ok": false,
+        "vision_qa_score": 6,
+        "hook_score": 39,
+        "hook_formula": "The Question",
+        "title_score": 100,
+        "render_wall_sec": 2222.6,
+        "props_used": [],
+        "ai_calls": {
+          "gemini_ok": 11,
+          "gemini_err": 17,
+          "nvidia_ok": 2,
+          "nvidia_err": 0,
+          "models_used": [
+            "gemini/gemini-3-flash-preview",
+            "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
+            "gemini/gemini-3.5-flash",
+            "gemini/gemini-3.5-flash-lite",
+            "gemini/gemini-flash-latest"
+          ]
+        }
+      },
+      "sources": [
+        "Scientific American, 'Superfluids and Absolute Zero' (Helium-4 transition below 2.17 Kelvin to superfluid state)",
+        "Britannica, 'Liquid Helium Properties and Rollin Film Effect' (Zero viscosity, thermal conductivity, capillary creep)"
+      ]
     }
   ],
   "pruned_video_ids": [
