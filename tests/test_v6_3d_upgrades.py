@@ -486,11 +486,17 @@ class TestV6ThreeJSQAAndFallback(unittest.TestCase):
           quadraticCurveTo() {}, bezierCurveTo() {}, fill() {}, stroke() {}, save() {}, restore() {},
         };
         globalThis.document = { createElement: () => ({ width: 256, height: 256, getContext: () => dummyCtx }) };
-        const { aerospaceCraft, shockwaveBlast, cutawayChamber, submarineRig } = await import('./src/core/props3d.js');
+        const { aerospaceCraft, shockwaveBlast, cutawayChamber, submarineRig, studioPlinth, monochromeDiorama } = await import('./src/core/props3d.js');
         const { camera, camSweep } = await import('./src/core/engine.js');
+        const K2D = await import('./src/core/look2d.js');
         const c = camera(30);
+        c.updateMatrixWorld();
         camSweep(c, [0.4, 1.5, 2.5], [0.1, 1.3, 2.1], [0, 1.2, 0], [0, 1.2, 0], 0.5, { shakeAmp: 0.01, t: 1.2 });
         if (!Number.isFinite(c.position.x)) throw new Error('bad cam');
+        K2D.callout3d(c, [0, 1.2, 0], 'TEST NODE');
+        const mockE = { envMap: null, setEnvMood: () => null };
+        studioPlinth(mockE).update(1.2);
+        monochromeDiorama(mockE).update(1.2);
         for (const k of ['satellite', 'capsule', 'aircraft', 'rocket']) {
           const r = aerospaceCraft(k);
           r.update(1.2, 0.7);

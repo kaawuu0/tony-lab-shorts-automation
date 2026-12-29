@@ -1,6 +1,6 @@
 // Deep Dive V6 2D HUD & Overlay Layer (drawn crisp over the 3D WebGL frame).
 // Includes labels, pills, reference top stage HUD (Ref 2 P1..P5 style), glossy 3D overlays, media/circle insets & @handle.
-import { ctx, W, H, clamp, fin, safeColor, cleanText, rr, circle, ell, glow, softShadow, TAU } from './lib.js';
+import { ctx, W, H, IS_WIDE, clamp, fin, safeColor, cleanText, rr, circle, ell, glow, softShadow, TAU } from './lib.js';
 
 export const CAPLOOK = { size: 112, y: 1470, maxW: 880, fg: '#FFFFFF', hi: '#FFD43B', stroke: '#0D1017' };
 
@@ -279,9 +279,10 @@ export function handleBadge(text = '@thetonylab', x = 34, y = 46, alpha = 0.85) 
 
 /** Project a 3D world position `[x, y, z]` to screen space and draw a crisp Zack D.-style leader callout clamped inside SAFE margins. */
 export function callout3d(cam, worldPos, text, opts = {}) {
+  const o = opts || {};
   const lbl = cleanText(text);
   if (!ctx || !cam || !lbl || !worldPos) return;
-  const sc = fin(opts.scale, 1), al = fin(opts.alpha, 1);
+  const sc = fin(o.scale, 1), al = fin(o.alpha, 1);
   if (sc <= 0.01 || al <= 0.01) return;
   const v = Array.isArray(worldPos)
     ? { x: fin(worldPos[0]), y: fin(worldPos[1]), z: fin(worldPos[2]) }
@@ -301,10 +302,10 @@ export function callout3d(cam, worldPos, text, opts = {}) {
   const sx = clamp(((cx / cw) * 0.5 + 0.5) * W, 54, W - 54);
   const maxSafeY = IS_WIDE ? 770 : 1160;
   const sy = clamp((-(cy / cw) * 0.5 + 0.5) * H, 130, maxSafeY);
-  const col = safeColor(opts.color, '#4FD1E8');
-  const ox = opts.ox != null ? fin(opts.ox) : (sx > W * 0.54 ? -150 : 150);
-  const oy = opts.oy != null ? fin(opts.oy) : (sy < 320 ? 90 : -95);
-  const sz = clamp(fin(opts.size, IS_WIDE ? 28 : 30), 20, 44);
+  const col = safeColor(o.color, '#4FD1E8');
+  const ox = o.ox != null ? fin(o.ox) : (sx > W * 0.54 ? -150 : 150);
+  const oy = o.oy != null ? fin(o.oy) : (sy < 320 ? 90 : -95);
+  const sz = clamp(fin(o.size, IS_WIDE ? 28 : 30), 20, 44);
   ctx.save(); ctx.globalAlpha *= clamp(al);
   ctx.font = `900 ${sz}px Inter, sans-serif`;
   const bw = Math.min(W * 0.44, ctx.measureText(lbl).width + sz * 1.1);
@@ -316,7 +317,7 @@ export function callout3d(cam, worldPos, text, opts = {}) {
   circle(sx, sy, 8, '#FFFFFF'); circle(sx, sy, 5, col);
   softShadow(0, 6, 14, 'rgba(0,0,0,0.52)', () => {
     rr(tx - bw * 0.5, ty - bh * 0.5, bw, bh, bh * 0.46);
-    ctx.fillStyle = safeColor(opts.bg, 'rgba(10, 16, 28, 0.88)'); ctx.fill();
+    ctx.fillStyle = safeColor(o.bg, 'rgba(10, 16, 28, 0.88)'); ctx.fill();
   });
   rr(tx - bw * 0.5, ty - bh * 0.5, bw, bh, bh * 0.46);
   ctx.lineWidth = 2.5; ctx.strokeStyle = col; ctx.stroke();

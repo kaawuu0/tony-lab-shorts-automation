@@ -593,7 +593,7 @@ export function studioPlinth(E, { color = '#101D30', floorPreset = 'labFloor', b
     shadowBox: 3.2, target: [0, 1.0, 0],
   });
 
-  return { scene, ped, beam, rim };
+  return { scene, ped, beam, rim, update() {} };
 }
 
 /**
@@ -653,7 +653,7 @@ export function monochromeDiorama(E, { focusCol = '#C8522E', secondCol = '#3B8EA
     sky: '#84B0D6', ground: '#1C2C40', hemiI: 0.76,
     shadowBox: 3.2, target: [0, 0.6, 0],
   });
-  return { scene, heroTile, secTile };
+  return { scene, heroTile, secTile, update() {} };
 }
 
 // ── Precision CT Gantry Degree-Tick Bezel Face Texture ──
