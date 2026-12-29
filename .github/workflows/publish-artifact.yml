@@ -1,0 +1,124 @@
+name: Publish Rendered Short Artifact
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "GitHub Actions run ID containing the rendered Short artifact (e.g. 52517144389)"
+        required: true
+        type: string
+      artifact_name:
+        description: "Optional exact artifact name (e.g. tony-lab-short-47)"
+        required: false
+        default: ""
+        type: string
+      privacy_status:
+        description: "YouTube upload privacy"
+        required: false
+        default: "public"
+        type: choice
+        options:
+          - public
+          - unlisted
+          - private
+      publish_mode:
+        description: "Schedule public release at 20:00 UTC (same-day recovery) or publish immediately"
+        required: false
+        default: "schedule"
+        type: choice
+        options:
+          - schedule
+          - immediate
+      dry_run:
+        description: "Verify artifact QA gate without uploading to YouTube"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: tony-lab-shorts-publish-artifact
+  cancel-in-progress: false
+
+jobs:
+  publish-artifact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: requirements.txt
+
+      - name: Install Python dependencies & verify ffmpeg
+        run: |
+          python3 -m pip install --quiet -r requirements.txt
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          python3 -c "import sys; sys.path.insert(0, 'scripts'); import publish_artifact; print('publish_artifact OK')"
+
+      - name: Download previously rendered Short artifact inside GitHub runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          ARTIFACT_NAME: ${{ inputs.artifact_name }}
+        run: |
+          mkdir -p artifact_dl
+          if [ -n "$ARTIFACT_NAME" ]; then
+            gh run download "$RUN_ID" -n "$ARTIFACT_NAME" -D artifact_dl
+          else
+            gh run download "$RUN_ID" -D artifact_dl
+          fi
+          find artifact_dl -maxdepth 4 -type f
+
+      - name: Validate QA & upload Short directly from GitHub runner
+        env:
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          PRIVACY_INPUT: ${{ inputs.privacy_status || 'public' }}
+          PUBLISH_MODE_INPUT: ${{ inputs.publish_mode || 'schedule' }}
+          DRY_RUN_INPUT: ${{ inputs.dry_run || false }}
+        run: |
+          ARGS=(--artifact-dir artifact_dl --privacy "$PRIVACY_INPUT" --publish-mode "$PUBLISH_MODE_INPUT")
+          if [ "$DRY_RUN_INPUT" = "true" ]; then
+            ARGS+=(--dry-run)
+          fi
+          set -o pipefail
+          python3 scripts/publish_artifact.py "${ARGS[@]}" | tee publish_output.log
+          if [ "$DRY_RUN_INPUT" != "true" ] && [ "$PRIVACY_INPUT" = "public" ]; then
+            python3 scripts/publish_unlisted.py | tee -a publish_output.log
+          fi
+
+      - name: Save updated topic history to repository (conflict-safe)
+        if: always()
+        run: |
+          if [ -n "$(git status --porcelain data/history.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git rebase --abort 2>/dev/null || true
+            python3 scripts/history_merge.py --commit-message "chore: record published Short from artifact in topic history [skip ci]"
+          fi
+
+      - name: Write workflow summary
+        if: always()
+        run: |
+          echo "### Published Previously Rendered Short Artifact" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f publish_output.log ]; then
+            grep -E "^\[(artifact|meta|qa-gate|schedule|uploaded|done|publish-unlisted)" publish_output.log | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY" || true
+          fi
+
+      - name: Clean temporary artifact download
+        if: always()
+        run: rm -rf artifact_dl publish_output.log

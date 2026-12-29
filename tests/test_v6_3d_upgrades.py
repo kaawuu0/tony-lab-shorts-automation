@@ -648,6 +648,44 @@ class TestV6ThreeJSQAAndFallback(unittest.TestCase):
             self.assertNotIn("SETS.vessel(E)", fb_sr71)
             self.assertIn("aerospaceCraft", fb_sr71)
 
+    def test_publish_from_artifact_dir_dry_run_and_mocked_upload(self) -> None:
+        import publish_artifact
+
+        with tempfile.TemporaryDirectory() as td:
+            art = Path(td) / "artifact_dl"
+            (art / "artifacts_out").mkdir(parents=True)
+            (art / "work" / "sample-short" / "review").mkdir(parents=True)
+            mp4 = art / "artifacts_out" / "sample-short.mp4"
+            mp4.write_bytes(b"\x00" * 50_000)
+            (art / "artifacts_out" / "sample-short-meta.json").write_text(
+                json.dumps({"title": "Sample Title", "description": "Sample Desc", "tags": ["science"]}),
+                encoding="utf-8",
+            )
+            (art / "work" / "sample-short" / "script.json").write_text(
+                json.dumps({"title": "Sample Topic", "music": "pulse", "sources": ["NASA"]}),
+                encoding="utf-8",
+            )
+            (art / "work" / "sample-short" / "review" / "vision_qa.json").write_text(
+                json.dumps({"qa_ok": True, "qa_score": 7}),
+                encoding="utf-8",
+            )
+            hist_p = Path(td) / "history.json"
+            hist_p.write_text(json.dumps({"videos": []}), encoding="utf-8")
+
+            with (
+                mock.patch.object(publish_artifact, "validate_render", return_value={"passed": True, "issues": [], "metrics": {"duration_sec": 31.7}}),
+                mock.patch.object(publish_artifact, "upload_video", return_value={"id": "yt12345"}) as m_up,
+                mock.patch.object(publish_artifact, "load_history", side_effect=lambda: json.loads(hist_p.read_text(encoding="utf-8"))),
+                mock.patch.object(publish_artifact, "save_history", side_effect=lambda h: hist_p.write_text(json.dumps(h), encoding="utf-8")),
+            ):
+                res = publish_artifact.publish_from_artifact_dir(art, privacy="public", publish_mode="schedule", dry_run=False)
+                self.assertEqual(res["video_id"], "yt12345")
+                self.assertEqual(res["url"], "https://www.youtube.com/shorts/yt12345")
+                self.assertTrue(m_up.called)
+                saved = json.loads(hist_p.read_text(encoding="utf-8"))
+                self.assertEqual(len(saved["videos"]), 1)
+                self.assertTrue(saved["videos"][0]["metrics"]["uploaded_from_artifact"])
+
 
 if __name__ == "__main__":
     unittest.main()
