@@ -108,8 +108,8 @@ small('SHALLOW FOCUS, CYAN\n& WARM GOLD RIM LIGHT', b.x + 264, b.y + 312, 'left'
 // 2 · Palette & Canonical Host Modes (all 3 Tonys framed head-to-toe inside cropped wide box!)
 b = panel(590, 80, 660, 520, 2, 'PALETTE & CAST');
 const yy = swatches(b, [
-  ['LAB BG', '#0B1422'], ['CYAN', '#4FD1E8'], ['GOLD', '#FFD43B'], ['TEE', '#273242'],
-  ['SKIN', '#C98C6A'], ['HAIR', '#24150E'], ['NAVY INK', '#121B28'], ['BLOOD', '#B8283A'],
+  ['LAB BG', '#0B1422'], ['CYAN', '#4FD1E8'], ['GOLD', '#FFD43B'], ['TEE', '#343940'],
+  ['STEEL', '#79808A'], ['SKIN', '#CFA078'], ['HAIR', '#151212'], ['PANTS', '#62676E'],
 ]);
 const castScene = new THREE.Scene();
 castScene.background = new THREE.Color('#0B1422');

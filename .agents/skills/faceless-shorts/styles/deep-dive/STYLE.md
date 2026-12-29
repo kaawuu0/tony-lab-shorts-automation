@@ -4,9 +4,9 @@ Real 3D, rendered in the browser with three.js: sculpted host **Tony** in a slee
 
 ## 1. Host Identity & The Look (rules)
 - **Canonical Host — Tony (`@thetonylab`):** Always stage Tony via `createTony()` (or `new Human()`, which defaults to Tony):
-  - Hair: sculpted swept-back dark espresso hair (`#24150E`) with warm golden rim highlight and single curved forehead strand.
-  - Facial hair & eyes: thick sculpted dark mustache and angular anchor goatee (`#24150E`), steel-blue eyes with bright catchlights, expressive brows — **no glasses**, zero dark shadow caves under brow ridges.
-  - Outfit: dark slate-navy crew-neck tee (`#273242`) with subtle glowing cyan pulse-wave chest emblem (`#4FD1E8`), dark tailored pants (`#1F2A44`), dark-navy sneakers with cyan lace ticks + white midsole.
+  - Hair: cropped athletic charcoal-black hair (`#151212`) with spiky forehead bangs and stepped angular sideburns.
+  - Facial hair & eyes: razor-parted dark mustache connecting smoothly into a bold flat-bottomed angular Stark goatee (`#151212`), compact steel-blue almond eyes (`#699AD0`) with sharp catchlights, focused angled brows — **no glasses**, zero dark shadow caves under brow ridges.
+  - Outfit: two-tone charcoal (`#343940`) & steel-grey (`#79808A`) fitted athletic compression tee with subtle matte center arc-ring emblem, mid-grey straight trousers (`#62676E`), dark charcoal sneakers (`#22252A`).
   - Pure-time lip-sync & acting: call `tony.act(preset, t, { lipSync: true })` (`'present'|'shrug'|'point'|'think'|'shock'|'explain'|'idle'`) and `tony.talkAt(t, speechStateAt)` ONLY on active speaking host beats (never on silent, breath-holding, X-ray, or unconscious shots).
 - **Pillar-Matched 3D Worlds (NO beige domestic kitchen as hub):**
   - **(A) Flagship Studio Hub — `SETS.tonyLab(E)`:** sleek dark architectural science lab (`#0B1422`), brushed floor with cyan grid reflections, holographic oscilloscope wall, glowing glass beakers/pedestal, warm key + cyan rim studio lighting.
