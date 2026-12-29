@@ -37,18 +37,18 @@ function sculpt(key, f, bounds, step, color = null, opts = null) {
 export const TONY_PALETTE = {
   skin: '#DF9D78',
   skinShade: '#B66E54',
-  hair: '#2B130A',
-  hairHi: '#6B3418',
-  hairRim: '#DF9F38',
-  iris: '#76AEDF',
-  shirt: '#304056',
-  shirtTrim: '#232F42',
-  pants: '#263656',
-  pantsTrim: '#1B2740',
-  shoes: '#2B3B54',
-  shoeSole: '#CED6E0',
-  outsole: '#151D2B',
-  cyan: '#42C2DA',
+  hair: '#1D100B',
+  hairHi: '#522E1C',
+  hairRim: '#D89B48',
+  iris: '#6AA0D6',
+  shirt: '#2A313C',
+  shirtTrim: '#1D222B',
+  pants: '#424B58',
+  pantsTrim: '#2D3440',
+  shoes: '#202630',
+  shoeSole: '#1A1F28',
+  outsole: '#12161E',
+  cyan: '#4AD0E8',
   lipUpper: '#AB674F',
   lipLower: '#CB896C',
   mouthDark: '#1C080B',
@@ -349,12 +349,12 @@ function jawRimY(absTheta) {
   return jawLift + backLift;
 }
 
-// Broad confident masculine half-width envelope matching 8b7c6a37.jpg (chin ±0.041, jaw ±0.072, cheek ±0.087, temple ±0.085)
+// Chiseled square masculine half-width envelope matching 55ff7e01.jpg & 8632730b.jpg (broad jaw ±0.076, chin ±0.044)
 function headHalfWidth(y) {
-  const wChin = 0.041;
-  const wJaw = lerp(wChin, 0.073, clamp((y - 0.022) / 0.052, 0, 1));
-  const wCheek = lerp(0.073, 0.0875, sstep(0.070, 0.130, y));
-  const wTemple = lerp(0.0875, 0.0855, sstep(0.130, 0.200, y));
+  const wChin = 0.044;
+  const wJaw = lerp(wChin, 0.076, clamp((y - 0.022) / 0.052, 0, 1));
+  const wCheek = lerp(0.076, 0.0875, sstep(0.070, 0.130, y));
+  const wTemple = lerp(0.0875, 0.0850, sstep(0.130, 0.200, y));
   const base = y < 0.074 ? wJaw : (y < 0.130 ? wCheek : wTemple);
   const topT = clamp((y - 0.206) / (HEAD_Y_TOP - 0.206), 0, 1);
   return base * Math.sqrt(Math.max(0, 1 - Math.pow(topT, 2.15)));
@@ -533,24 +533,24 @@ function buildParametricHeadGeo(face = true, angSegs = 160, vSegs = 104) {
   return geo;
 }
 
-// Solid athletic masculine neck (r ~ 0.056 flaring smoothly into trapezius/collar base — ZERO skinny bobblehead neck!)
+// Strong sculpted athletic neck (r ~ 0.059 flaring smoothly into trapezius & visible SCM muscles like 55ff7e01.jpg)
 function buildNeckGeo() {
-  const k = 'param-neck-v5';
+  const k = 'param-neck-v6';
   if (geoCache.has(k)) return geoCache.get(k);
   const segsR = 40, segsY = 16;
   const pos = [], uv = [], idx = [];
   for (let j = 0; j <= segsY; j++) {
     const v = j / segsY;
-    const y = lerp(-0.072, 0.096, v);
-    const flare = Math.pow(1 - v, 1.9) * 0.015;
-    const rx = 0.056 + flare;
-    const rz = 0.052 + flare * 0.85;
+    const y = lerp(-0.076, 0.096, v);
+    const flare = Math.pow(1 - v, 1.85) * 0.017;
+    const rx = 0.059 + flare;
+    const rz = 0.054 + flare * 0.85;
     const cz = lerp(-0.010, -0.012, v);
     for (let i = 0; i <= segsR; i++) {
       const u = i / segsR;
       const th = lerp(-Math.PI, Math.PI, u);
       const st = Math.sin(th), ct = Math.cos(th);
-      const scm = Math.exp(-Math.pow((Math.abs(th) - (0.72 + (1 - v) * -0.25)) / 0.24, 2)) * 0.0020;
+      const scm = Math.exp(-Math.pow((Math.abs(th) - (0.72 + (1 - v) * -0.25)) / 0.22, 2)) * 0.0028;
       pos.push(st * (rx + scm), y, cz + ct * (rz + scm * 0.5));
       uv.push(u, v);
     }
@@ -782,7 +782,7 @@ function paintTonyFaceMaps(skinHex = TONY_PALETTE.skin, hairHex = TONY_PALETTE.h
   }
   cg.stroke();
 
-  // Seamless scalp & tapered masculine sideburns connecting directly into solid pompadour hair cap!
+  // Seamless scalp & crisp angular stepped Stark sideburns (matching 55ff7e01.jpg & 8632730b.jpg!)
   const paintScalpAndSideburns = (ctx2, fill, stroke = null, strokeW = 0) => {
     ctx2.fillStyle = fill;
     ctx2.beginPath();
@@ -791,15 +791,17 @@ function paintTonyFaceMaps(skinHex = TONY_PALETTE.skin, hairHex = TONY_PALETTE.h
     ctx2.lineTo(S, py(0.088));
     ctx2.lineTo(px(1.42), py(0.096));
     ctx2.lineTo(px(1.22), py(0.158));
-    ctx2.quadraticCurveTo(px(1.13), py(0.156), px(1.06), py(0.118));
-    ctx2.lineTo(px(1.01), py(0.122));
-    ctx2.quadraticCurveTo(px(0.95), py(0.168), px(0.84), py(0.192));
-    ctx2.lineTo(px(0.76), py(0.203));
-    ctx2.quadraticCurveTo(px(0.0), py(0.209), px(-0.76), py(0.203));
+    ctx2.quadraticCurveTo(px(1.13), py(0.154), px(1.06), py(0.108));
+    ctx2.lineTo(px(0.99), py(0.104));
+    ctx2.lineTo(px(0.97), py(0.126));
+    ctx2.quadraticCurveTo(px(0.93), py(0.172), px(0.84), py(0.192));
+    ctx2.lineTo(px(0.76), py(0.200));
+    ctx2.quadraticCurveTo(px(0.0), py(0.202), px(-0.76), py(0.200));
     ctx2.lineTo(px(-0.84), py(0.192));
-    ctx2.quadraticCurveTo(px(-0.95), py(0.168), px(-1.01), py(0.122));
-    ctx2.lineTo(px(-1.06), py(0.118));
-    ctx2.quadraticCurveTo(px(-1.13), py(0.156), px(-1.22), py(0.158));
+    ctx2.quadraticCurveTo(px(-0.93), py(0.172), px(-0.97), py(0.126));
+    ctx2.lineTo(px(-0.99), py(0.104));
+    ctx2.lineTo(px(-1.06), py(0.108));
+    ctx2.quadraticCurveTo(px(-1.13), py(0.154), px(-1.22), py(0.158));
     ctx2.lineTo(px(-1.42), py(0.096));
     ctx2.lineTo(0, py(0.088));
     ctx2.closePath();
@@ -819,31 +821,30 @@ function paintTonyFaceMaps(skinHex = TONY_PALETTE.skin, hairHex = TONY_PALETTE.h
       const t = k2 / 4;
       cg.beginPath();
       cg.moveTo(px(s * lerp(0.98, 1.15, t)), py(0.178));
-      cg.quadraticCurveTo(px(s * lerp(1.01, 1.14, t)), py(0.150), px(s * lerp(1.02, 1.07, t)), py(0.122));
+      cg.quadraticCurveTo(px(s * lerp(1.01, 1.14, t)), py(0.150), px(s * lerp(1.00, 1.06, t)), py(0.110));
       cg.stroke();
     }
   }
   cg.restore();
 
   if (showFacialHair) {
-    // ── 1. SLEEK RAZOR-GROOMED CHEVRON MUSTACHE (crisp philtrum & upper-lip breathing room matching 8b7c6a37.jpg!) ──
+    // ── 1. RAZOR STARK CHEVRON MUSTACHE WITH CENTRAL PHILTRUM PART (matching 55ff7e01.jpg & 8632730b.jpg!) ──
     const drawMustache = (ctx2, fill, stroke = null, sw = 0) => {
       ctx2.fillStyle = fill;
-      ctx2.beginPath();
-      ctx2.moveTo(px(0), py(0.0816));
-      ctx2.bezierCurveTo(px(0.16), py(0.0822), px(0.33), py(0.0762), px(0.435), py(0.0568));
-      ctx2.quadraticCurveTo(px(0.428), py(0.0538), px(0.398), py(0.0582));
-      ctx2.bezierCurveTo(px(0.29), py(0.0695), px(0.14), py(0.0716), px(0), py(0.0716));
-      ctx2.bezierCurveTo(px(-0.14), py(0.0716), px(-0.29), py(0.0695), px(-0.398), py(0.0582));
-      ctx2.quadraticCurveTo(px(-0.428), py(0.0538), px(-0.435), py(0.0568));
-      ctx2.bezierCurveTo(px(-0.33), py(0.0762), px(-0.16), py(0.0822), px(0), py(0.0816));
-      ctx2.closePath();
-      ctx2.fill();
-      if (stroke && sw > 0) {
-        ctx2.strokeStyle = stroke; ctx2.lineWidth = sw; ctx2.stroke();
+      for (const s of [-1, 1]) {
+        ctx2.beginPath();
+        ctx2.moveTo(px(s * 0.024), py(0.0820));
+        ctx2.bezierCurveTo(px(s * 0.16), py(0.0824), px(s * 0.34), py(0.0748), px(s * 0.432), py(0.0498));
+        ctx2.lineTo(px(s * 0.402), py(0.0462));
+        ctx2.bezierCurveTo(px(s * 0.31), py(0.0662), px(s * 0.15), py(0.0724), px(s * 0.024), py(0.0728));
+        ctx2.closePath();
+        ctx2.fill();
+        if (stroke && sw > 0) {
+          ctx2.strokeStyle = stroke; ctx2.lineWidth = sw; ctx2.stroke();
+        }
       }
     };
-    drawMustache(cg, hairCol, hairEdge, 2.2);
+    drawMustache(cg, hairCol, hairEdge, 2.0);
     drawMustache(rg, 'rgb(228,228,228)');
     drawMustache(bg, 'rgb(212,212,212)');
 
@@ -855,47 +856,51 @@ function paintTonyFaceMaps(skinHex = TONY_PALETTE.skin, hairHex = TONY_PALETTE.h
       const f = i / 24;
       const th0 = f * 0.36;
       cg.beginPath();
-      cg.moveTo(px(th0), py(0.085 - Math.abs(f) * 0.012));
-      cg.lineTo(px(th0 + Math.sign(f || 1) * 0.050 * Math.abs(f)), py(0.068 - Math.abs(f) * 0.014));
+      cg.moveTo(px(th0), py(0.084 - Math.abs(f) * 0.012));
+      cg.lineTo(px(th0 + Math.sign(f || 1) * 0.050 * Math.abs(f)), py(0.066 - Math.abs(f) * 0.014));
       cg.stroke();
     }
     cg.restore();
 
-    // ── 2. SINGLE UNBROKEN ANCHOR GOATEE (thicker central hourglass stem + crisp strap + sharp corner tabs!) ──
+    // ── 2. CONNECTED ANGULAR STARK GOATEE & CHIN-JAW STRAP (55ff7e01.jpg + 8632730b.jpg!) ──
     const drawAnchorBeard = (ctx2, fill, stroke = null, sw = 0) => {
       ctx2.fillStyle = fill;
       ctx2.beginPath();
-      ctx2.moveTo(px(-0.175), py(0.0560));
-      ctx2.lineTo(px(0.175), py(0.0560));
-      // Fuller inverted-trapezoid soul patch -> solid muscular stem (0.102!) -> broad chin beard
-      ctx2.quadraticCurveTo(px(0.148), py(0.0480), px(0.104), py(0.0422));
-      ctx2.bezierCurveTo(px(0.098), py(0.0378), px(0.165), py(0.0365), px(0.285), py(0.0342));
-      ctx2.quadraticCurveTo(px(0.355), py(0.0285), px(0.400), py(0.0268));
-      // Crisp continuous jaw-edge strap sweeping along jawRimY to sharp vertical corner tabs!
+      ctx2.moveTo(px(-0.155), py(0.0562));
+      ctx2.lineTo(px(0.155), py(0.0562));
+      // Sleek soul-patch -> solid vertical stem -> wide chiseled square chin beard -> angular jaw-corner connector!
+      ctx2.quadraticCurveTo(px(0.132), py(0.0480), px(0.092), py(0.0422));
+      ctx2.bezierCurveTo(px(0.090), py(0.0378), px(0.180), py(0.0365), px(0.320), py(0.0360));
+      ctx2.lineTo(px(0.415), py(0.0490));
+      ctx2.lineTo(px(0.432), py(0.0485));
+      ctx2.lineTo(px(0.432), py(0.0272));
       for (let i = 1; i <= 16; i++) {
-        const th = lerp(0.400, 0.875, i / 16);
-        ctx2.lineTo(px(th), py(jawRimY(th) + 0.0085));
+        const th = lerp(0.432, 0.895, i / 16);
+        ctx2.lineTo(px(th), py(jawRimY(th) + 0.0088));
       }
-      ctx2.lineTo(px(0.840), py(jawRimY(0.840) + 0.0245));
-      ctx2.lineTo(px(0.950), py(jawRimY(0.950) + 0.0190));
-      ctx2.lineTo(px(0.998), py(jawRimY(0.998) + 0.0020));
+      ctx2.lineTo(px(0.865), py(jawRimY(0.865) + 0.0220));
+      ctx2.lineTo(px(0.960), py(jawRimY(0.960) + 0.0180));
+      ctx2.lineTo(px(1.005), py(jawRimY(1.005) + 0.0020));
       for (let i = 20; i >= 0; i--) {
-        const th = lerp(0, 0.998, i / 20);
+        const th = lerp(0, 1.005, i / 20);
         ctx2.lineTo(px(th), py(jawRimY(th) - 0.0110));
       }
       for (let i = 1; i <= 20; i++) {
-        const th = lerp(0, 0.998, i / 20);
+        const th = lerp(0, 1.005, i / 20);
         ctx2.lineTo(px(-th), py(jawRimY(th) - 0.0110));
       }
-      ctx2.lineTo(px(-0.950), py(jawRimY(0.950) + 0.0190));
-      ctx2.lineTo(px(-0.840), py(jawRimY(0.840) + 0.0245));
+      ctx2.lineTo(px(-0.960), py(jawRimY(0.960) + 0.0180));
+      ctx2.lineTo(px(-0.865), py(jawRimY(0.865) + 0.0220));
       for (let i = 16; i >= 1; i--) {
-        const th = lerp(0.400, 0.875, i / 16);
-        ctx2.lineTo(px(-th), py(jawRimY(th) + 0.0085));
+        const th = lerp(0.432, 0.895, i / 16);
+        ctx2.lineTo(px(-th), py(jawRimY(th) + 0.0088));
       }
-      ctx2.quadraticCurveTo(px(-0.355), py(0.0285), px(-0.285), py(0.0342));
-      ctx2.bezierCurveTo(px(-0.165), py(0.0365), px(-0.098), py(0.0378), px(-0.104), py(0.0422));
-      ctx2.quadraticCurveTo(px(-0.148), py(0.0480), px(-0.175), py(0.0560));
+      ctx2.lineTo(px(-0.432), py(0.0272));
+      ctx2.lineTo(px(-0.432), py(0.0485));
+      ctx2.lineTo(px(-0.415), py(0.0490));
+      ctx2.lineTo(px(-0.320), py(0.0360));
+      ctx2.bezierCurveTo(px(-0.180), py(0.0365), px(-0.090), py(0.0378), px(-0.092), py(0.0422));
+      ctx2.quadraticCurveTo(px(-0.132), py(0.0480), px(-0.155), py(0.0562));
       ctx2.closePath();
       ctx2.fill();
       if (stroke && sw > 0) {
@@ -1501,7 +1506,7 @@ function paintPalmMaps(skinHex = TONY_PALETTE.skin) {
 
 // ── Fitted Navy Crew Tee Map (1024x1024): knitted jersey weave, double-stitch seams, pec/rib tension folds! ──
 function paintShirtMaps(shirtHex = TONY_PALETTE.shirt) {
-  const k = `tony-shirt-maps-v1:${shirtHex}`;
+  const k = `tony-shirt-maps-v2:${shirtHex}`;
   if (texCache.has(k)) return texCache.get(k);
   const S = 1024;
   const colCv = document.createElement('canvas'); colCv.width = colCv.height = S; const cg = colCv.getContext('2d');
@@ -1511,7 +1516,39 @@ function paintShirtMaps(shirtHex = TONY_PALETTE.shirt) {
 
   _paintJerseyWeave(cg, rg, bg, S, S, shirtHex, { pitch: 6, contrast: 0.05, rBase: 224 });
 
-  // Graphic underarm / waist / lower-chest Marvel ambient occlusion planes!
+  // Two-tone athletic compression raglan shoulder & rib panels (matching 8632730b.jpg!)
+  const panelCol = new THREE.Color(shirtHex).lerp(new THREE.Color('#647284'), 0.42).getStyle();
+  const pipeCol = '#7A899D';
+  cg.save();
+  cg.fillStyle = panelCol;
+  for (const s of [-1, 1]) {
+    // Upper shoulder / raglan yoke sweeping cleanly around deltoid
+    cg.beginPath();
+    cg.moveTo(px(0.50 + s * 0.095), py(0.95));
+    cg.quadraticCurveTo(px(0.50 + s * 0.165), py(0.76), px(0.50 + s * 0.235), py(0.66));
+    cg.lineTo(px(0.50 + s * 0.285), py(0.72));
+    cg.lineTo(px(0.50 + s * 0.285), py(0.98));
+    cg.closePath();
+    cg.fill();
+    // Side oblique compression stripe tapering down waist
+    cg.beginPath();
+    cg.moveTo(px(0.50 + s * 0.185), py(0.54));
+    cg.quadraticCurveTo(px(0.50 + s * 0.145), py(0.32), px(0.50 + s * 0.155), py(0.06));
+    cg.lineTo(px(0.50 + s * 0.245), py(0.06));
+    cg.lineTo(px(0.50 + s * 0.245), py(0.54));
+    cg.closePath();
+    cg.fill();
+    // Crisp technical seam piping lines (front & oblique like 8632730b.jpg!)
+    _stitchLine(cg, bg, [
+      [px(0.50 + s * 0.095), py(0.94)],
+      [px(0.50 + s * 0.175), py(0.70)],
+      [px(0.50 + s * 0.140), py(0.34)],
+      [px(0.50 + s * 0.150), py(0.06)],
+    ], { col: pipeCol, width: 2.2 });
+  }
+  cg.restore();
+
+  // Graphic underarm / waist / lower-chest ambient occlusion planes!
   for (const sU of [0.25, 0.75]) {
     const pitAO = cg.createRadialGradient(px(sU), py(0.76), 14, px(sU), py(0.76), 150);
     pitAO.addColorStop(0, 'rgba(6,10,18,0.34)'); pitAO.addColorStop(1, 'rgba(6,10,18,0)');
@@ -1595,9 +1632,9 @@ function paintShirtMaps(shirtHex = TONY_PALETTE.shirt) {
   return out;
 }
 
-// ── Short Sleeve Map (512x512): jersey weave, double-stitched cuff hem, deltoid pull folds ──
+// ── Short Sleeve Map (512x512): matching slate compression sleeve + dark athletic armband cuff (8632730b.jpg) ──
 function paintSleeveMaps(shirtHex = TONY_PALETTE.shirt, side = 1) {
-  const k = `tony-sleeve-maps-v1:${shirtHex}:${side}`;
+  const k = `tony-sleeve-maps-v2:${shirtHex}:${side}`;
   if (texCache.has(k)) return texCache.get(k);
   const S = 512;
   const colCv = document.createElement('canvas'); colCv.width = colCv.height = S; const cg = colCv.getContext('2d');
@@ -1605,13 +1642,15 @@ function paintSleeveMaps(shirtHex = TONY_PALETTE.shirt, side = 1) {
   const bmpCv = document.createElement('canvas'); bmpCv.width = bmpCv.height = S; const bg = bmpCv.getContext('2d');
   const px = (u) => u * S, py = (v) => (1 - v) * S;
   const medU = side > 0 ? 0.25 : 0.75;
+  const sleeveBase = new THREE.Color(shirtHex).lerp(new THREE.Color('#647284'), 0.42).getStyle();
 
-  _paintJerseyWeave(cg, rg, bg, S, S, shirtHex, { pitch: 5, contrast: 0.055, rBase: 224 });
+  _paintJerseyWeave(cg, rg, bg, S, S, sleeveBase, { pitch: 5, contrast: 0.055, rBase: 224 });
 
-  // Double-stitched sleeve cuff hem band
-  cg.fillStyle = 'rgba(8,12,22,0.34)'; cg.fillRect(0, py(0.14), S, py(0.0) - py(0.14));
-  _stitchLine(cg, bg, [[0, py(0.125)], [S, py(0.125)]], { col: '#5C7498', width: 2.4, dash: [6, 5] });
-  _stitchLine(cg, bg, [[0, py(0.095)], [S, py(0.095)]], { col: '#4A6282', width: 2.0, dash: [6, 5] });
+  // Contrasting dark compression bicep cuff + crisp seam line (matches 8632730b.jpg!)
+  cg.fillStyle = shirtHex; cg.fillRect(0, py(0.24), S, py(0.0) - py(0.24));
+  _stitchLine(cg, bg, [[0, py(0.24)], [S, py(0.24)]], { col: '#7A899D', width: 2.2 });
+  cg.fillStyle = 'rgba(8,12,22,0.30)'; cg.fillRect(0, py(0.11), S, py(0.0) - py(0.11));
+  _stitchLine(cg, bg, [[0, py(0.105)], [S, py(0.105)]], { col: '#5C7498', width: 2.2, dash: [6, 5] });
 
   // Inner underarm seam & AO
   const ao = cg.createRadialGradient(px(medU), py(0.56), 12, px(medU), py(0.56), 120);
@@ -1970,18 +2009,18 @@ function buildBrowRibbonGeo(s) {
   const fIdx = (i, j) => i * H + j;
   for (let i = 0; i <= uSteps; i++) {
     const u = i / uSteps;
-    // Confident focused masculine brow ridge closer to upper eye socket (zero surprised high arc!)
-    const theta = s * lerp(0.072, 0.560, u);
+    // Sharp confident masculine Stark brow ridge (matching 55ff7e01.jpg!)
+    const theta = s * lerp(0.068, 0.560, u);
     const yMid = s > 0
-      ? (u < 0.72
-          ? lerp(0.1492, 0.1568, Math.pow(u / 0.72, 0.92))
-          : lerp(0.1568, 0.1526, (u - 0.72) / 0.28))
-      : (u < 0.72
-          ? lerp(0.1488, 0.1536, u / 0.72)
-          : lerp(0.1536, 0.1508, (u - 0.72) / 0.28));
-    const halfH = u < 0.72
-      ? lerp(0.0058, 0.0046, u / 0.72)
-      : lerp(0.0046, 0.0012, Math.pow((u - 0.72) / 0.28, 0.90));
+      ? (u < 0.68
+          ? lerp(0.1462, 0.1536, Math.pow(u / 0.68, 0.90))
+          : lerp(0.1536, 0.1490, (u - 0.68) / 0.32))
+      : (u < 0.68
+          ? lerp(0.1458, 0.1510, u / 0.68)
+          : lerp(0.1510, 0.1476, (u - 0.68) / 0.32));
+    const halfH = u < 0.68
+      ? lerp(0.0056, 0.0044, u / 0.68)
+      : lerp(0.0044, 0.0010, Math.pow((u - 0.68) / 0.32, 0.88));
     const innerSkew = sstep(0.10, 0.0, u) * 0.016 * s;
     for (let j = 0; j <= vSteps; j++) {
       const v = j / vSteps;
@@ -2156,53 +2195,51 @@ function sculptedHairLock(points, widthFn, heightFn, tubularSegs = 28) {
   return geo;
 }
 
-// Build ONE cohesive solid sculpted pompadour hair mass (ZERO detached worm tubes or slits!),
-// sculpted with lush sweeping arcs & rounded clean temple transition matching 8b7c6a37.jpg!
+// Build ONE cohesive low-profile sculpted athletic Stark haircut (tapered sides, spiky forward bangs, NO tall Elvis dome!)
 function buildCohesivePompadourGeo() {
-  const k = 'tony-pompadour-solid-v6';
+  const k = 'tony-stark-crop-solid-v7';
   if (geoCache.has(k)) return geoCache.get(k);
 
   const geo = mesh((p) => {
     const x = p[0], y = p[1], z = p[2];
     const ax = Math.abs(x);
 
-    // Core thick smooth skull dome hugging widened cranium & temples cleanly
-    let d = ellipsoid(p, [0, 0.178, -0.012], [0.100, 0.104, 0.112]);
-    // Lush sweeping asymmetric pompadour waves (zero flat box shelf!)
-    d = smin(d, ellipsoid(p, [0.004, 0.244, 0.016], [0.094, 0.048, 0.088]), 0.032);
-    d = smin(d, ellipsoid(p, [0.044, 0.248, 0.008], [0.068, 0.046, 0.078]), 0.028);
-    d = smin(d, ellipsoid(p, [-0.046, 0.236, 0.012], [0.058, 0.044, 0.074]), 0.028);
-    d = smin(d, ellipsoid(p, [0.000, 0.244, 0.056], [0.078, 0.036, 0.040]), 0.028);
-    // Flush side temple hair tapering seamlessly into painted sideburns (ZERO hanging side flaps!)
+    // Sleek fitted cranial cap + athletic low crown (matching 55ff7e01.jpg & 8632730b.jpg!)
+    let d = ellipsoid(p, [0, 0.178, -0.012], [0.092, 0.092, 0.104]);
+    d = smin(d, ellipsoid(p, [0.000, 0.228, 0.004], [0.076, 0.036, 0.074]), 0.026);
+    d = smin(d, ellipsoid(p, [0.032, 0.226, 0.000], [0.056, 0.034, 0.068]), 0.024);
+    d = smin(d, ellipsoid(p, [-0.032, 0.224, 0.002], [0.054, 0.034, 0.066]), 0.024);
+    d = smin(d, ellipsoid(p, [0.000, 0.214, 0.046], [0.068, 0.026, 0.036]), 0.022);
+    // Clean tapered temple hair flowing into angular sideburns
     for (const s of [-1, 1]) {
-      d = smin(d, ellipsoid(p, [s * 0.080, 0.176, 0.010], [0.020, 0.048, 0.044]), 0.020);
-      d = smin(d, capsule(p, [s * 0.078, 0.174, 0.020], [s * 0.078, 0.128, 0.012], 0.012, 0.006), 0.014);
+      d = smin(d, ellipsoid(p, [s * 0.079, 0.172, 0.008], [0.017, 0.044, 0.040]), 0.018);
+      d = smin(d, capsule(p, [s * 0.078, 0.168, 0.018], [s * 0.076, 0.118, 0.012], 0.010, 0.005), 0.012);
     }
-    // Smooth occipital back volume tapering cleanly into nape
-    d = smin(d, ellipsoid(p, [0, 0.148, -0.068], [0.085, 0.066, 0.056]), 0.028);
+    // Smooth occipital back taper into nape
+    d = smin(d, ellipsoid(p, [0, 0.146, -0.064], [0.082, 0.062, 0.052]), 0.024);
 
-    // Rich carved sweeping diagonal wave channels matching 8b7c6a37.jpg pompadour texture!
-    const frontCrown = sstep(0.198, 0.228, y) * sstep(-0.08, 0.06, z + 0.03);
-    const waveCoord = (x * 58 - y * 24 + z * 28) + Math.sin(z * 18 + x * 12) * 1.1;
-    d += 0.0048 * Math.pow(Math.abs(Math.sin(waveCoord * 0.92)), 1.55) * frontCrown;
-    // Secondary crisp side sweep grooves along temples
-    const sideMask = sstep(0.066, 0.084, ax) * sstep(0.145, 0.225, y) * (1 - sstep(0.24, 0.27, y));
-    d += 0.0020 * Math.pow(Math.sin(y * 84 + z * 30), 2.0) * sideMask;
+    // Subtle sculpted forward-swept strand grooves across crown & fringe
+    const frontCrown = sstep(0.188, 0.218, y) * sstep(-0.07, 0.07, z + 0.02);
+    const waveCoord = (x * 64 + z * 24 - y * 16) + Math.sin(z * 16 + x * 14) * 0.8;
+    d += 0.0036 * Math.pow(Math.abs(Math.sin(waveCoord * 0.90)), 1.45) * frontCrown;
+    const sideMask = sstep(0.064, 0.082, ax) * sstep(0.140, 0.218, y) * (1 - sstep(0.228, 0.256, y));
+    d += 0.0018 * Math.pow(Math.sin(y * 80 + z * 26), 2.0) * sideMask;
 
-    // Crisp slightly-squared masculine forehead hairline matching paintTonyFaceMaps()!
+    // Textured jagged masculine bangs fringe over forehead (55ff7e01.jpg!)
     const frontMask = sstep(0.010, 0.056, z);
-    const templeDrop = sstep(0.066, 0.082, ax) * 0.044 + sstep(0.082, 0.098, ax) * 0.038;
-    const backNapeY = 0.084 + 0.118 * sstep(-0.064, 0.054, z);
-    const frontLineY = 0.203 - templeDrop * frontMask;
+    const templeDrop = sstep(0.064, 0.080, ax) * 0.044 + sstep(0.080, 0.096, ax) * 0.036;
+    const bangTeeth = Math.sin(x * 135 + 0.4) * 0.0055 * (1 - sstep(0.048, 0.070, ax));
+    const backNapeY = 0.084 + 0.114 * sstep(-0.064, 0.054, z);
+    const frontLineY = 0.194 - templeDrop * frontMask - bangTeeth * frontMask;
     const hairlineY = lerp(backNapeY, frontLineY, frontMask);
-    d = smax(d, -(y - hairlineY), 0.0085);
+    d = smax(d, -(y - hairlineY), 0.0075);
 
     // Clean cutouts behind/around both sculpted ears
     for (const s of [-1, 1]) {
-      d = ssub(d, ellipsoid(p, [s * 0.096, 0.132, -0.010], [0.029, 0.044, 0.030]), 0.0080);
+      d = ssub(d, ellipsoid(p, [s * 0.095, 0.130, -0.010], [0.029, 0.044, 0.030]), 0.0075);
     }
     return d;
-  }, [[-0.130, 0.068, -0.146], [0.130, 0.312, 0.132]], 0.0036, null, { smooth: 2 });
+  }, [[-0.124, 0.068, -0.140], [0.124, 0.278, 0.126]], 0.0034, null, { smooth: 2 });
 
   const pArr = geo.getAttribute('position').array;
   const nV = pArr.length / 3;
@@ -3115,32 +3152,26 @@ export class Human {
     hem.rotation.x = Math.PI / 2;
     hem.scale.set(1.09, 0.72, 1.0);
 
-    // Sleek minimal matte chest insignia (clean fitted tee instead of clunky protruding neon tubes)
+    // Sleek flush center-chest Stark Arc Ring insignia (matching 8632730b.jpg!)
     this.emblemGroup = new THREE.Group();
     if (showEmblem) {
-      const ecgPts2D = [
-        [0.044, 0.372], [0.055, 0.372], [0.060, 0.386], [0.066, 0.358],
-        [0.072, 0.394], [0.078, 0.364], [0.084, 0.372], [0.096, 0.372],
-      ];
-      const ecgMat = new THREE.MeshStandardMaterial({ color: '#4AB8CF', roughness: 0.55, metalness: 0.05, emissive: '#164250', emissiveIntensity: 0.08 });
-      const ecgPts3D = ecgPts2D.map(([ex, ey]) => {
-        const ez = surfaceZ(torsoShirtSDF, ex, ey, 0.02, 0.20, 32);
-        return new THREE.Vector3(ex, ey, ez + 0.0018);
-      });
-      for (let i = 0; i < ecgPts3D.length - 1; i++) {
-        const a = ecgPts3D[i], b = ecgPts3D[i + 1];
-        const segMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0022, a.distanceTo(b), 8), ecgMat);
-        segMesh.position.copy(a).add(b).multiplyScalar(0.5);
-        segMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
-        this.emblemGroup.add(segMesh);
-        track(segMesh, false, true);
-      }
+      const ez = surfaceZ(torsoShirtSDF, 0, 0.372, 0.02, 0.20, 32);
+      const outerRingMat = new THREE.MeshStandardMaterial({ color: '#7D8FA3', roughness: 0.38, metalness: 0.45 });
+      const coreRingMat = new THREE.MeshStandardMaterial({ color: '#7FE6FA', emissive: '#38B8D4', emissiveIntensity: 0.28, roughness: 0.30 });
+      const outerRing = new THREE.Mesh(new THREE.TorusGeometry(0.023, 0.0028, 10, 32), outerRingMat);
+      outerRing.position.set(0, 0.372, ez + 0.0014);
+      const coreRing = new THREE.Mesh(new THREE.TorusGeometry(0.014, 0.0022, 8, 28), coreRingMat);
+      coreRing.position.set(0, 0.372, ez + 0.0016);
+      const backing = new THREE.Mesh(new THREE.CircleGeometry(0.021, 24), new THREE.MeshStandardMaterial({ color: '#1B222C', roughness: 0.72 }));
+      backing.position.set(0, 0.372, ez + 0.0008);
+      this.emblemGroup.add(backing, outerRing, coreRing);
+      track(backing, false, true); track(outerRing, false, true); track(coreRing, false, true);
       this.spine.add(this.emblemGroup);
     }
 
-    // ── Head: High-Res Parametric Anatomical Mesh + 1024x1024 UV Face Map (Pixar/ZackD 1.06 studio presenter scale!) ──
-    this.head = G(this.spine, [0, 0.535, 0]);
-    this.head.scale.setScalar(1.06);
+    // ── Head: High-Res Parametric Anatomical Mesh + 1024x1024 UV Face Map (Heroic 8-head proportion matching 8632730b.jpg!) ──
+    this.head = G(this.spine, [0, 0.540, 0]);
+    this.head.scale.setScalar(1.01);
     this.headMesh = add(
       this.head,
       buildParametricHeadGeo(face, 160, 104),
@@ -3264,7 +3295,7 @@ export class Human {
         ball.castShadow = false; ball.receiveShadow = false;
         e.add(ball); track(ball, false, false, true);
 
-        const lidOpts = { R: 0.0259, hw: 0.0205, openY: 0.0046, lowY: -0.0046, thick: 0.0014 };
+        const lidOpts = { R: 0.0259, hw: 0.0205, openY: 0.0040, lowY: -0.0038, thick: 0.0014 };
         const lidPivot = new THREE.Group();
         eyeSocket.add(lidPivot);
         const upLid = new THREE.Mesh(buildAlmondLidGeo(s, true, lidOpts), lidMat);
@@ -3319,28 +3350,8 @@ export class Human {
         this.brows.push({ group: bg, side: s, baseY: 0, baseX: 0, pivotY: 0.158, pivotX: s * 0.036 });
       }
 
-      // ── ONE Solid Cohesive Sculpted Pompadour Hair Volume (ZERO detached worm tubes or slits!) ──
+      // ── Solid Cohesive Tapered Stark Crop Hair (spiky forward texture matching 55ff7e01.jpg & 8632730b.jpg!) ──
       add(this.head, buildCohesivePompadourGeo(), this.hairMat, { cast: true, recv: true, faceFeat: true });
-
-      // Delicate signature forehead curl emerging gently from the swept part (matches 8b7c6a37.jpg!)
-      const lockCoords = [
-        [-0.16, 0.212, 0.0045],
-        [-0.22, 0.197, 0.0024],
-        [-0.26, 0.184, 0.0014],
-        [-0.27, 0.175, 0.0008],
-      ];
-      const strandPts = lockCoords.map(([th, sy, off]) => {
-        const pt = evalHeadPoint(th, sy, true);
-        const n = evalHeadNormal(th, sy, true);
-        return [pt[0] + n[0] * off, pt[1] + n[1] * off, pt[2] + n[2] * off];
-      });
-      const strandGeo = sculptedHairLock(
-        strandPts,
-        (u) => lerp(0.0038, 0.0005, Math.pow(u, 1.15)),
-        (u) => lerp(0.0024, 0.0005, Math.pow(u, 1.15)),
-        20
-      );
-      add(this.head, strandGeo, this.facialHairMat, { cast: false, recv: false, faceFeat: true });
 
       // ── Recessed Curved 3D Oral Cavity + Curved Dental Arc + Tight Contained Natural Lips (ZERO tongue bulge!) ──
       this.jawGroup = new THREE.Group();
