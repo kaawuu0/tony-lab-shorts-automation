@@ -22,6 +22,25 @@ def _safe_float(val: Any, default: float) -> float:
         return default
 
 
+def _parse_fps(rate: Any) -> float | None:
+    """Parse an ffprobe rational frame rate string like '24/1' or '30000/1001'."""
+    s = str(rate or "").strip()
+    if not s:
+        return None
+    if "/" in s:
+        parts = s.split("/", 1)
+        try:
+            num, den = float(parts[0]), float(parts[1])
+            return (num / den) if den > 0 and math.isfinite(num / den) else None
+        except (ValueError, ZeroDivisionError):
+            return None
+    try:
+        val = float(s)
+        return val if math.isfinite(val) else None
+    except ValueError:
+        return None
+
+
 def _probe_streams(mp4_path: Path) -> dict[str, Any]:
     out = subprocess.check_output(
         [
@@ -145,7 +164,8 @@ def validate_render(
             issues.append(f"unexpected dimensions {v.get('width')}x{v.get('height')} != {exp_w}x{exp_h}")
         if v.get("pix_fmt") not in ("yuv420p", "yuvj420p"):
             issues.append(f"unexpected pix_fmt {v.get('pix_fmt')!r}")
-        if v.get("r_frame_rate") != "30/1":
+        fps_val = _parse_fps(v.get("r_frame_rate"))
+        if fps_val is None or fps_val < 23.5 or fps_val > 60.5:
             issues.append(f"unexpected fps {v.get('r_frame_rate')!r}")
 
     if not a:

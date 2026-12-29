@@ -115,7 +115,7 @@ jobs:
   render-chapter:
     needs: plan-episode
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -193,7 +193,7 @@ jobs:
           USE_KAGGLE_INPUT: ${{ inputs.use_kaggle || false }}
           SOFTWARE_GL: "1"
           FPS: "24"
-          QS: "&res=0.65&aa=0&shadow=1024&nodof=1"
+          QS: "&res=0.60&aa=0&shadow=1024&nodof=1"
         run: |
           ARGS=(--chapter-index "${{ matrix.chapter }}" --plan-file plan_in/episode_plan.json --out-dir chapter_out)
           if [ "$USE_KAGGLE_INPUT" = "true" ]; then

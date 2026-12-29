@@ -425,6 +425,30 @@ class TestV6ThreeJSQAAndFallback(unittest.TestCase):
             txt = (ROOT / ".github" / "workflows" / wf).read_text(encoding="utf-8")
             self.assertIn("nodof=1", txt)
 
+    def test_qa_gate_accepts_24fps_and_30fps_and_rejects_low_fps(self) -> None:
+        import qa_gate
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as td:
+            mp4 = Path(td) / "sample.mp4"
+            mp4.write_bytes(b"\x00" * 20_000)
+
+            for rate, expect_ok in (("24/1", True), ("30/1", True), ("24000/1001", True), ("12/1", False)):
+                probe_doc = {
+                    "format": {"duration": "30.0"},
+                    "streams": [
+                        {"codec_type": "video", "codec_name": "h264", "width": 1080, "height": 1920, "pix_fmt": "yuv420p", "r_frame_rate": rate, "duration": "30.0"},
+                        {"codec_type": "audio", "sample_rate": "48000", "channels": 2, "duration": "30.0"},
+                    ],
+                }
+                with (
+                    mock.patch.object(qa_gate, "_probe_streams", return_value=probe_doc),
+                    mock.patch.object(qa_gate, "_measure_loudness", return_value={"lufs": -14.1, "true_peak": -1.8, "lra": 1.3}),
+                    mock.patch.object(qa_gate, "_detect_video_glitches", return_value=([], [])),
+                ):
+                    res = qa_gate.validate_render(mp4, aspect="9x16")
+                self.assertEqual(res["passed"], expect_ok, msg=f"rate={rate}: {res}")
+
 
 if __name__ == "__main__":
     unittest.main()
