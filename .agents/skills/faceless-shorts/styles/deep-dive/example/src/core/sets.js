@@ -892,13 +892,13 @@ export function tonyLab(E) {
   }
   scene.add(particles.points);
 
-  // Normal well-lit architectural studio 4-point rig (zero overshining glare, crisp readable shadows & midtones)
+  // Studio creator 4-point lighting (35-degree flattering key catches eye catchlights + clean cool/warm rim separation)
   const lights = lightRig(scene, {
-    key: '#FFE4C4', keyI: 2.68, keyPos: [2.4, 3.8, 3.4],
-    fillCol: '#B8D4F4', fillI: 1.24, fillPos: [-2.6, 2.0, 3.7],
-    rimCol: '#4EB8D4', rimI: 0.82, rimPos: [-2.6, 2.7, -2.6],
-    accentCol: '#D8B47E', accentI: 0.58, accentPos: [2.5, 3.0, -2.2],
-    sky: '#8EB8DE', ground: '#1E3048', hemiI: 0.78,
+    key: '#FFE7CC', keyI: 2.75, keyPos: [2.3, 2.8, 3.8],
+    fillCol: '#B8D4F4', fillI: 1.38, fillPos: [-2.6, 1.9, 3.8],
+    rimCol: '#52C4E0', rimI: 1.05, rimPos: [-2.5, 2.6, -2.5],
+    accentCol: '#E6B668', accentI: 0.72, accentPos: [2.5, 2.9, -2.2],
+    sky: '#92BCE0', ground: '#20324A', hemiI: 0.80,
     shadowBox: 3.2, target: [0, 1.15, 0],
   });
 

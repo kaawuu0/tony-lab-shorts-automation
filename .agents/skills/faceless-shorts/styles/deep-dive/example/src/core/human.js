@@ -110,7 +110,9 @@ function applyArcaneCelRamp(mat, {
   inkStr = 0.72,
   inkLo = 0.68,
   inkHi = 0.86,
-  cacheKey = 'marvel-skin-v6',
+  sssColor = '#F4865E',
+  sssStr = 0.0,
+  cacheKey = 'marvel-skin-v7',
   topBias = 0.0,
   jawDrop = false,
   jawUniformRef = null,
@@ -118,12 +120,13 @@ function applyArcaneCelRamp(mat, {
   const uJaw = { value: 0.0 };
   if (jawUniformRef) jawUniformRef.uJawDrop = uJaw;
 
-  mat.customProgramCacheKey = () => cacheKey;
+  mat.customProgramCacheKey = () => `${cacheKey}-${sssStr > 0 ? 'sss' : 'plain'}`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uCelShadowTint = { value: new THREE.Color(shadowTint) };
     shader.uniforms.uCelWarmRim = { value: new THREE.Color(warmRim) };
     shader.uniforms.uCelCoolRim = { value: new THREE.Color(coolRim) };
     shader.uniforms.uCelInkCol = { value: new THREE.Color(inkCol) };
+    shader.uniforms.uCelSSSCol = { value: new THREE.Color(sssColor) };
     shader.uniforms.uCelRimStr = { value: rimStr };
     shader.uniforms.uCelRimPow = { value: rimPow };
     shader.uniforms.uCelRimSharp = { value: rimSharp ? 1.0 : 0.0 };
@@ -135,6 +138,7 @@ function applyArcaneCelRamp(mat, {
     shader.uniforms.uCelInkStr = { value: inkStr };
     shader.uniforms.uCelInkLo = { value: inkLo };
     shader.uniforms.uCelInkHi = { value: inkHi };
+    shader.uniforms.uCelSSSStr = { value: sssStr };
     if (jawDrop) {
       shader.uniforms.uJawDrop = uJaw;
       shader.vertexShader =
@@ -150,7 +154,7 @@ function applyArcaneCelRamp(mat, {
         );
     }
     shader.fragmentShader =
-      `uniform vec3 uCelShadowTint, uCelWarmRim, uCelCoolRim, uCelInkCol;\nuniform float uCelRimStr, uCelRimPow, uCelRimSharp, uCelRampLo, uCelRampHi, uCelBlend, uCelTopBias, uCelSpecScale, uCelInkStr, uCelInkLo, uCelInkHi;\n` +
+      `uniform vec3 uCelShadowTint, uCelWarmRim, uCelCoolRim, uCelInkCol, uCelSSSCol;\nuniform float uCelRimStr, uCelRimPow, uCelRimSharp, uCelRampLo, uCelRampHi, uCelBlend, uCelTopBias, uCelSpecScale, uCelInkStr, uCelInkLo, uCelInkHi, uCelSSSStr;\n` +
       shader.fragmentShader.replace(
         '#include <lights_fragment_end>',
         `#include <lights_fragment_end>
@@ -162,13 +166,12 @@ function applyArcaneCelRamp(mat, {
           float _envE = (_dL + _iL) / _albL;
           float _litGate = smoothstep(0.02, 0.18, _envE);
           float _ratio = _dL / _albL;
-          // Crisp graphic 3-plane Marvel cel steps: shadow, sculpted midtone, matte lit plane
-          // uCelShadowTint is a perceptual multiplier (e.g. #5E7292 for cloth, #C67E66 for skin, #5C3422 for hair)
-          // so dark navy fabrics & espresso hair stay rich & readable instead of crushing to pure black!
+          // Crisp graphic 3-plane Marvel cel steps + Pixar warm subsurface terminator scatter
           float _b1 = smoothstep(uCelRampLo, uCelRampHi, _ratio);
           float _b2 = smoothstep(uCelRampHi + 0.16, uCelRampHi + 0.34, _ratio);
-          vec3 _celShadow = _alb * uCelShadowTint * 0.88;
-          vec3 _celMid = _alb * 0.96;
+          float _term = smoothstep(0.06, 0.26, _ratio) * (1.0 - smoothstep(0.26, 0.56, _ratio));
+          vec3 _celShadow = _alb * uCelShadowTint * 0.90;
+          vec3 _celMid = _alb * 0.97 + _alb * uCelSSSCol * (_term * uCelSSSStr);
           vec3 _celLit = _alb * 1.12;
           vec3 _celPlane = mix(mix(_celShadow, _celMid, _b1), _celLit, _b2 * 0.86);
           // Smooth highlight knee prevents over-lit studio keys from blowing out white!
@@ -602,7 +605,7 @@ function paintTonyFaceMaps(skinHex = TONY_PALETTE.skin, hairHex = TONY_PALETTE.h
   // Graphic Marvel What If...? planar cel shading matching 8b7c6a37.jpg!
   // Viewer-left cool-warm cheek/temple shadow plane (sculpted geometric plane, crisp soft-hard edge)
   cg.save();
-  cg.fillStyle = 'rgba(138,68,48,0.22)';
+  cg.fillStyle = 'rgba(138,68,48,0.13)';
   cg.beginPath();
   cg.moveTo(px(-1.05), py(0.205));
   cg.lineTo(px(-0.62), py(0.195));
@@ -613,7 +616,7 @@ function paintTonyFaceMaps(skinHex = TONY_PALETTE.skin, hairHex = TONY_PALETTE.h
   cg.closePath();
   cg.fill();
   // Subtle blue-grey bounce facet inside far left jaw plane (crisp polygon matching 8b7c6a37.jpg!)
-  cg.fillStyle = 'rgba(104,158,208,0.22)';
+  cg.fillStyle = 'rgba(104,158,208,0.14)';
   cg.beginPath();
   cg.moveTo(px(-0.90), py(0.128));
   cg.lineTo(px(-0.74), py(0.104));
@@ -1069,11 +1072,15 @@ function buildEyeTextures(irisHex = TONY_PALETTE.iris) {
   const emCv = document.createElement('canvas'); emCv.width = W; emCv.height = H;
   const eg = emCv.getContext('2d');
 
-  // Clean pure bright white sclera (subtle warm cream tone, zero emissive blowout!)
-  cg.fillStyle = '#F2F5FA'; cg.fillRect(0, 0, W, H);
-  eg.fillStyle = '#181C22'; eg.fillRect(0, 0, W, H);
+  // Clean pure bright white sclera + subtle Pixar upper-eyelid ambient occlusion shadow band
+  cg.fillStyle = '#F3F6FB'; cg.fillRect(0, 0, W, H);
+  eg.fillStyle = '#1E232B'; eg.fillRect(0, 0, W, H);
 
   const cx = W * 0.5, cy = H * 0.5;
+  const lidShadow = cg.createLinearGradient(0, cy - 36, 0, cy - 4);
+  lidShadow.addColorStop(0, 'rgba(138,154,180,0.34)');
+  lidShadow.addColorStop(1, 'rgba(138,154,180,0)');
+  cg.fillStyle = lidShadow; cg.fillRect(0, 0, W, H);
   const sclGrad = cg.createRadialGradient(cx, cy, 44, cx, cy, 108);
   sclGrad.addColorStop(0, 'rgba(249,251,254,0)');
   sclGrad.addColorStop(0.84, 'rgba(232,236,244,0.10)');
@@ -1134,12 +1141,12 @@ function buildEyeTextures(irisHex = TONY_PALETTE.iris) {
   eg.fillStyle = '#000000'; eg.fill();
   eg.restore();
 
-  // Gleaming crisp studio catchlights
+  // Gleaming crisp dual studio catchlights (Pixar/Zack D. life in eyes!)
   for (const ctx2 of [cg, eg]) {
     ctx2.fillStyle = '#FFFFFF';
-    ctx2.beginPath(); ctx2.ellipse(rx * 0.32, -ry * 0.24, 5.4, 4.6, -0.35, 0, Math.PI * 2); ctx2.fill();
-    ctx2.fillStyle = 'rgba(236,248,255,0.90)';
-    ctx2.beginPath(); ctx2.ellipse(-rx * 0.24, ry * 0.26, 2.4, 2.1, 0, 0, Math.PI * 2); ctx2.fill();
+    ctx2.beginPath(); ctx2.ellipse(rx * 0.30, -ry * 0.24, 6.2, 5.2, -0.35, 0, Math.PI * 2); ctx2.fill();
+    ctx2.fillStyle = 'rgba(238,249,255,0.94)';
+    ctx2.beginPath(); ctx2.ellipse(-rx * 0.24, ry * 0.25, 2.8, 2.4, 0, 0, Math.PI * 2); ctx2.fill();
   }
   cg.restore();
 
@@ -1548,7 +1555,7 @@ function paintShirtMaps(shirtHex = TONY_PALETTE.shirt) {
   // Graphic underarm / waist / lower-chest Marvel ambient occlusion planes!
   for (const sU of [0.25, 0.75]) {
     const pitAO = cg.createRadialGradient(px(sU), py(0.76), 14, px(sU), py(0.76), 150);
-    pitAO.addColorStop(0, 'rgba(6,10,18,0.52)'); pitAO.addColorStop(1, 'rgba(6,10,18,0)');
+    pitAO.addColorStop(0, 'rgba(6,10,18,0.34)'); pitAO.addColorStop(1, 'rgba(6,10,18,0)');
     cg.fillStyle = pitAO; cg.fillRect(px(sU - 0.16), py(0.95), px(0.32), py(0.54) - py(0.95));
   }
   const hemAO = cg.createLinearGradient(0, py(0.18), 0, py(0.0));
@@ -1905,19 +1912,21 @@ export const SKIN_MAT = (color = TONY_PALETTE.skin) => {
     envMapIntensity: 0.14,
   });
   return applyArcaneCelRamp(mat, {
-    shadowTint: '#C88068',
-    warmRim: '#E0AA84',
-    coolRim: '#588EB8',
-    rimStr: 0.12,
+    shadowTint: '#D6947A',
+    warmRim: '#ECC09E',
+    coolRim: '#6BA2CF',
+    sssColor: '#F4865E',
+    sssStr: 0.22,
+    rimStr: 0.14,
     specScale: 0.06,
     inkCol: '#1A0E0A',
-    inkStr: 0.68,
-    inkLo: 0.72,
-    inkHi: 0.88,
-    rampLo: 0.20,
+    inkStr: 0.42,
+    inkLo: 0.82,
+    inkHi: 0.94,
+    rampLo: 0.18,
     rampHi: 0.34,
-    blend: 0.78,
-    cacheKey: 'marvel-skin-body-v6',
+    blend: 0.74,
+    cacheKey: 'marvel-skin-body-v7',
   });
 };
 
@@ -2738,22 +2747,24 @@ export class Human {
       clearcoat: 0.0,
       envMapIntensity: 0.14,
     }), {
-      shadowTint: '#C88068',
-      warmRim: '#E0AA84',
-      coolRim: '#588EB8',
-      rimStr: 0.14,
+      shadowTint: '#D6947A',
+      warmRim: '#ECC09E',
+      coolRim: '#6BA2CF',
+      sssColor: '#F4865E',
+      sssStr: 0.22,
+      rimStr: 0.16,
       rimPow: 2.5,
       specScale: 0.06,
       inkCol: '#1A0E0A',
-      inkStr: 0.68,
-      inkLo: 0.72,
-      inkHi: 0.88,
+      inkStr: 0.42,
+      inkLo: 0.82,
+      inkHi: 0.94,
       rampLo: 0.18,
       rampHi: 0.33,
-      blend: 0.78,
+      blend: 0.74,
       jawDrop: true,
       jawUniformRef: this._jawUniforms,
-      cacheKey: 'marvel-skin-head-uv-v6',
+      cacheKey: 'marvel-skin-head-uv-v7',
     });
     if (!face) this.headSkinMat.color.set(skinCol);
 
@@ -2764,33 +2775,33 @@ export class Human {
       map: hairMaps.map,
       bumpMap: hairMaps.bumpMap,
       bumpScale: 0.0090,
-      roughness: 0.86,
+      roughness: 0.82,
       metalness: 0.0,
-      specularIntensity: 0.06,
-      sheen: 0.06,
-      sheenRoughness: 0.88,
+      specularIntensity: 0.08,
+      sheen: 0.12,
+      sheenRoughness: 0.82,
       sheenColor: new THREE.Color(TONY_PALETTE.hairRim),
       clearcoat: 0.0,
-      envMapIntensity: 0.14,
+      envMapIntensity: 0.16,
       emissive: new THREE.Color('#160804'),
       emissiveIntensity: 0.03,
     }), {
-      shadowTint: '#6B3D28',
-      warmRim: showHighlights ? '#E4A842' : '#703D22',
-      coolRim: '#4E86B8',
-      rimStr: showHighlights ? 0.38 : 0.14,
-      rimPow: 2.4,
+      shadowTint: '#72422C',
+      warmRim: showHighlights ? '#F2B84E' : '#703D22',
+      coolRim: '#589ED0',
+      rimStr: showHighlights ? 0.46 : 0.16,
+      rimPow: 2.3,
       rimSharp: true,
-      specScale: 0.05,
+      specScale: 0.06,
       inkCol: '#120603',
-      inkStr: 0.80,
-      inkLo: 0.70,
-      inkHi: 0.86,
-      rampLo: 0.24,
-      rampHi: 0.44,
+      inkStr: 0.62,
+      inkLo: 0.78,
+      inkHi: 0.92,
+      rampLo: 0.22,
+      rampHi: 0.42,
       blend: 0.72,
-      topBias: 0.40,
-      cacheKey: `marvel-hair-uv-v6-${showHighlights}`,
+      topBias: 0.55,
+      cacheKey: `marvel-hair-uv-v7-${showHighlights}`,
     });
 
     // Matte espresso eyebrows & subtle hairline details (ZERO emissive glow!)
@@ -2819,21 +2830,23 @@ export class Human {
     this.hairRimMat = new THREE.MeshPhysicalMaterial({ color: TONY_PALETTE.hairRim, roughness: 0.78, emissive: '#000000', emissiveIntensity: 0.0, envMapIntensity: 0.12 });
 
     // Dedicated Marvel skin anatomy maps (neck SCM tendons, upper-arm deltoid/bicep, forearm brachioradialis, palm/nails)
-    const _skinCelOpts = (key, rimStr = 0.12) => ({
-      shadowTint: '#C88068',
-      warmRim: '#E0AA84',
-      coolRim: '#588EB8',
+    const _skinCelOpts = (key, rimStr = 0.14) => ({
+      shadowTint: '#D6947A',
+      warmRim: '#ECC09E',
+      coolRim: '#6BA2CF',
+      sssColor: '#F4865E',
+      sssStr: 0.22,
       rimStr,
       rimPow: 2.5,
       specScale: 0.06,
       inkCol: '#1A0E0A',
-      inkStr: 0.68,
-      inkLo: 0.72,
-      inkHi: 0.88,
+      inkStr: 0.42,
+      inkLo: 0.82,
+      inkHi: 0.94,
       rampLo: 0.18,
       rampHi: 0.33,
-      blend: 0.78,
-      cacheKey: key,
+      blend: 0.74,
+      cacheKey: `${key}-v7`,
     });
     const _makeSkinPartMat = (maps, key) => applyArcaneCelRamp(new THREE.MeshPhysicalMaterial({
       color: '#FFFFFF',
@@ -2859,21 +2872,21 @@ export class Human {
     this._forearmMats = { '-1': _makeSkinPartMat(paintForearmMaps(skinCol, -1), 'marvel-skin-uv-v6'), '1': _makeSkinPartMat(paintForearmMaps(skinCol, 1), 'marvel-skin-uv-v6') };
 
     // Dedicated Marvel knitted jersey / twill fabric cel-ramp materials (rich slate-navy readability, ZERO plastic!)
-    const _clothCelOpts = (key, shadowHex = '#62789A', inkHex = '#0A101C', rimStr = 0.14) => ({
+    const _clothCelOpts = (key, shadowHex = '#6E86AC', inkHex = '#0A101C', rimStr = 0.18) => ({
       shadowTint: shadowHex,
-      warmRim: '#8CA6C8',
-      coolRim: '#4C82B0',
+      warmRim: '#9AB4D6',
+      coolRim: '#5892C4',
       rimStr,
       rimPow: 2.5,
       specScale: 0.06,
       inkCol: inkHex,
-      inkStr: 0.76,
-      inkLo: 0.70,
-      inkHi: 0.87,
+      inkStr: 0.52,
+      inkLo: 0.80,
+      inkHi: 0.93,
       rampLo: 0.18,
       rampHi: 0.34,
-      blend: 0.78,
-      cacheKey: key,
+      blend: 0.76,
+      cacheKey: `${key}-v7`,
     });
     const _makeClothMat = (maps, key, emissiveHex, shadowHex, inkHex) => applyArcaneCelRamp(new THREE.MeshPhysicalMaterial({
       color: '#FFFFFF',
@@ -3243,10 +3256,10 @@ export class Human {
         map: eyeTex.map,
         emissiveMap: eyeTex.emissiveMap,
         emissive: new THREE.Color('#FFFFFF'),
-        emissiveIntensity: 0.05,
-        roughness: 0.14,
-        clearcoat: 0.35,
-        clearcoatRoughness: 0.10,
+        emissiveIntensity: 0.14,
+        roughness: 0.10,
+        clearcoat: 0.55,
+        clearcoatRoughness: 0.08,
       });
       const lidMat = applyArcaneCelRamp(new THREE.MeshPhysicalMaterial({
         color: skinCol,
@@ -4249,19 +4262,20 @@ export class Human {
         break;
       case 'idle':
       default:
+        // Charismatic creator-host resting stance (asymmetric natural arm bends & inward palms — never stiff mannequin!)
         period = 8.4; holdFrac = 0.58; seed = 109;
         beats = [
           {
-            shift: 0.56, spine: [1.4, -2.0, -1.2], head: [-1.0, 2.2, 1.0],
-            shL: [5, 2, 7], elL: 22, shR: [7, -2, 8], elR: 26,
-            wrL: [-4, 70, 2], wrR: [-5, -68, -2], handL: 'relax', handR: 'relax',
-            brow: 0.08, smirk: 0.36, look: [1.0, 0.2], mouth: 'narrow',
+            shift: 0.58, spine: [1.6, -2.8, -1.4], head: [-1.0, 2.8, 1.2],
+            shL: [8, 4, 9], elL: 32, shR: [18, -8, 12], elR: 48,
+            wrL: [-6, 48, 4], wrR: [-10, -40, -6], handL: 'relax', handR: 'cup',
+            brow: 0.12, smirk: 0.38, look: [1.0, 0.2], mouth: 'narrow',
           },
           {
-            shift: -0.48, spine: [1.8, 1.8, 1.0], head: [-1.2, -1.8, -0.8],
-            shL: [7, 2, 8], elL: 26, shR: [4, -2, 7], elR: 21,
-            wrL: [-5, 68, 2], wrR: [-4, -72, -2], handL: 'relax', handR: 'relax',
-            brow: 0.06, smirk: 0.30, look: [-1.4, -0.2], mouth: 'narrow',
+            shift: -0.44, spine: [2.0, 2.4, 1.2], head: [-1.2, -2.2, -1.0],
+            shL: [14, -4, 11], elL: 42, shR: [10, -4, 9], elR: 34,
+            wrL: [-8, 44, 6], wrR: [-6, -50, -4], handL: 'cup', handR: 'relax',
+            brow: 0.10, smirk: 0.32, look: [-1.2, -0.1], mouth: 'narrow',
           },
         ];
         break;
