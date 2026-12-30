@@ -115,7 +115,7 @@ jobs:
   render-chapter:
     needs: plan-episode
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -228,6 +228,7 @@ jobs:
 
   assemble-and-publish:
     needs: [plan-episode, render-chapter]
+    if: ${{ always() && !cancelled() && needs.plan-episode.result == 'success' && (needs.render-chapter.result == 'success' || needs.render-chapter.result == 'failure') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

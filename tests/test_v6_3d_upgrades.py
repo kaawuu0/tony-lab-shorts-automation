@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -819,6 +820,98 @@ class TestV6ThreeJSQAAndFallback(unittest.TestCase):
         r_dd = subprocess.run(["node", "--input-type=module", "-e", dd_test], cwd=str(dd_root), capture_output=True, text=True, timeout=30)
         self.assertEqual(r_dd.returncode, 0, msg=f"{r_dd.stdout}\n{r_dd.stderr}")
         self.assertIn("PILL_SAFE_OK", r_dd.stdout)
+
+    def test_workflow_resilience_chapter_qs_preservation_and_qa_fallback_threshold(self) -> None:
+        from unittest import mock
+        import yaml
+
+        # 1. weekly-long.yml allows assemble-and-publish when partial chapters succeed and sets 120m chapter timeout
+        long_wf = yaml.safe_load((ROOT / ".github" / "workflows" / "weekly-long.yml").read_text(encoding="utf-8"))
+        rc = long_wf["jobs"]["render-chapter"]
+        ap = long_wf["jobs"]["assemble-and-publish"]
+        self.assertGreaterEqual(int(rc["timeout-minutes"]), 120)
+        cond = str(ap.get("if", ""))
+        self.assertIn("!cancelled()", cond)
+        self.assertIn("needs.plan-episode.result == 'success'", cond)
+        self.assertIn("needs.render-chapter.result", cond)
+
+        # 2. reply-comments.yml uses history_merge.py for conflict-safe replied_comments.json sync
+        reply_txt = (ROOT / ".github" / "workflows" / "reply-comments.yml").read_text(encoding="utf-8")
+        self.assertIn("history_merge.py --state-file data/replied_comments.json", reply_txt)
+
+        # 3. generate_and_verify_shots(..., allow_score_fallback=True) keeps 6/10 bespoke shots instead of template fallback
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td)
+            (proj / "src").mkdir()
+            (proj / "data").mkdir()
+            (proj / "review").mkdir()
+            (proj / "data" / "lines.json").write_text(
+                json.dumps({"lines": [{"s": 0.0, "e": 3.0, "text": "One"}, {"s": 3.1, "e": 6.0, "text": "Two"}, {"s": 6.1, "e": 9.0, "text": "Three"}]}),
+                encoding="utf-8",
+            )
+            (proj / "data" / "words.json").write_text(json.dumps([{"w": "One", "s": 0.0, "e": 0.5, "line": 0}]), encoding="utf-8")
+            (proj / "script.json").write_text(json.dumps({"lines": []}), encoding="utf-8")
+            bespoke_js = (
+                "import { C } from './core/lib.js';\n"
+                "import * as K from './core/kit.js';\n"
+                "export function buildShots() { return { shots: [{ id: 'S01', at: 0, drawFg() { K.labScene(0); K.atom(1,1,1,1); K.planet(1,1,1,'mars'); K.dna(1,1,1,1); K.man({}); } }], cues: [] }; }\n"
+                + ("// bespoke\n" * 200)
+            )
+            def _fake_gem(prompt, **kwargs):
+                if kwargs.get("image_path") is not None:
+                    return json.dumps({"status": "FIX", "overall_score": 6, "issues": ["minor"]})
+                return f"```js\n{bespoke_js}\n```"
+
+            with (
+                mock.patch.object(pipeline, "_build_shots_prompt", return_value="prompt"),
+                mock.patch.object(pipeline, "call_gemini", side_effect=_fake_gem),
+                mock.patch.object(pipeline, "build_overlays_json", return_value={"overlays": []}),
+                mock.patch.object(pipeline, "_run", side_effect=lambda cmd, cwd=None, check=True, extra_env=None: subprocess.CompletedProcess(cmd, 0, "CHECK OK\n", "")),
+                mock.patch.object(pipeline, "check_contact_sheet_frames", return_value={"passed": True, "flagged_shots": [], "issues": []}),
+                mock.patch.object(pipeline, "_lint_shots_visuals", return_value=[]),
+            ):
+                qa_ok, qa_score = pipeline.generate_and_verify_shots(
+                    proj, "inside-out", {"topic": "Space debris"}, aspect="9x16", storyboard=[], allow_score_fallback=True
+                )
+            self.assertFalse(qa_ok)
+            self.assertEqual(qa_score, 6)
+            self.assertNotIn("Auto-generated deterministic safe-fallback", (proj / "src" / "shots.js").read_text(encoding="utf-8"))
+
+        # 4. produce_segment preserves existing QS env when appending ch/chs for 16:9 chapters
+        with tempfile.TemporaryDirectory() as td:
+            work_dir = Path(td)
+            seen_envs: list[dict[str, str] | None] = []
+            def _fake_new_video(cmd, cwd=None, check=True, extra_env=None):
+                seen_envs.append(extra_env)
+                if "new_video.sh" in " ".join(cmd):
+                    p = Path(cmd[-1]) / cmd[-3]
+                    (p / "data").mkdir(parents=True, exist_ok=True)
+                    (p / "src").mkdir(parents=True, exist_ok=True)
+                    (p / "renders").mkdir(parents=True, exist_ok=True)
+                    (p / "review").mkdir(parents=True, exist_ok=True)
+                    (p / "data" / "lines.json").write_text(json.dumps({"lines": [{"s": 0.0, "e": 2.0, "text": "Hi"}]}), encoding="utf-8")
+                    (p / "renders" / f"{p.name}.mp4").write_bytes(b"mp4")
+                return subprocess.CompletedProcess(cmd, 0, "OK\n", "")
+
+            with (
+                mock.patch.dict(os.environ, {"QS": "&res=0.60&aa=0&shadow=1024&nodof=1"}, clear=False),
+                mock.patch.object(pipeline, "ROOT", work_dir),
+                mock.patch.object(pipeline, "write_script", return_value={"lines": [{"text": "Hi"}]}),
+                mock.patch.object(pipeline, "_copy_repo_assets"),
+                mock.patch.object(pipeline, "generate_and_verify_shots", return_value=(True, 8)),
+                mock.patch.object(pipeline, "sanitize_cues"),
+                mock.patch.object(pipeline, "_run", side_effect=_fake_new_video),
+            ):
+                pipeline.produce_segment(
+                    {"topic": "Test Chapter", "style": "deep-dive"},
+                    no_voice=True,
+                    aspect="16x9",
+                    chapter_idx=2,
+                    chapter_total=4,
+                )
+            qs_envs = [e for e in seen_envs if isinstance(e, dict) and "QS" in e]
+            self.assertEqual(len(qs_envs), 1)
+            self.assertEqual(qs_envs[0]["QS"], "&res=0.60&aa=0&shadow=1024&nodof=1&ch=2&chs=4")
 
 
 if __name__ == "__main__":

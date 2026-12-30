@@ -70,31 +70,38 @@ jobs:
           if [ -n "$(git status --porcelain data/replied_comments.json)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add data/replied_comments.json
-            git diff --cached --quiet || git commit -m "chore: record replied YouTube comments [skip ci]"
-            pushed=0
-            for attempt in 1 2 3 4 5; do
-              if [ "$attempt" -gt 1 ]; then
+            git rebase --abort 2>/dev/null || true
+            hm_ok=0
+            if python3 scripts/history_merge.py --state-file data/replied_comments.json --commit-message "chore: record replied YouTube comments [skip ci]"; then
+              hm_ok=1
+            fi
+            ahead=$(git rev-list --count origin/main..HEAD 2>/dev/null || echo 1)
+            if [ "$hm_ok" -eq 1 ] && [ "$ahead" -eq 0 ]; then
+              echo "[git] data/replied_comments.json synced via history_merge.py"
+            elif [ "$hm_ok" -eq 0 ] && [ "$ahead" -eq 0 ] && [ -n "$(git status --porcelain data/replied_comments.json)" ]; then
+              echo "::error::history_merge.py failed before creating a merge commit"
+              exit 1
+            else
+              synced=0
+              for attempt in 1 2 3 4 5; do
                 git rebase --abort 2>/dev/null || true
                 git fetch origin main || true
-                if ! git pull --rebase --autostash origin main; then
+                if git pull --rebase --autostash origin main; then
+                  if git push origin HEAD:main; then
+                    synced=1
+                    echo "[git] pushed data/replied_comments.json on attempt $attempt"
+                    break
+                  fi
+                else
                   git rebase --abort 2>/dev/null || true
                   echo "[git] rebase conflict aborted on attempt $attempt; retrying..."
-                  sleep $((attempt * 5))
-                  continue
                 fi
+                sleep $((attempt * 5))
+              done
+              if [ "$synced" -ne 1 ]; then
+                echo "::error::Failed to push data/replied_comments.json after 5 attempts"
+                exit 1
               fi
-              if git push origin HEAD:main; then
-                pushed=1
-                echo "[git] pushed data/replied_comments.json on attempt $attempt"
-                break
-              fi
-              echo "[git] push rejected on attempt $attempt/5; will fetch/rebase and retry..."
-              sleep $((attempt * 5))
-            done
-            if [ "$pushed" -ne 1 ]; then
-              echo "::error::Failed to push data/replied_comments.json after 5 attempts"
-              exit 1
             fi
           fi
 

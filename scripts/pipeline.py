@@ -3056,14 +3056,14 @@ Return ONLY the complete fixed `src/shots.js`."""
             qa_passed = False
             qa_score = min(qa_score or 4, 4 if any("blank/black" in i for i in det_check["issues"]) else 5)
 
-    low_score_fb = allow_score_fallback and (not qa_passed) and (qa_score < MIN_PUBLISH_QA_SCORE)
+    low_score_fb = allow_score_fallback and (not qa_passed) and (qa_score < 6)
     if used_fallback or low_score_fb or (
         not qa_passed
         and any(tok in " ".join(det_check["issues"]) for tok in ("blank/black", "flat/empty", "Corrupt", "Missing contact sheet"))
     ):
         if not used_fallback:
             fb_reason = (
-                f"Vision QA score {qa_score}/10 < {MIN_PUBLISH_QA_SCORE}/10"
+                f"Vision QA score {qa_score}/10 < 6/10"
                 if low_score_fb and det_check["passed"]
                 else f"Vision QA rounds exhausted with blank/corrupt frames ({det_check['issues'][:2]})"
             )
@@ -3320,7 +3320,12 @@ def produce_segment(
         cap_cmd.extend(["--aspect", "16x9"])
     if draft:
         cap_cmd.append("--draft")
-    cap_env = {"QS": f"&ch={chapter_idx}&chs={chapter_total}"} if (chapter_idx > 0 and chapter_total > 0) else None
+    cap_env = None
+    if chapter_idx > 0 and chapter_total > 0:
+        existing_qs = os.environ.get("QS", "").strip()
+        if not existing_qs and os.environ.get("SOFTWARE_GL", "").strip():
+            existing_qs = "&res=0.65&aa=0&shadow=1024&nodof=1"
+        cap_env = {"QS": f"{existing_qs}&ch={chapter_idx}&chs={chapter_total}"}
     _run(cap_cmd, cwd=proj, extra_env=cap_env)
     return proj, script_data, out_mp4, qa_ok
 
