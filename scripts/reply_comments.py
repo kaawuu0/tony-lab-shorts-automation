@@ -344,17 +344,20 @@ Global style rules:
 Reply ONLY with valid JSON:
 {{"pile": "question"|"correction"|"praise"|"bait", "should_reply": true|false, "reply": "...", "topic_idea": "..."}}"""
 
-    raw = call_gemini(prompt, json_mode=True, temperature=0.45, max_tokens=1024, fallback_nvidia=True)
+    raw = call_gemini(prompt, json_mode=True, temperature=0.45, max_tokens=2048, fallback_nvidia=True)
     try:
         parsed = extract_json(raw)
     except Exception:
-        raw2 = call_nvidia(prompt + "\n\nReturn strict valid JSON only.", temperature=0.25, max_tokens=512)
+        raw2 = call_nvidia(prompt + "\n\nReturn strict valid JSON only.", temperature=0.25, max_tokens=1024)
         parsed = extract_json(raw2)
 
     pile = str(parsed.get("pile") or "praise").lower().strip()
     if pile not in ("question", "correction", "praise", "bait"):
         pile = "praise"
     reply_raw = str(parsed.get("reply") or "").strip()
+    low_reply = reply_raw.lower()
+    if any(bad in low_reply for bad in ("only* the reply", "reply only with", "as an ai")) or len(reply_raw.split()) < 2:
+        reply_raw = ""
     should_reply = bool(parsed.get("should_reply", True)) and pile != "bait" and bool(reply_raw)
     reply_clean = _trim_reply_words(reply_raw) if should_reply else ""
     topic_idea = " ".join(str(parsed.get("topic_idea") or "").split())[:65]

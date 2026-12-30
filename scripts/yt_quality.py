@@ -28,7 +28,14 @@ TITLE_STOP_WORDS = frozenset({
 
 CONCRETE_RE = re.compile(
     r"\b(\d[\d,.]*\s?(%|k|m|x|s|h|ft|lb|kg|mph)?|\$\d|"
-    r"\d+\s?(second|minute|hour|day|week|month|year|degree|mile|foot|feet|inch|percent|times)s?)\b",
+    r"(?:(?:\d[\d,.]*|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+    r"thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|"
+    r"forty|fifty|sixty|seventy|eighty|ninety)(?:\s+(?:hundred|thousand|million|billion|trillion))*|"
+    r"(?:hundred|thousand|million|billion|trillion))"
+    r"\s+(?:percent|degree|celsius|fahrenheit|kelvin|mile|kilometer|meter|foot|feet|inch|inches|"
+    r"gram|kilogram|pound|ton|millisecond|microsecond|nanosecond|second|minute|hour|day|week|month|year|"
+    r"volt|watt|time|teaspoon)s?|"
+    r"absolute zero|zero viscosity|mph)\b",
     re.I,
 )
 YOU_RE = re.compile(r"\b(you|your|you're|youre|yourself)\b", re.I)

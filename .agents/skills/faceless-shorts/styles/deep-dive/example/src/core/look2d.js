@@ -65,7 +65,12 @@ export function pill(text, x, y, sc = 1, col = '#FFFFFF', bg = 'rgba(12,16,24,0.
   if (!ctx || s <= 0.01) return;
   const lbl = cleanText(text);
   const sz = clamp(fin(size, 54), 16, 96);
-  ctx.save(); ctx.translate(fin(x), fin(y)); ctx.scale(clamp(s, 0.05, 1.5), clamp(s, 0.05, 1.5));
+  const rawX = fin(x, W * 0.5);
+  let py = fin(y, H > W ? 165 : 92);
+  if (Math.abs(rawX - W * 0.5) < W * 0.28 && py < 220) {
+    py = Math.max(py, H > W ? 132 : 90);
+  }
+  ctx.save(); ctx.translate(rawX, py); ctx.scale(clamp(s, 0.05, 1.5), clamp(s, 0.05, 1.5));
   ctx.font = `900 ${sz}px Inter, sans-serif`;
   const w = Math.min(W - 64, ctx.measureText(lbl).width + sz * 1.15);
   softShadow(0, 6, 14, 'rgba(0,0,0,0.45)', () => {
@@ -107,7 +112,7 @@ export function stageHud(shotIdx = 0, totalShots = 5, opts = {}) {
   if (!ctx) return;
   const n = Math.max(1, Math.min(12, Math.round(fin(totalShots, 5))));
   const active = Math.max(0, Math.min(n - 1, Math.round(fin(shotIdx, 0))));
-  const cx = W * 0.5, y = H > W ? 54 : 42;
+  const cx = W * 0.5, y = H > W ? 48 : 36;
   ctx.save();
   ctx.font = '800 22px Inter, sans-serif';
   const tag = cleanText(opts.tag || `STAGE ${active + 1}`);

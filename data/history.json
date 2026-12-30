@@ -434,7 +434,7 @@
       "music_mood": "pulse",
       "video_id": "S5itWiU9gFY",
       "url": "https://www.youtube.com/shorts/S5itWiU9gFY",
-      "privacy": "scheduled",
+      "privacy": "deleted",
       "publish_at": "2026-12-30T20:00:00Z",
       "published_at": "2026-12-29T21:45:29.693113+00:00",
       "metrics": {
@@ -467,11 +467,14 @@
       "sources": [
         "Scientific American, 'Superfluids and Absolute Zero' (Helium-4 transition below 2.17 Kelvin to superfluid state)",
         "Britannica, 'Liquid Helium Properties and Rollin Film Effect' (Zero viscosity, thermal conductivity, capillary creep)"
-      ]
+      ],
+      "deleted": true,
+      "deleted_at": "2026-12-30T16:01:07.858368+00:00"
     }
   ],
   "pruned_video_ids": [
     "fQGHl-vbs4Y",
-    "vlf9uLltRyU"
+    "vlf9uLltRyU",
+    "S5itWiU9gFY"
   ]
 }

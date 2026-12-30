@@ -498,17 +498,19 @@ def _concat_with_xfade(
         cur_v = v_out
         cur_a = a_out
         acc_dur = offset + durations[idx]
-    a_filters.append(f"{cur_a}alimiter=limit=0.84:attack=5:release=50:level=disabled[aout]")
+    final_dur = max(0.5, round(acc_dur * 30.0) / 30.0)
+    v_filters.append(f"{cur_v}trim=duration={final_dur:.4f},setpts=PTS-STARTPTS[vout]")
+    a_filters.append(f"{cur_a}apad=whole_dur={final_dur:.4f},atrim=duration={final_dur:.4f},asetpts=PTS-STARTPTS,alimiter=limit=0.84:attack=5:release=50:level=disabled[aout]")
     fc = ";".join(prep_filters + v_filters + a_filters)
     cmd.extend([
         "-filter_complex", fc,
-        "-map", cur_v, "-map", "[aout]",
+        "-map", "[vout]", "-map", "[aout]",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p",
         "-fps_mode", "cfr", "-r", "30",
         "-profile:v", "high", "-level", "4.2",
         "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
         "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
-        "-shortest", "-movflags", "+faststart", str(out_mp4),
+        "-movflags", "+faststart", str(out_mp4),
     ])
     res = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if res.returncode == 0 and out_mp4.exists() and out_mp4.stat().st_size > 10_000:

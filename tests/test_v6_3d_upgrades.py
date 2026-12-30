@@ -686,6 +686,140 @@ class TestV6ThreeJSQAAndFallback(unittest.TestCase):
                 self.assertEqual(len(saved["videos"]), 1)
                 self.assertTrue(saved["videos"][0]["metrics"]["uploaded_from_artifact"])
 
+    def test_hook_fallback_caption_parity_label_wrap_and_hud_guards(self) -> None:
+        from unittest import mock
+
+        self.assertEqual(pipeline.MIN_PUBLISH_QA_SCORE, 7)
+
+        # 1. _draft_best_line0_hook recovers via NVIDIA when Gemini truncates JSON
+        with (
+            mock.patch.object(pipeline, "call_gemini", return_value='[\n  "Why does', ),
+            mock.patch.object(
+                pipeline,
+                "call_nvidia",
+                return_value=json.dumps([
+                    "Why does your own bone snap in forty milliseconds?",
+                    "Did you know bones break?",
+                ]),
+            ),
+        ):
+            best = pipeline._draft_best_line0_hook({"topic": "Collarbone safety fuse"})
+        self.assertIsNotNone(best)
+        self.assertGreaterEqual(best["verdict"], 55)
+
+        # 2. _sanitize_script_caps catches truncated tails & hallucinated unspoken words
+        sc = {
+            "music": "pulse",
+            "lines": [
+                {
+                    "text": "But they feared a public panic, which is why they never did it.",
+                    "caps": "Public *panic | which is *why",
+                },
+                {
+                    "text": "It drains the container completely dry from the outside.",
+                    "caps": "It *drains dry | from the *outside | leaving you *wondering",
+                },
+            ],
+        }
+        cleaned = pipeline._sanitize_script_caps(sc)
+        self.assertIn("did", cleaned["lines"][0]["caps"].lower())
+        self.assertNotIn("wondering", cleaned["lines"][1]["caps"].lower())
+
+        # 3. _clip_label_words never chops mid-word, and deep-dive overlays skip unsolicited X/question stickers
+        self.assertEqual(pipeline._clip_label_words("200,000 MILES TO MOON", max_chars=24), "200,000 MILES TO MOON")
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td)
+            (proj / "src").mkdir()
+            (proj / "data").mkdir()
+            (proj / "data" / "lines.json").write_text(
+                json.dumps({
+                    "lines": [
+                        {"s": 0.0, "e": 2.5, "text": "Why does helium ignore gravity?"},
+                        {"s": 2.6, "e": 5.0, "text": "Not slush, not ice, but a superfluid."},
+                        {"s": 5.1, "e": 8.0, "text": "So why does it climb out?"},
+                    ]
+                }),
+                encoding="utf-8",
+            )
+            (proj / "data" / "words.json").write_text(json.dumps([{"w": "not", "s": 2.6, "e": 2.9, "line": 1}]), encoding="utf-8")
+            (proj / "src" / "shots.js").write_text("import * as SETS from './core/sets.js';\nE.render();", encoding="utf-8")
+            ov = pipeline.build_overlays_json(proj, [], aspect="9x16", style="deep-dive")
+            self.assertEqual([o for o in ov["overlays"] if o["type"] in ("x", "question")], [])
+
+        # 4. Node checks: inside-out splitHook protects Tony head from top clip & deep-dive pill clears stageHud
+        io_root = ROOT / ".agents" / "skills" / "faceless-shorts" / "styles" / "inside-out" / "example"
+        io_test = """
+        const ops = [];
+        globalThis.document = { createElement: () => ({ getContext: () => ({}) }) };
+        const lib = await import('./src/core/lib.js');
+        const mockCtx = {
+          save() {}, restore() {}, translate(x, y) { ops.push(['t', x, y]); }, scale(sx, sy) { ops.push(['s', sx, sy]); },
+          rotate() {}, beginPath() {}, rect() {}, clip() {}, moveTo() {}, lineTo() {}, quadraticCurveTo() {},
+          bezierCurveTo() {}, closePath() {}, arc() {}, ellipse() {}, fill() {}, stroke() {}, fillRect() {},
+          strokeRect() {}, fillText() {}, createLinearGradient: () => ({ addColorStop() {} }),
+          createRadialGradient: () => ({ addColorStop() {} }),
+          measureText: (t) => ({ width: String(t).length * 20 }),
+          set letterSpacing(_) {}, set fillStyle(_) {}, set strokeStyle(_) {}, set lineWidth(_) {},
+          set font(_) {}, set textAlign(_) {}, set textBaseline(_) {}, set globalAlpha(_) {},
+          set shadowColor(_) {}, set shadowBlur(_) {}, set lineCap(_) {}, set lineJoin(_) {},
+        };
+        lib.setCtx(mockCtx);
+        const K = await import('./src/core/kit.js');
+        let minHeadTop = 9999;
+        K.splitHook(() => {}, () => {
+          // Track transform applied when K.man runs at naive y=950, s=1.1 inside bottom panel
+          const before = ops.length;
+          K.man({ x: 540, y: 950, s: 1.1 });
+          const manT = ops.slice(before).find((x) => x[0] === 't');
+          const manS = ops.slice(before).find((x) => x[0] === 's');
+          minHeadTop = manT[2] - 528 * manS[2];
+        }, { splitY: 880 });
+        if (minHeadTop < 900) throw new Error('Tony head clipped by splitHook top border: headTop=' + minHeadTop);
+        console.log('SPLIT_HOOK_SAFE_OK', Math.round(minHeadTop));
+        """
+        r_io = subprocess.run(["node", "--input-type=module", "-e", io_test], cwd=str(io_root), capture_output=True, text=True, timeout=30)
+        self.assertEqual(r_io.returncode, 0, msg=f"{r_io.stdout}\n{r_io.stderr}")
+        self.assertIn("SPLIT_HOOK_SAFE_OK", r_io.stdout)
+
+        dd_root = ROOT / ".agents" / "skills" / "faceless-shorts" / "styles" / "deep-dive" / "example"
+        dd_test = """
+        import { registerHooks } from 'node:module';
+        import path from 'node:path';
+        import { pathToFileURL } from 'node:url';
+        const root = process.cwd();
+        registerHooks({
+          resolve(specifier, context, next) {
+            if (specifier === 'three') return next(pathToFileURL(path.join(root, 'vendor/three.module.js')).href, context);
+            if (specifier.startsWith('three/addons/')) {
+              return next(pathToFileURL(path.join(root, 'vendor/addons', specifier.slice('three/addons/'.length))).href, context);
+            }
+            return next(specifier, context);
+          },
+        });
+        const translates = [];
+        globalThis.document = { createElement: () => ({ getContext: () => ({}) }) };
+        const lib = await import('./src/core/lib.js');
+        const mockCtx = {
+          save() {}, restore() {}, translate(x, y) { translates.push([x, y]); }, scale() {},
+          beginPath() {}, rect() {}, roundRect() {}, moveTo() {}, lineTo() {}, quadraticCurveTo() {}, arc() {}, fill() {}, stroke() {},
+          fillRect() {}, strokeRect() {}, fillText() {},
+          measureText: (t) => ({ width: String(t).length * 20 }),
+          set letterSpacing(_) {}, set fillStyle(_) {}, set strokeStyle(_) {}, set lineWidth(_) {},
+          set font(_) {}, set textAlign(_) {}, set textBaseline(_) {}, set globalAlpha(_) {},
+          set shadowColor(_) {}, set shadowBlur(_) {}, set shadowOffsetX(_) {}, set shadowOffsetY(_) {},
+        };
+        lib.setCtx(mockCtx);
+        const K2D = await import('./src/core/look2d.js');
+        K2D.pill('TEST PILL', 540, 80, 1);
+        if (!translates.length || translates[0][1] < 132) {
+          throw new Error('pill collided with stageHud at y=' + (translates[0] && translates[0][1]));
+        }
+        console.log('PILL_SAFE_OK', translates[0][1]);
+        """
+        r_dd = subprocess.run(["node", "--input-type=module", "-e", dd_test], cwd=str(dd_root), capture_output=True, text=True, timeout=30)
+        self.assertEqual(r_dd.returncode, 0, msg=f"{r_dd.stdout}\n{r_dd.stderr}")
+        self.assertIn("PILL_SAFE_OK", r_dd.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

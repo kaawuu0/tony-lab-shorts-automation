@@ -1778,6 +1778,8 @@ function head(o) {
   }
   ctx.restore();
 }
+let _splitBottomY = 0;
+
 /**
  * The hero V3. o = { x, y, s, t (optional film time for breathing/blink/lip-sync),
  *   arm (pose), armL (left pose), finger (rad or null),
@@ -1790,7 +1792,11 @@ export function man(o) {
   const rawO = o && typeof o === 'object' ? o : {};
   const ox = fin(rawO.x, SAFE.cx);
   const oy = fin(rawO.y, SAFE.cy + 160);
-  const os = Math.max(0.05, fin(rawO.s, 1));
+  let os = Math.max(0.05, fin(rawO.s, 1));
+  if (_splitBottomY > 0 && !IS_WIDE) {
+    const availHeadToCap = Math.max(240, 1290 - (_splitBottomY + 26));
+    if (os * 660 > availHeadToCap) os = Math.max(0.48, availHeadToCap / 660);
+  }
   const opts = { ...rawO, x: ox, y: oy, s: os };
   if (opts.xrayMix != null) {
     const mix = clamp(fin(opts.xrayMix, 0));
@@ -1841,10 +1847,11 @@ export function man(o) {
     chew: fin(m.chew, 0.7),
     pulse: fin(m.pulse, 0),
   };
-  // Hair crown peaks at local y = -522. Clamp o.y so Tony's hair never collides with top K.pill.
+  // Hair crown peaks at local y = -522. Clamp o.y so Tony's hair never collides with top K.pill or splitHook bar.
   const crownOffset = 528 * s;
-  const minAllowedY = (SAFE.manMinHeadY || (IS_WIDE ? 138 : 205)) + crownOffset;
-  const effY = o.allowTopClip ? o.y : Math.max(o.y, minAllowedY);
+  const splitFloor = (_splitBottomY > 0 && !IS_WIDE) ? (_splitBottomY + 26 + crownOffset) : 0;
+  const minAllowedY = Math.max((SAFE.manMinHeadY || (IS_WIDE ? 138 : 205)) + crownOffset, splitFloor);
+  const effY = (_splitBottomY > 0 && !IS_WIDE) ? Math.max(o.y, minAllowedY) : (o.allowTopClip ? o.y : Math.max(o.y, minAllowedY));
   // Use IK targets when provided so Tony's arms physically reach props cleanly
   const leftArmPose = Array.isArray(m.reachL) && m.reachL.length >= 2
     ? ikArmPose([(fin(m.reachL[0], o.x) - o.x) / s, (fin(m.reachL[1], effY) - effY) / s], -1)
@@ -2594,9 +2601,14 @@ export function splitHook(drawTopOrRight, drawBottomOrLeft, opts = {}) {
     if (cfg.title) label3d(cfg.title, mid, 118, 48, 'title', { sub: cfg.sub || '' });
     return;
   }
-  const splitY = Math.round(clamp(fin(cfg.splitY, H * 0.475), 160, H - 160));
+  const splitY = Math.round(clamp(fin(cfg.splitY, H * 0.42), 160, H - 480));
   runSide(drawTopOrRight, [0, 0, W, splitY - 4]);
-  runSide(drawBottomOrLeft, [0, splitY + 4, W, H - splitY - 4]);
+  _splitBottomY = splitY + 4;
+  try {
+    runSide(drawBottomOrLeft, [0, splitY + 4, W, H - splitY - 4]);
+  } finally {
+    _splitBottomY = 0;
+  }
   ctx.fillStyle = C.white; ctx.fillRect(0, splitY - 4, W, 8);
   if (cfg.inset) circleInset(cfg.inset, W - 180, splitY - 165, 220, { t: fin(cfg.t, 0) });
   if (cfg.title) label3d(cfg.title, W / 2, splitY, 50, 'title', { sub: cfg.sub || '' });

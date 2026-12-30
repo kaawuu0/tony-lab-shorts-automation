@@ -697,12 +697,76 @@ Return ONLY valid JSON object for the SINGLE winning topic with exact keys:
     return winner
 
 
+def _auto_caps_from_text(text: str) -> str:
+    """Build clean 1-3 word caption chunks directly from spoken text with one highlight marker per chunk."""
+    ws = [w for w in text.strip().split() if w]
+    if not ws:
+        return ""
+    chunks: list[list[str]] = []
+    i = 0
+    while i < len(ws):
+        n = 2 if (len(ws) - i == 4) else min(3, len(ws) - i)
+        chunks.append(ws[i : i + n])
+        i += n
+    formatted: list[str] = []
+    for ch in chunks:
+        best_idx = max(range(len(ch)), key=lambda idx: len(re.sub(r"[^A-Za-z0-9]", "", ch[idx])))
+        marked = [f"*{w}" if j == best_idx else w for j, w in enumerate(ch)]
+        formatted.append(" ".join(marked))
+    return " | ".join(formatted)
+
+
+def _caps_needs_resync(text: str, caps: str) -> bool:
+    """Detect dropped trailing spoken words or hallucinated unspoken words in line captions."""
+    t_words = re.findall(r"[a-z0-9']+", text.lower())
+    c_clean = re.sub(r"[*!~|]+", " ", caps)
+    c_words = re.findall(r"[a-z0-9']+", c_clean.lower())
+    if not t_words:
+        return False
+    if not c_words:
+        return True
+    # Digit shorthand allowance (e.g. '1950s', '200', '000' -> text uses spoken words)
+    stop = {"a", "an", "the", "of", "in", "on", "to", "for", "and", "or", "is", "are", "it", "this", "that"}
+    num_words = {
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+        "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen",
+        "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+        "hundred", "thousand", "million", "billion", "trillion", "first", "second", "third",
+    }
+    t_set = set(t_words)
+    # Catch unspoken content words injected into caps (e.g., trailing "leaving you wondering")
+    extra_unspoken = [
+        cw for cw in c_words
+        if cw not in t_set
+        and cw not in stop
+        and not cw.isdigit()
+        and not re.match(r"^\d+s?$", cw)
+        and not any(tw.startswith(cw[:4]) for tw in t_set if len(cw) >= 4)
+    ]
+    if extra_unspoken:
+        return True
+    # Catch truncated tails where final 2 non-stop/non-number words of narration are absent from last chunk
+    tail_content = [tw for tw in t_words[-4:] if tw not in stop and tw not in num_words and not tw.isdigit()]
+    if len(tail_content) >= 2:
+        tail_caps = set(c_words[-5:])
+        missing_tail = [
+            tw for tw in tail_content[-2:]
+            if tw not in tail_caps and not any(cw.isdigit() for cw in tail_caps)
+        ]
+        if len(missing_tail) >= 2:
+            return True
+    return False
+
+
 def _sanitize_script_caps(script_data: dict[str, Any]) -> dict[str, Any]:
-    """Ensure every line has valid 1-3 word chunks, natural caps, and clean music mood."""
+    """Ensure every line has valid 1-3 word chunks, text parity, natural caps, and clean music mood."""
     if script_data.get("music") not in (*ALLOWED_MUSIC, "none"):
         script_data["music"] = "bed"
     for ln in script_data.get("lines") or []:
+        text = str(ln.get("text") or "").strip()
         caps = str(ln.get("caps") or "").strip()
+        if text and (not caps or _caps_needs_resync(text, caps)):
+            caps = _auto_caps_from_text(text)
         if not caps:
             continue
         fixed_chunks: list[str] = []
@@ -741,23 +805,30 @@ Rules for EVERY candidate:
 - ZERO throat-clearing ("Did you know", "Imagine if", "We've all heard", "Scientists discovered").
 - Use distinct angles: (1) Warning, (2) Specific Number/Statistic, (3) Contrarian Flip, (4) Direct Physical Consequence, (5) Question/Impossible Claim.
 
-Return ONLY valid JSON array of 5 strings."""
-    try:
-        raw = call_gemini(hook_prompt, models=GEMINI_PRO_MODELS, json_mode=True, temperature=0.75, max_tokens=1024)
-        cands = extract_json(raw)
-        if not isinstance(cands, list):
-            return None
-        best, all_scored = pick_best_hook([str(c) for c in cands], mode="short")
-        if best:
-            print(
-                f"[hook-score] picked={best['hook']!r} ({best['verdict']}/100, {best['band']}, formula={best['formula']}) "
-                f"from {len(all_scored)} candidates",
-                flush=True,
+Return ONLY a valid single-line JSON array of 5 strings."""
+    last_exc: Exception | None = None
+    for use_nvidia in (False, True):
+        try:
+            raw = (
+                call_nvidia(hook_prompt, system="Output strict valid JSON array of 5 strings only.", temperature=0.55, max_tokens=2048)
+                if use_nvidia
+                else call_gemini(hook_prompt, models=GEMINI_PRO_MODELS, json_mode=True, temperature=0.75, max_tokens=4096)
             )
-        return best
-    except Exception as exc:
-        print(f"[hook-score] candidate generation skipped ({exc})", flush=True)
-        return None
+            cands = extract_json(raw)
+            if not isinstance(cands, list):
+                continue
+            best, all_scored = pick_best_hook([str(c) for c in cands], mode="short")
+            if best:
+                print(
+                    f"[hook-score] picked={best['hook']!r} ({best['verdict']}/100, {best['band']}, formula={best['formula']}) "
+                    f"from {len(all_scored)} candidates",
+                    flush=True,
+                )
+            return best
+        except Exception as exc:
+            last_exc = exc
+    print(f"[hook-score] candidate generation skipped ({last_exc})", flush=True)
+    return None
 
 
 def write_script(topic_info: dict[str, Any]) -> dict[str, Any]:
@@ -859,9 +930,35 @@ Return ONLY the final corrected valid JSON object."""
     final_script["gap"] = 0.14
     final_script["music"] = music_default
     cleaned = _sanitize_script_caps(final_script)
-    line0_text = str(((cleaned.get("lines") or [{}])[0]).get("text") or "")
+    lines_arr = cleaned.get("lines") or []
+    line0_text = str(lines_arr[0].get("text") or "") if lines_arr else ""
     if line0_text:
         l0 = score_hook(line0_text, mode="short")
+        if l0["verdict"] < 55:
+            # Upgrade weak openers using pre-scored winner or a targeted 5-9 word rewrite
+            candidate_hook = best_hook["hook"] if (best_hook and best_hook["verdict"] > l0["verdict"]) else ""
+            if not candidate_hook or (best_hook and best_hook["verdict"] < 55):
+                try:
+                    rw_prompt = (
+                        f"Rewrite ONLY Line 0 of this YouTube Short so it stops scrolling in 1.5s.\n"
+                        f"Topic: {topic_info['topic']}\n"
+                        f"Current weak Line 0: {line0_text!r} (score={l0['verdict']}/100)\n"
+                        f"Next line for continuity: {str(lines_arr[1].get('text') or '') if len(lines_arr) > 1 else ''!r}\n"
+                        f"Rules: 5-9 spoken words ONLY (zero digits!), direct 'you'/'your' OR immediate physical consequence + open curiosity gap.\n"
+                        f"Return ONLY JSON: {{\"text\": \"...\"}}."
+                    )
+                    rw = extract_json(call_nvidia(rw_prompt, temperature=0.45, max_tokens=1024))
+                    rw_txt = str(rw.get("text") or "").strip()
+                    if rw_txt and score_hook(rw_txt, mode="short")["verdict"] > max(l0["verdict"], best_hook["verdict"] if best_hook else 0):
+                        candidate_hook = rw_txt
+                except Exception:
+                    pass
+            if candidate_hook and score_hook(candidate_hook, mode="short")["verdict"] > l0["verdict"]:
+                lines_arr[0]["text"] = candidate_hook
+                lines_arr[0]["caps"] = _auto_caps_from_text(candidate_hook)
+                cleaned = _sanitize_script_caps(cleaned)
+                l0 = score_hook(candidate_hook, mode="short")
+                print(f"[hook-score upgraded] line0={l0['hook']!r} ({l0['verdict']}/100, {l0['band']})", flush=True)
         print(f"[hook-score final] line0={l0['hook']!r} ({l0['verdict']}/100, {l0['band']}, formula={l0['formula']})", flush=True)
     beat_eval = analyze_script_beats(cleaned)
     print(f"[script-beats] score={beat_eval['score']}/100 beats={beat_eval['beats']}", flush=True)
@@ -1159,12 +1256,22 @@ Return ONLY valid JSON with keys "kaggle_props" and "shots"."""
     return board
 
 
+def _clip_label_words(text: str, max_chars: int = 24) -> str:
+    """Uppercase and trim a label on clean word boundaries so words never chop mid-letter."""
+    up = " ".join(text.upper().split())
+    if len(up) <= max_chars:
+        return up
+    cut = up[: max_chars + 1].rsplit(" ", 1)[0].strip()
+    return cut if len(cut) >= 6 else up[:max_chars].strip()
+
+
 def build_overlays_json(
     proj: Path,
     storyboard: list[dict[str, Any]],
     *,
     aspect: str = "9x16",
     handle: str | None = None,
+    style: str = "",
 ) -> dict[str, Any]:
     """Deterministically compile word-timed declarative post overlays into `data/overlays.json`."""
     resolved_handle = handle or str(load_channel_profile().get("handle") or "@thetonylab")
@@ -1190,6 +1297,19 @@ def build_overlays_json(
             media_keys = sorted((json.loads(media_man.read_text(encoding="utf-8")).get("media") or {}).keys())
         except Exception:
             pass
+
+    is_3d_style = str(style or "").strip().lower() == "deep-dive"
+    if not is_3d_style:
+        shots_file = proj / "src" / "shots.js"
+        if shots_file.exists():
+            shots_txt = shots_file.read_text(encoding="utf-8")
+            is_3d_style = bool(re.search(r"\b(?:Props3D|SETS|E\.render)\b", shots_txt))
+        if not is_3d_style:
+            is_3d_style = any(
+                isinstance(s, dict)
+                and str(s.get("environment") or "") in ("tonyLab", "spaceStage", "physicsLab", "oceanAbyss", "xrayStage", "vessel")
+                for s in storyboard
+            )
 
     is_wide = aspect == "16x9"
     pos_map = {
@@ -1273,11 +1393,11 @@ def build_overlays_json(
                 txt = str(ov.get("text") or w_match or "").strip()
                 if not txt:
                     continue
-                lbl_txt = txt.upper()[:20]
-                lbl_sz = 64 if is_wide else 72
+                lbl_txt = _clip_label_words(txt, max_chars=24)
+                lbl_sz = 62 if is_wide else 68
                 w_bound = 1920 if is_wide else 1080
-                est_half = min(int((w_bound - 80) * 0.45), int(len(lbl_txt) * lbl_sz * 0.34) + lbl_sz // 2)
-                raw_x = max(est_half + 40, min(w_bound - est_half - 40, raw_x))
+                est_half = min(int((w_bound - 80) * 0.46), int(len(lbl_txt) * lbl_sz * 0.42) + lbl_sz)
+                raw_x = max(est_half + 44, min(w_bound - est_half - 44, raw_x))
                 entry["x"] = raw_x
                 entry["text"] = lbl_txt
                 entry["style"] = str(ov.get("style") or "red3d")
@@ -1301,36 +1421,37 @@ def build_overlays_json(
             overlays.append(entry)
             used_lines.add((li, otype))
 
-    # 2. Deterministic enrichment: pivot ? & rapid X-contrast beats from script text
-    for li, ln in enumerate(lines):
-        txt = str(ln.get("text") or "")
-        if li >= 2 and "?" in txt and (li, "question") not in used_lines:
-            q_word = _safe_word("", li)
-            overlays.append({
-                "type": "question",
-                "at": {"word": q_word, "line": li} if q_word else {"line": li},
-                "dur": 1.6,
-                "x": 1460 if is_wide else 810,
-                "y": 320 if is_wide else 450,
-                "size": 190 if is_wide else 230,
-                "sfx": "thud",
-            })
-            used_lines.add((li, "question"))
-        elif li >= 1 and re.search(r"\b(?:not|no|never|neither|cannot|can't|won't|without)\b", txt, re.I) and (li, "x") not in used_lines:
-            neg_m = re.search(r"\b(not|no|never|neither|cannot|can't|won't|without)\b", txt, re.I)
-            xw = _safe_word(neg_m.group(1) if neg_m else "", li)
-            xs = (980, 1240, 1500) if is_wide else (290, 540, 790)
-            overlays.append({
-                "type": "x",
-                "at": {"word": xw, "line": li} if xw else {"line": li},
-                "dur": 1.5,
-                "x": xs[x_slot % 3],
-                "y": 540 if is_wide else 920,
-                "size": 84 if is_wide else 92,
-                "sfx": "pop",
-            })
-            x_slot += 1
-            used_lines.add((li, "x"))
+    # 2. Deterministic enrichment: pivot ? & X-contrast punches in 2D styles only (3D scenes stay pure 3D PBR)
+    if not is_3d_style:
+        for li, ln in enumerate(lines):
+            txt = str(ln.get("text") or "")
+            if li >= 2 and "?" in txt and (li, "question") not in used_lines:
+                q_word = _safe_word("", li)
+                overlays.append({
+                    "type": "question",
+                    "at": {"word": q_word, "line": li} if q_word else {"line": li},
+                    "dur": 1.6,
+                    "x": 1460 if is_wide else 810,
+                    "y": 320 if is_wide else 450,
+                    "size": 190 if is_wide else 230,
+                    "sfx": "thud",
+                })
+                used_lines.add((li, "question"))
+            elif li >= 1 and re.search(r"\b(?:not|no|never|neither|cannot|can't|won't|without)\b", txt, re.I) and (li, "x") not in used_lines:
+                neg_m = re.search(r"\b(not|no|never|neither|cannot|can't|won't|without)\b", txt, re.I)
+                xw = _safe_word(neg_m.group(1) if neg_m else "", li)
+                xs = (980, 1240, 1500) if is_wide else (290, 540, 790)
+                overlays.append({
+                    "type": "x",
+                    "at": {"word": xw, "line": li} if xw else {"line": li},
+                    "dur": 1.5,
+                    "x": xs[x_slot % 3],
+                    "y": 540 if is_wide else 920,
+                    "size": 84 if is_wide else 92,
+                    "sfx": "pop",
+                })
+                x_slot += 1
+                used_lines.add((li, "x"))
 
     # 3. Frame-0 proof circle inset if open-archive media was fetched and S01 lacks one
     if media_keys and not any(o["type"] in ("circle", "card") for o in overlays):
@@ -2426,7 +2547,7 @@ def _shots_has_visuals(code: str) -> bool:
     return len(re.findall(r"\bK\.\w+\s*\(", code)) >= 5
 
 
-MIN_PUBLISH_QA_SCORE = 6
+MIN_PUBLISH_QA_SCORE = 7
 
 VALID_KIT_EXPORTS = frozenset({
     "asset", "ASSET_NAMES", "SAFE", "IS_WIDE", "spring", "springPop", "springEase", "squash",
@@ -2501,14 +2622,24 @@ def _lint_shots_visuals(code: str, aspect: str = "9x16") -> list[str]:
         big_m = re.search(r"bigText\(\s*['\"]([^'\"]+)['\"]", block)
         if pill_m and big_m and pill_m.group(1).strip().upper() == big_m.group(1).strip().upper():
             warnings.append(f"{sid}: duplicate text {pill_m.group(1)!r} in both pill and bigText.")
-    if aspect == "9x16":
-        for m in re.finditer(r"(?:K|K2D)\.(?:pill|tag)\([^)]*?,\s*[^,]+,\s*(\d{4})", code):
-            if int(m.group(1)) > 1180:
-                warnings.append(f"Pill/tag placed at y={m.group(1)} which collides with bottom captions (y>1180).")
-    else:
-        for m in re.finditer(r"(?:K|K2D)\.(?:pill|tag)\([^)]*?,\s*[^,]+,\s*(\d{3,4})", code):
-            if int(m.group(1)) > 800:
-                warnings.append(f"16:9 pill/tag placed at y={m.group(1)} which collides with widescreen captions (y>800).")
+    for m in re.finditer(r"\b(?:K|K2D)\.(?:pill|tag)\s*\(", code):
+        span = _find_call_args_span(code, m.end() - 1)
+        if not span:
+            continue
+        call_args = split_top_level_args(code[span[0] : span[1]])
+        if len(call_args) < 3:
+            continue
+        y_arg = call_args[2].strip()
+        if not re.fullmatch(r"\d+(?:\.\d+)?", y_arg):
+            continue
+        py_val = int(float(y_arg))
+        if aspect == "9x16":
+            if py_val > 1180:
+                warnings.append(f"Pill/tag placed at y={py_val} which collides with bottom captions (y>1180).")
+            elif py_val < 120 and "K2D.pill" in m.group(0):
+                warnings.append(f"K2D.pill placed at y={py_val} which collides with top BEAT/stageHud (y<120).")
+        elif py_val > 800:
+            warnings.append(f"16:9 pill/tag placed at y={py_val} which collides with widescreen captions (y>800).")
     if shot_matches and len(shot_matches) < 3:
         warnings.append("Fewer than 3 shot blocks detected.")
     return warnings
@@ -2526,7 +2657,7 @@ def generate_and_verify_shots(
     """Plan bespoke storyboard, build declarative overlays.json, generate src/shots.js, run checks & Vision QA."""
     if storyboard is None:
         storyboard = plan_storyboard(proj, topic_info or {}, aspect=aspect)
-    build_overlays_json(proj, storyboard, aspect=aspect)
+    build_overlays_json(proj, storyboard, aspect=aspect, style=style)
     prompt = _build_shots_prompt(proj, style, storyboard, aspect=aspect)
     shots_path = proj / "src" / "shots.js"
     asp_flags = ["--aspect", "16x9"] if aspect == "16x9" else []
@@ -2886,7 +3017,11 @@ CODE:
 ```
 Return ONLY the complete fixed `src/shots.js`."""
                 try:
-                    repaired = extract_code(call_nvidia(repair_patch_prompt, temperature=0.15, max_tokens=12288))
+                    try:
+                        rep_raw = call_nvidia(repair_patch_prompt, temperature=0.15, max_tokens=12288)
+                    except Exception:
+                        rep_raw = call_gemini(repair_patch_prompt, models=GEMINI_PRO_MODELS, temperature=0.15, max_tokens=12288, fallback_nvidia=False)
+                    repaired = extract_code(rep_raw)
                     if _shots_has_visuals(repaired):
                         shots_path.write_text(repaired, encoding="utf-8")
                         _autofix_shots_js(proj, (topic_info or {}).get("topic", ""))
@@ -2901,6 +3036,14 @@ Return ONLY the complete fixed `src/shots.js`."""
                                 aspect=aspect,
                                 shots_code=cur_js_3,
                             )
+                            if qa_round == max_qa_rounds:
+                                qa_verify_raw = call_gemini(qa_prompt, image_path=sheet_path, json_mode=True, temperature=0.2)
+                                qa_verify = extract_json(qa_verify_raw)
+                                qa_score = int(qa_verify.get("overall_score", 8))
+                                if det_check["issues"]:
+                                    qa_score = min(qa_score, 4 if any("blank/black" in i for i in det_check["issues"]) else 5)
+                                print("[vision-qa final]", qa_verify, flush=True)
+                                qa_passed = qa_verify.get("status") != "FIX" and qa_score >= 8 and det_check["passed"]
                             continue
                 except Exception:
                     pass
@@ -3133,8 +3276,8 @@ def produce_segment(
                 shots_file.write_text(verified_backup, encoding="utf-8")
                 _run(["node", "tools/capture.mjs", "check"], cwd=proj)
                 _run(["node", "tools/capture.mjs", "cues"], cwd=proj)
-        if not qa_ok and qa_score < MIN_PUBLISH_QA_SCORE:
-            print(f"[qa-fallback] score {qa_score}/10 < {MIN_PUBLISH_QA_SCORE}; installing safe-fallback shots.js", flush=True)
+        if not qa_ok and qa_score < 6:
+            print(f"[qa-fallback] score {qa_score}/10 < 6; installing safe-fallback shots.js", flush=True)
             fb_code = (
                 generate_safe_fallback_deep_dive_shots_js(proj, topic_info, aspect=aspect, storyboard=pre_board)
                 if style == "deep-dive"
