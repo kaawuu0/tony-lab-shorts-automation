@@ -48,6 +48,7 @@ Note: All `Props3D.*` rigs return wrapper objects `{ group, update }` (except `b
 - `Props3D.aerospaceCraft(kind, opts)` — **articulated Zack D. 3D vehicle rigs** (`'satellite' | 'capsule' | 'aircraft' | 'rocket'`) with detaching canister, deploying 3D parachute, spinning props + trailing grapple hook, or gimballed exhaust (`.update(t, param)`).
 - `Props3D.shockwaveBlast(opts)` — expanding 3D Mach shock hemisphere, supersonic pressure rings, plasma core & radial debris (`.update(t, progress)`).
 - `Props3D.brainNeuralRig(opts)` — sculpted 3D cerebral cortex + brainstem + firing axon pulses (`.update(t)`).
+- `Props3D.eyeRetinaRig(opts)` — 3D macro cutaway eyeball with cornea, dilating iris/pupil, photoreceptor retina bowl, optic nerve & flowing retinal leukocytes (`.update(t, pulseSpeed)`) — **USE INSTEAD OF `SETS.insides()` / torso X-ray on eye, retina, pupil & vision topics!**
 - `Props3D.submarineRig(opts)` — deep-sea 3D submersible with acrylic dome & spinning thruster (`.update(t)`).
 - `Props3D.cutawayChamber(opts)` — 3D mechanical piston & fluid pressure cross-section cutaway (`.update(t, level, stress)`).
 - `Props3D.lightningArc(opts)` — animated high-voltage plasma lightning arc rig (`.update(t)`).

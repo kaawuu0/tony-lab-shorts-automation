@@ -206,7 +206,7 @@ jobs:
         run: |
           echo "### The Tony Lab Daily Short Run" >> "$GITHUB_STEP_SUMMARY"
           if [ -f run_output.log ]; then
-            grep -E "^\[(topic|meta|schedule|uploaded|done|qa-gate|publish-unlisted)" run_output.log | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY" || true
+            grep -E "^\[(topic|meta|schedule|uploaded|done|qa-gate|qa-floor|publish-unlisted)" run_output.log | sed 's/^/- /' >> "$GITHUB_STEP_SUMMARY" || true
           fi
 
       - name: Upload rendered Short, diagnostics & metadata artifacts

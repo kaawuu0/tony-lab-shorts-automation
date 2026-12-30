@@ -39,6 +39,7 @@ from qa_gate import enforce_fatal_qa_gate, validate_render
 from storyboard_qa import (
     COLOR_ALIASES,
     SCALE_LIMITS,
+    _classify_anatomy_scope,
     _find_call_args_span,
     _is_anatomy_topic,
     check_contact_sheet_frames,
@@ -987,12 +988,22 @@ def _build_fallback_storyboard(
     topic_txt = str(topic_info.get("topic") or "Science Explained")
     style_fb = str(topic_info.get("style") or DEFAULT_STYLE)
     ctx_low = (topic_txt + " " + " ".join(str(l.get("text") or "") for l in lines)).lower()
-    anatomy = _is_anatomy_topic(ctx_low)
+    scope = _classify_anatomy_scope(ctx_low)
+    anatomy = scope != "none"
     is_space = any(k in ctx_low for k in ("space", "black hole", "planet", "orbit", "star", "solar", "galaxy", "rocket"))
     is_ocean = any(k in ctx_low for k in ("ocean", "sea", "trench", "abyss", "whale", "shark", "underwater", "submersible"))
     if style_fb == "deep-dive":
         is_aero = any(k in ctx_low for k in ("plane", "aircraft", "jet", "satellite", "capsule", "parachute", "rocket", "missile", "emp", "nuclear", "bomb", "blast", "explosion"))
-        if anatomy:
+        if scope == "eye":
+            env_cycle = ("tonyLab", "studioPlinth", "vessel", "physicsLab", "studioPlinth", "tonyLab")
+            prop_cycle = ("Props3D.eyeRetinaRig", "Props3D.eyeRetinaRig", "SETS.vessel", "Props3D.cutawayChamber", "Props3D.eyeRetinaRig", "Props3D.eyeRetinaRig")
+        elif scope == "ear":
+            env_cycle = ("tonyLab", "studioPlinth", "physicsLab", "monochromeDiorama", "studioPlinth", "tonyLab")
+            prop_cycle = ("FX3D.wavePulses", "Props3D.cutawayChamber", "FX3D.wavePulses", "Props3D.scannerRig", "Props3D.cutawayChamber", "FX3D.wavePulses")
+        elif scope == "brain":
+            env_cycle = ("tonyLab", "physicsLab", "studioPlinth", "monochromeDiorama", "vessel", "tonyLab")
+            prop_cycle = ("Props3D.brainNeuralRig", "Props3D.brainNeuralRig", "Props3D.scannerRig", "Props3D.lightningArc", "SETS.vessel", "Props3D.brainNeuralRig")
+        elif anatomy:
             env_cycle = ("tonyLab", "xrayStage", "vessel", "physicsLab", "xrayStage", "tonyLab")
             prop_cycle = ("Props3D.dnaHelix", "Props3D.scannerRig", "SETS.vessel", "Props3D.brainNeuralRig", "SETS.insides", "Props3D.cutawayChamber")
         elif is_aero:
@@ -1040,8 +1051,8 @@ def _build_fallback_storyboard(
             "camera_move": "push_in" if idx % 2 == 0 else "drift",
             "transition": "cut" if idx == 0 else "whip",
             "rim_light": "cyan" if idx % 2 == 0 else "gold",
-            "tony": "xray" if (anatomy and env in ("xray", "xrayStage")) else ("full" if (env == "tonyLab" or idx in (0, n_shots - 1)) else "none"),
-            "organ": "heart" if (anatomy and env in ("xray", "xrayStage")) else "none",
+            "tony": "xray" if (scope == "torso" and env in ("xray", "xrayStage")) else ("full" if (env == "tonyLab" or idx in (0, n_shots - 1)) else "none"),
+            "organ": "heart" if (scope == "torso" and env in ("xray", "xrayStage")) else "none",
             "sprites_or_assets": [prop],
             "motion": "continuous spring pop-in, parallax drift, and subtle push-in zoom",
             "header_pill": pill_txt,
@@ -1065,6 +1076,7 @@ def plan_storyboard(proj: Path, topic_info: dict[str, Any], aspect: str = "9x16"
     if n_lines <= 0:
         return []
     ctx_blob = f"{topic_info.get('topic', '')} " + " ".join(str(l.get("text", "")) for l in lines)
+    anatomy_scope = _classify_anatomy_scope(ctx_blob)
     sprites = _available_sprites(proj, ctx_blob)
     sprite_list = ", ".join(sprites) if sprites else "(none — use 3D Props3D/SETS rigs below!)"
     target_shots = min(6, max(4, (n_lines + 1) // 2))
@@ -1074,6 +1086,22 @@ def plan_storyboard(proj: Path, topic_info: dict[str, Any], aspect: str = "9x16"
             if aspect == "16x9"
             else "9:16 VERTICAL 3D SHORTS (1080x1920): frame Tony (`createTony()`) and hero 3D rig cleanly in the upper 62% of screen above bottom captions!"
         )
+        scope_guard_plan = ""
+        if anatomy_scope == "eye":
+            scope_guard_plan = (
+                "\n- **EYE / RETINA TOPIC MANDATE:** NEVER use `SETS.insides()`, `tony='xray'`, or torso ribcage/pelvis skeletons! "
+                "Stage `Props3D.eyeRetinaRig` (3D cutaway eyeball + cornea + photoreceptor retina + flowing leukocytes) and `SETS.vessel` (when blood/leukocytes in capillaries are discussed)."
+            )
+        elif anatomy_scope == "ear":
+            scope_guard_plan = (
+                "\n- **EAR / AUDITION TOPIC MANDATE:** NEVER use `SETS.insides()` torso skeletons or `tony='xray'`! "
+                "Build custom 3D eardrum/cochlea geometry + `FX3D.wavePulses` + `Props3D.cutawayChamber`."
+            )
+        elif anatomy_scope == "brain":
+            scope_guard_plan = (
+                "\n- **BRAIN / NEURAL TOPIC MANDATE:** NEVER use `SETS.insides()` torso ribcage/pelvis skeletons or `tony='xray'`! "
+                "Stage `Props3D.brainNeuralRig`, `FX3D.wavePulses`, and `Props3D.scannerRig`."
+            )
         prompt = f"""You are the Lead 3D Animation & Cinematography Director for {profile['brand_name']} ({profile['handle']}, Zack D. Films-style Full 3D Explainers).
 {brand_ctx}
 Target format: {aspect_note_3d}
@@ -1086,13 +1114,13 @@ Timed Lines:
 {json.dumps(lines, indent=2)}
 
 AVAILABLE 3D STUDIO & PILLAR SETS: tonyLab, spaceStage, physicsLab, oceanAbyss, xrayStage, vessel, studioPlinth, monochromeDiorama
-AVAILABLE 3D HOST & ARTICULATED RIGS: createTony() / Human (.act('present|demonstrate|brace|recoil|float|inspect|shrug|point|think|shock|explain', t, {{ lipSync }}), .actBlend(a, b, blend, t)), Props3D.aerospaceCraft('satellite'|'capsule'|'aircraft'|'rocket'), Props3D.shockwaveBlast, Props3D.brainNeuralRig, Props3D.submarineRig, Props3D.cutawayChamber, Props3D.dnaHelix, Props3D.blackHoleCore (black holes ONLY), Props3D.lightningArc, Props3D.scannerRig, Props3D.turbineCutaway, Props3D.planetOrb, SETS.insides, FX3D.wavePulses, FX3D.particleSystem, PBR.sssMaterial, PBR.pbrMaterial, plus custom multi-part THREE.* assemblies!
+AVAILABLE 3D HOST & ARTICULATED RIGS: createTony() / Human (.act('present|demonstrate|brace|recoil|float|inspect|shrug|point|think|shock|explain', t, {{ lipSync }}), .actBlend(a, b, blend, t)), Props3D.aerospaceCraft('satellite'|'capsule'|'aircraft'|'rocket'), Props3D.shockwaveBlast, Props3D.brainNeuralRig, Props3D.eyeRetinaRig (FOR EYE/RETINA/VISION TOPICS), Props3D.submarineRig, Props3D.cutawayChamber, Props3D.dnaHelix, Props3D.blackHoleCore (black holes ONLY), Props3D.lightningArc, Props3D.scannerRig, Props3D.turbineCutaway, Props3D.planetOrb, SETS.insides (TORSO/CHEST/ABDOMEN ONLY), FX3D.wavePulses, FX3D.particleSystem, PBR.sssMaterial, PBR.pbrMaterial, plus custom multi-part THREE.* assemblies!
 
 ZACK D. FILMS 3D DIRECTING PRINCIPLES:
-- **100% REAL 3D ACTION (NO 2D STICKER BILLBOARDS):** Every shot must stage actual animated 3D geometry acting out the physics/event in 3D space (orbiting satellites, separating capsules, parachutes, twin-prop planes, shockwaves, pistons, turbines, brains, submarines, custom kitbashed 3D meshes). NEVER use `billboardProp` or square TV picture frames!
+- **100% REAL 3D ACTION (NO 2D STICKER BILLBOARDS):** Every shot must stage actual animated 3D geometry acting out the physics/event in 3D space (orbiting satellites, separating capsules, parachutes, twin-prop planes, shockwaves, pistons, turbines, brains, eyes/retinas, submarines, custom kitbashed 3D meshes). NEVER use `billboardProp` or square TV picture frames!
 - **NO DUPLICATE STANDING HOST SHOTS:** Open `S01` inside `SETS.tonyLab(E)` with a tight 3/4 Medium Close-Up (`camSweep` push-in!) where Tony (`demonstrate`/`explain` + `lipSync: true`) is right beside an animated 3D rig. On `S02..S{target_shots:02d}`, switch to **pure 3D physical simulation scenes** or put Tony **inside the scenario as a reacting 3D character** (`brace`, `recoil`, `float`, `inspect`, or `xrayStage`) with completely different camera angles and scales — NEVER put two identical front-facing `tonyLab` standing shots in one video!
 - **CRISP STUDIO LIGHTING:** Balanced studio lighting (`bloom: 0, exposure: 1.06`, warm key + soft cyan rim `#4FD1E8`, ZERO overshining glare/bloom cones!).
-- **ANATOMY vs NON-ANATOMY:** Use `tony.setBodyMaterial(SETS.xrayMaterial(...))` + `SETS.insides()` + `SETS.xrayStage(E)` / `SETS.vessel(E)` ONLY on body/organ/biology topics. Never show X-ray skeletons on space, physics, aerospace, ocean, or history topics!
+- **ANATOMY vs NON-ANATOMY:** Use `tony.setBodyMaterial(SETS.xrayMaterial(...))` + `SETS.insides()` + `SETS.xrayStage(E)` ONLY on TORSO/CHEST/ABDOMEN topics (`heart`, `lungs`, `stomach`, `gut`, `skeleton`). For EYE/VISION topics ALWAYS use `Props3D.eyeRetinaRig` (never a torso skeleton); for BRAIN topics use `Props3D.brainNeuralRig`; never show X-ray skeletons on space, physics, aerospace, ocean, or history topics!{scope_guard_plan}
 - **STRICTLY BANNED:** `kitchen`, `billboardProp`, consecutive identical `environment`, `blackHoleCore` on non-space/non-black-hole topics, or `xrayStage` on non-anatomy topics!
 
 Return ONLY a valid JSON object:
@@ -1505,6 +1533,21 @@ def _build_shots_prompt(
     board_text = json.dumps(storyboard or [], indent=2)
 
     if style == "deep-dive":
+        scope_3d = _classify_anatomy_scope(ctx_blob)
+        scope_rule_3d = ""
+        if scope_3d == "eye":
+            scope_rule_3d = (
+                " CRITICAL FOR THIS EYE/VISION VIDEO: NEVER call `SETS.insides()` or `tony.setBodyMaterial(SETS.xrayMaterial(...))` (that builds a pelvis/ribcage torso skeleton, NOT an eye!). "
+                "Use `Props3D.eyeRetinaRig()` and `SETS.vessel(E)` (when retinal blood/leukocyte flow is discussed)!"
+            )
+        elif scope_3d == "ear":
+            scope_rule_3d = (
+                " CRITICAL FOR THIS EAR TOPIC: NEVER call `SETS.insides()` or torso X-ray skeletons! Build custom 3D eardrum/cochlea geometry + `FX3D.wavePulses`."
+            )
+        elif scope_3d == "brain":
+            scope_rule_3d = (
+                " CRITICAL FOR THIS BRAIN TOPIC: NEVER call `SETS.insides()` torso skeleton! Use `Props3D.brainNeuralRig` + `FX3D.wavePulses`."
+            )
         wide_rules_3d = (
             """WIDESCREEN 16:9 3D CINEMA MODE (`IS_WIDE === true`, `W = 1920, H = 1080`):
 - `camera(38)` frames wider horizontal dioramas & side-by-side Human + 3D hero rigs!
@@ -1560,10 +1603,10 @@ HARD ZACK D. FILMS 3D QUALITY & DETERMINISM RULES:
    `import * as SETS from './core/sets.js';`
    `import * as K2D from './core/look2d.js';`
    `import {{ L, Le, Wd, T, mouthShapeAt, speechStateAt }} from './core/timing.js';`
-3. **100% REAL 3D SIMULATION — NEVER USE `billboardProp` OR 2D STICKER FRAMES!** Do NOT paste flat PNG images inside square monitor frames. For every shot's subject (rockets, spy satellites, parachutes, aircraft with hooks, cars, shields, bridges, ice masks, snow layers, pistons, molecules, explosions), use the articulated `Props3D.*` builders (`aerospaceCraft('satellite'|'capsule'|'aircraft'|'rocket')`, `shockwaveBlast`, `brainNeuralRig`, `submarineRig`, `cutawayChamber`, `turbineCutaway`, `lightningArc`, `scannerRig`, `planetOrb`, `dnaHelix`, `blackHoleCore` ONLY for actual black holes) **OR assemble custom multi-part 3D Three.js models** (`THREE.CylinderGeometry`, `SphereGeometry`, `BoxGeometry`, `ConeGeometry`, `TorusGeometry`, `TubeGeometry`, `PBR.pbrMaterial(...)`, `PBR.sssMaterial(...)`) with articulating sub-groups animated as pure functions of `(lt, t)`!
+3. **100% REAL 3D SIMULATION — NEVER USE `billboardProp` OR 2D STICKER FRAMES!** Do NOT paste flat PNG images inside square monitor frames. For every shot's subject (rockets, spy satellites, parachutes, aircraft with hooks, cars, shields, bridges, ice masks, snow layers, pistons, molecules, explosions, eyeballs/retinas, brains), use the articulated `Props3D.*` builders (`aerospaceCraft('satellite'|'capsule'|'aircraft'|'rocket')`, `shockwaveBlast`, `brainNeuralRig`, `eyeRetinaRig`, `submarineRig`, `cutawayChamber`, `turbineCutaway`, `lightningArc`, `scannerRig`, `planetOrb`, `dnaHelix`, `blackHoleCore` ONLY for actual black holes) **OR assemble custom multi-part 3D Three.js models** (`THREE.CylinderGeometry`, `SphereGeometry`, `BoxGeometry`, `ConeGeometry`, `TorusGeometry`, `TubeGeometry`, `PBR.pbrMaterial(...)`, `PBR.sssMaterial(...)`) with articulating sub-groups animated as pure functions of `(lt, t)`!
 4. **CONSTRUCT 3D SCENES ONCE, ANIMATE PURELY FROM `(lt, t)` IN `draw(lt, d, t, blit)`:** Build all `THREE.Scene`s using `SETS.*` / `Props3D.studioPlinth(E)` / `Props3D.monochromeDiorama(E)` (NEVER an unlit `new THREE.Scene()` without `SETS.*` or `lightRig`!) BEFORE returning `shots`. Note `Props3D.*`, `FX3D.particleSystem`, `FX3D.wavePulses`, and `SETS.*` return wrapper objects (`{{ group, update }}` / `{{ points, update }}` / `{{ scene, update }}`), NOT raw Meshes — NEVER access `.material`, `.opacity`, or `.visible` on wrappers directly (`obj.group`/`obj.points`). Use `camSweep(cam, fromPos, toPos, fromLook, toLook, seg(lt, 0, d), {{ shakeAmp, t }})` for smooth eased camera push-ins, orbits, and impact shakes! Call `tony.act(preset, t, {{ lipSync: true }})` or `tony.actBlend(a, b, k, t, ...)` on speaking host shots, and physical presets (`'brace'`, `'recoil'`, `'float'`, `'inspect'`, `mouth: 'closed', lipSync: false`) when Tony is experiencing a physical phenomenon or in `xrayStage`. Then call `E.render(scene, cam, {{ focus, aperture: 0.002, bloom: 0, exposure: 1.06, warm: 0.03, contrast: 1.05, shadowLift: 0.016, vignette: 0.20, t }})`, then `blit()`, then concise `K2D.pill(...)` and optional `K2D.callout3d(cam, [x, y, z], 'PART NAME', {{ color: '#4FD1E8' }})`!
 5. **CINEMATIC VARIETY — NEVER TWO IDENTICAL STANDING `tonyLab` SHOTS:** Open `S01` inside `SETS.tonyLab(E)` with a tight 3/4 Medium Close-Up (`z` ~ `2.55` -> `2.18`, looking near `[0.06, 1.32, 0]`) where Tony (`'demonstrate'`/`'explain'`) is next to an animated 3D rig ALREADY moving at Frame 0! On `S02..S{n_lines:02d}`, cut across varied 3D environments (`SETS.spaceStage(E)`, `SETS.physicsLab(E)`, `SETS.oceanAbyss(E)`, `SETS.xrayStage(E)`, `SETS.vessel(E)`, `Props3D.studioPlinth`, `Props3D.monochromeDiorama`) with completely distinct camera scales/angles (`ECU`, overhead, tracking follow, cutaway). NEVER put a second identical front-facing `tonyLab` standing shot in `S04`..`S06`!
-6. **ANATOMY vs NON-ANATOMY RULE:** Use `tony.setBodyMaterial(SETS.xrayMaterial(...))` + `SETS.insides()` + `SETS.xrayStage(E)` / `SETS.vessel(E)` ONLY on anatomy/biology topics! On space, aerospace, ocean, survival, physics, or history topics, showcase `spaceStage`, `physicsLab`, `oceanAbyss`, `monochromeDiorama`, `studioPlinth`, and `tonyLab`!
+6. **ANATOMY vs NON-ANATOMY RULE:** Use `tony.setBodyMaterial(SETS.xrayMaterial(...))` + `SETS.insides()` + `SETS.xrayStage(E)` ONLY on TORSO/CHEST/ABDOMEN topics (`heart`, `lungs`, `stomach`, `gut`, `skeleton`). NEVER use `SETS.insides()` or torso skeletons on EYE/RETINA topics (`Props3D.eyeRetinaRig`), EAR topics, or isolated BRAIN topics (`Props3D.brainNeuralRig`)! On space, aerospace, ocean, survival, physics, or history topics, showcase `spaceStage`, `physicsLab`, `oceanAbyss`, `monochromeDiorama`, `studioPlinth`, and `tonyLab`!{scope_rule_3d}
 7. **2D OVERLAYS:** Do NOT manually draw bottom captions. Place at most 1 concise `K2D.pill(label, SAFE.cx, SAFE.pillY, clamp(lt / 0.22, 0.2, 1), C.white, 'rgba(10,16,26,0.84)', IS_WIDE ? 46 : 50)` per shot, and use `K2D.callout3d(cam, worldVec, label)` to pin labels cleanly to moving 3D parts.
 
 Return ONLY one valid ES module `src/shots.js` in a ```js code block!"""
@@ -2216,12 +2259,16 @@ def generate_safe_fallback_deep_dive_shots_js(
     topic_text = str((topic_info or {}).get("topic") or "Science Explained")
     blob = f"{topic_text} " + " ".join(str(ln.get("text") or "") for ln in lines_list)
     low = blob.lower()
-    anatomy = _is_anatomy_topic(blob)
+    scope = _classify_anatomy_scope(blob)
+    anatomy = scope != "none"
+    is_torso_anatomy = scope == "torso"
+    is_eye = scope == "eye"
+    is_ear = scope == "ear"
     is_space = any(w in low for w in ("black hole", "planet", "sun", "star", "space", "orbit", "galaxy", "moon", "gravity"))
     is_blackhole = any(w in low for w in ("black hole", "event horizon", "singularity"))
     is_aero = any(w in low for w in ("plane", "aircraft", "jet", "satellite", "capsule", "parachute", "rocket", "missile", "emp", "nuclear", "bomb", "blast", "explosion", "propulsion"))
     is_ocean = any(w in low for w in ("ocean", "sea", "trench", "abyss", "whale", "shark", "water", "underwater", "submersible"))
-    is_brain = any(w in low for w in ("brain", "neuron", "sleep", "dream", "memory", "nerve", "concussion"))
+    is_brain = (scope == "brain") or any(w in low for w in ("brain", "neuron", "sleep", "dream", "memory", "nerve", "concussion"))
     avail_sprites = _available_sprites(proj, blob)
 
     line_ranges: list[tuple[int, int]] = []
@@ -2251,9 +2298,21 @@ def generate_safe_fallback_deep_dive_shots_js(
     shot_blocks: list[str] = []
     cue_lines: list[str] = ["  cue(0.02, 'whoosh', { gain: 0.72 });"]
     sprite_expr = json.dumps(avail_sprites)
-    if anatomy:
+    if is_eye:
+        modes = ("tonyLab", "eyeMacro", "vessel", "physicsLab", "eyeMacro", "studioPlinth")
+        acts = ("demonstrate", "inspect", "float", "explain", "inspect", "present")
+    elif is_ear:
+        modes = ("tonyLab", "studioPlinth", "physicsLab", "studioPlinth", "physicsLab", "tonyLab")
+        acts = ("demonstrate", "inspect", "explain", "brace", "think", "present")
+    elif is_torso_anatomy:
         modes = ("tonyLab", "xrayStage", "vessel", "physicsLab", "xrayStage", "tonyLab")
         acts = ("demonstrate", "inspect", "float", "brace", "shock", "explain")
+    elif is_brain:
+        modes = ("tonyLab", "studioPlinth", "physicsLab", "vessel", "studioPlinth", "tonyLab")
+        acts = ("demonstrate", "inspect", "explain", "float", "think", "present")
+    elif anatomy:
+        modes = ("tonyLab", "studioPlinth", "vessel", "physicsLab", "studioPlinth", "tonyLab")
+        acts = ("demonstrate", "inspect", "float", "brace", "explain", "present")
     elif is_aero:
         modes = ("tonyLab", "spaceStage", "physicsLab", "studioPlinth", "physicsLab", "spaceStage")
         acts = ("demonstrate", "present", "brace", "inspect", "recoil", "explain")
@@ -2295,6 +2354,13 @@ def generate_safe_fallback_deep_dive_shots_js(
           stXray.stage.update?.(t);
           camSweep(cam, [Math.sin({idx}) * 0.42, 1.44, IS_WIDE ? 2.75 : 3.15], [-0.22, 1.24, IS_WIDE ? 2.25 : 2.65], [0, 1.12, 0], [0, 1.08, 0], p);
           E.render(stXray.scene, cam, {{ focus: 2.6, aperture: 0.0022, bloom: 0, exposure: 1.06, warm: -0.02, contrast: 1.05, shadowLift: 0.016, vignette: 0.20, t }});
+        }} else if (mode === 'eyeMacro') {{
+          stEye.stage.update?.(t);
+          stEye.eye.update?.(t, 1.15);
+          stEye.waves.update(t);
+          stEye.parts.update(t);
+          camSweep(cam, [-0.34, 1.32, IS_WIDE ? 2.55 : 2.95], [0.28, 1.14, IS_WIDE ? 2.02 : 2.42], [0, 0.98, 0], [0, 0.98, 0], p);
+          E.render(stEye.scene, cam, {{ focus: 2.3, aperture: 0.002, bloom: 0, exposure: 1.06, warm: 0.02, contrast: 1.05, shadowLift: 0.016, vignette: 0.20, t }});
         }} else if (mode === 'vessel') {{
           stVessel.ves.update(t, stVessel.ves.scene ? -t * 1.4 : 0, 0.35, 0.15);
           camSweep(cam, [0.16, 0.06, -t * 1.4], [-0.12, 0.02, -t * 1.4 - 0.15], [0, 0, -t * 1.4 - 2.6], [0, 0, -t * 1.4 - 2.8], p);
@@ -2342,6 +2408,8 @@ def generate_safe_fallback_deep_dive_shots_js(
   }}""")
 
     anatomy_js = "true" if anatomy else "false"
+    torso_js = "true" if is_torso_anatomy else "false"
+    eye_js = "true" if is_eye else "false"
     space_js = "true" if is_space else "false"
     bh_js = "true" if is_blackhole else "false"
     aero_js = "true" if is_aero else "false"
@@ -2357,15 +2425,17 @@ def generate_safe_fallback_deep_dive_shots_js(
             "  const tony = makeTony({ scale: 0.95 });\n"
             "  tony.group.position.set(IS_WIDE ? -0.44 : -0.22, 0.0, 0.16);\n"
             "  labStage.scene.add(tony.group);\n"
-            "  const labHero = _IS_ANATOMY && typeof Props3D.dnaHelix === 'function'\n"
-            "    ? Props3D.dnaHelix({ height: 0.88 })\n"
-            "    : (_IS_BRAIN && typeof Props3D.brainNeuralRig === 'function'\n"
-            "      ? Props3D.brainNeuralRig({ pulseCol: '#4FD1E8' })\n"
-            "      : (_IS_AERO && typeof Props3D.aerospaceCraft === 'function'\n"
-            "        ? Props3D.aerospaceCraft('capsule', { accentCol: '#4FD1E8' })\n"
-            "        : (_IS_SPACE && typeof Props3D.blackHoleCore === 'function'\n"
-            "          ? Props3D.blackHoleCore({ radius: 0.24 })\n"
-            "          : Props3D.cutawayChamber({ fluidCol: '#2E98B4', accentCol: '#FFD43B' })))) ;\n"
+            "  const labHero = _IS_EYE && typeof Props3D.eyeRetinaRig === 'function'\n"
+            "    ? Props3D.eyeRetinaRig({ pulseCol: '#4FD1E8' })\n"
+            "    : (_IS_ANATOMY && typeof Props3D.dnaHelix === 'function'\n"
+            "      ? Props3D.dnaHelix({ height: 0.88 })\n"
+            "      : (_IS_BRAIN && typeof Props3D.brainNeuralRig === 'function'\n"
+            "        ? Props3D.brainNeuralRig({ pulseCol: '#4FD1E8' })\n"
+            "        : (_IS_AERO && typeof Props3D.aerospaceCraft === 'function'\n"
+            "          ? Props3D.aerospaceCraft('capsule', { accentCol: '#4FD1E8' })\n"
+            "          : (_IS_SPACE && typeof Props3D.blackHoleCore === 'function'\n"
+            "            ? Props3D.blackHoleCore({ radius: 0.24 })\n"
+            "            : Props3D.cutawayChamber({ fluidCol: '#2E98B4', accentCol: '#FFD43B' }))))) ;\n"
             "  labHero.group.scale.setScalar(0.74);\n"
             "  labHero.group.position.set(IS_WIDE ? 0.48 : 0.30, 1.24, -0.18);\n"
             "  labStage.scene.add(labHero.group);\n"
@@ -2438,27 +2508,50 @@ def generate_safe_fallback_deep_dive_shots_js(
         )
     if "studioPlinth" in used_modes:
         stage_chunks.append(
-            "  // Stage 5: Studio Cutaway Chamber + Shockwave Stress Demonstration\n"
-            "  const plStage = Props3D.studioPlinth(E, { color: '#08101C', floorPreset: 'labFloor', beamColor: '#FF6A2B' });\n"
-            "  const plChamber = typeof Props3D.cutawayChamber === 'function'\n"
-            "    ? Props3D.cutawayChamber({ fluidCol: '#2E98B4', accentCol: '#FF5A36' })\n"
-            "    : Props3D.turbineCutaway({ blades: 10, radius: 0.34 });\n"
-            "  plChamber.group.position.set(0.24, 0.96, 0.05);\n"
+            "  // Stage 5: Studio Plinth Focal Organ / Cutaway Chamber\n"
+            "  const plStage = Props3D.studioPlinth(E, { color: '#08101C', floorPreset: 'labFloor', beamColor: '#4FD1E8' });\n"
+            "  const plChamber = _IS_EYE && typeof Props3D.eyeRetinaRig === 'function'\n"
+            "    ? Props3D.eyeRetinaRig({ irisCol: '#3A82B8', retinaCol: '#FF6A3D', pulseCol: '#8AE8FF' })\n"
+            "    : (_IS_BRAIN && typeof Props3D.brainNeuralRig === 'function'\n"
+            "      ? Props3D.brainNeuralRig({ pulseCol: '#4FD1E8' })\n"
+            "      : (typeof Props3D.cutawayChamber === 'function'\n"
+            "        ? Props3D.cutawayChamber({ fluidCol: '#2E98B4', accentCol: '#FF5A36' })\n"
+            "        : Props3D.turbineCutaway({ blades: 10, radius: 0.34 })));\n"
+            "  plChamber.group.position.set(0.18, 0.98, 0.05);\n"
             "  plStage.scene.add(plChamber.group);\n"
-            "  const plBlast = typeof Props3D.shockwaveBlast === 'function'\n"
-            "    ? Props3D.shockwaveBlast({ coreCol: '#FF6A2B', ringCol: '#4FD1E8' })\n"
-            "    : FX3D.wavePulses({ count: 4, color: '#4FD1E8', maxRadius: 0.5 });\n"
+            "  const plBlast = _IS_ANATOMY\n"
+            "    ? FX3D.wavePulses({ count: 4, color: '#4FD1E8', maxRadius: 0.48, spreadZ: 0.65 })\n"
+            "    : (typeof Props3D.shockwaveBlast === 'function'\n"
+            "      ? Props3D.shockwaveBlast({ coreCol: '#FF6A2B', ringCol: '#4FD1E8' })\n"
+            "      : FX3D.wavePulses({ count: 4, color: '#4FD1E8', maxRadius: 0.5 }));\n"
             "  plBlast.group.scale.setScalar(0.65);\n"
             "  plBlast.group.position.set(-0.28, 0.96, -0.15);\n"
             "  plStage.scene.add(plBlast.group);\n"
             "  const stPlinth = { scene: plStage.scene, stage: plStage, chamber: plChamber, blast: plBlast };\n\n"
         )
+    if "eyeMacro" in used_modes:
+        stage_chunks.append(
+            "  // Stage 5b: Macro Cutaway Eye & Photoreceptor Retina Stage (NO torso/pelvis skeleton!)\n"
+            "  const eyeStage = Props3D.studioPlinth(E, { color: '#06111F', floorPreset: 'grid', beamColor: '#4FD1E8' });\n"
+            "  const eyeRig = typeof Props3D.eyeRetinaRig === 'function'\n"
+            "    ? Props3D.eyeRetinaRig({ irisCol: '#3A82B8', retinaCol: '#FF6A3D', pulseCol: '#8AE8FF' })\n"
+            "    : Props3D.cutawayChamber({ fluidCol: '#2E98B4', accentCol: '#4FD1E8' });\n"
+            "  eyeRig.group.scale.setScalar(IS_WIDE ? 1.15 : 1.02);\n"
+            "  eyeRig.group.position.set(0.02, 0.98, 0.04);\n"
+            "  eyeStage.scene.add(eyeRig.group);\n"
+            "  const eyeWaves = FX3D.wavePulses({ count: 4, color: '#4FD1E8', maxRadius: 0.52, spreadZ: 0.7 });\n"
+            "  eyeWaves.group.position.set(0.02, 0.98, -0.12);\n"
+            "  eyeStage.scene.add(eyeWaves.group);\n"
+            "  const eyeParts = FX3D.particleSystem({ count: 90, mode: 'sparks', color: '#8AE8FF', size: 0.018, spread: [2.6, 2.0, 2.2], center: [0, 1.0, 0], speed: 0.5 });\n"
+            "  eyeStage.scene.add(eyeParts.points);\n"
+            "  const stEye = { scene: eyeStage.scene, stage: eyeStage, eye: eyeRig, waves: eyeWaves, parts: eyeParts };\n\n"
+        )
     if "xrayStage" in used_modes:
         stage_chunks.append(
-            "  // Stage 6: Diagnostic X-Ray Stage (organs shown only on anatomy topics)\n"
+            "  // Stage 6: Diagnostic X-Ray Stage (torso/ribcage/organs attached strictly on torso-anatomy topics)\n"
             "  const xrayStage = SETS.xrayStage(E);\n"
             "  const h = makeTony({ scale: 0.92 });\n"
-            "  if (_IS_ANATOMY) { h.setBodyMaterial(SETS.xrayMaterial('#4FD1E8', 1.1)); h.spine.add(SETS.insides().group); }\n"
+            "  if (_IS_TORSO_ANATOMY) { h.setBodyMaterial(SETS.xrayMaterial('#4FD1E8', 1.1)); h.spine.add(SETS.insides().group); }\n"
             "  xrayStage.scene.add(h.group);\n"
             "  const xrayRig = Props3D.scannerRig({ ringCol: '#4FD1E8' });\n"
             "  xrayRig.group.scale.setScalar(0.85);\n"
@@ -2489,6 +2582,8 @@ def generate_safe_fallback_deep_dive_shots_js(
         "import * as TIMING from './core/timing.js';\n\n"
         f"const _FALLBACK_SPRITES = {sprite_expr};\n"
         f"const _IS_ANATOMY = {anatomy_js};\n"
+        f"const _IS_TORSO_ANATOMY = {torso_js};\n"
+        f"const _IS_EYE = {eye_js};\n"
         f"const _IS_SPACE = {space_js};\n"
         f"const _IS_BH = {bh_js};\n"
         f"const _IS_AERO = {aero_js};\n"
@@ -2582,7 +2677,7 @@ PROP_ONLY_RE = re.compile(
 )
 
 
-def _lint_shots_visuals(code: str, aspect: str = "9x16") -> list[str]:
+def _lint_shots_visuals(code: str, aspect: str = "9x16", topic: str = "") -> list[str]:
     """Catch obvious layout/visual quality issues before rendering."""
     warnings: list[str] = []
     unknown_kit = sorted({
@@ -2599,6 +2694,20 @@ def _lint_shots_visuals(code: str, aspect: str = "9x16") -> list[str]:
             warnings.append("Too few 3D PBR rigs/sets across shots.")
     elif not FOCAL_RE.search(code) or len(FOCAL_RE.findall(code)) < 4:
         warnings.append("Too few rich kit/sprite visual primitives across shots.")
+    anatomy_scope = _classify_anatomy_scope(topic) if topic.strip() else ""
+    if is_3d_code and anatomy_scope in ("eye", "ear", "brain"):
+        scrubbed_3d = strip_js_comments_and_strings(code)
+        hint_rig = (
+            "Props3D.eyeRetinaRig"
+            if anatomy_scope == "eye"
+            else ("Props3D.brainNeuralRig" if anatomy_scope == "brain" else "custom 3D ear anatomy")
+        )
+        if re.search(r"\bSETS\.insides\s*\(|\bsetBodyMaterial\s*\([^)]*xrayMaterial", scrubbed_3d):
+            warnings.append(
+                f"Torso skeleton SETS.insides()/xrayMaterial used on {anatomy_scope} topic {topic!r}; replace with {hint_rig}."
+            )
+        if anatomy_scope == "eye" and re.search(r"\bSETS\.xrayStage\s*\(", scrubbed_3d) and not re.search(r"\beyeRetinaRig\b", scrubbed_3d):
+            warnings.append("Eye topic uses SETS.xrayStage without Props3D.eyeRetinaRig.")
     for i, m in enumerate(shot_matches):
         sid = m.group(1)
         start = m.start()
@@ -2744,6 +2853,7 @@ def generate_and_verify_shots(
             n_lines=n_lines or None,
             valid_colors=extract_palette_keys(proj / "src" / "core" / "lib.js"),
             valid_kit_exports=VALID_KIT_EXPORTS,
+            topic=(topic_info or {}).get("topic", ""),
         )
         syntax = _run(["node", "--check", "src/shots.js"], cwd=proj, check=False)
         if syntax.returncode != 0:
@@ -2763,7 +2873,14 @@ def generate_and_verify_shots(
             )
             if comp_val["warnings"]:
                 print(f"[comp-val] warnings: {comp_val['warnings'][:6]}", flush=True)
-            lint_issues = [*_lint_shots_visuals(shots_path.read_text(encoding="utf-8"), aspect), *comp_val["errors"]]
+            lint_issues = [
+                *_lint_shots_visuals(
+                    shots_path.read_text(encoding="utf-8"),
+                    aspect,
+                    topic=(topic_info or {}).get("topic", ""),
+                ),
+                *comp_val["errors"],
+            ]
             if lint_issues and attempt <= 4:
                 print(f"[lint] static visual/composition warnings (auto-improving): {lint_issues}", flush=True)
                 last_err = "STATIC VISUAL/COMPOSITION LINT WARNINGS:\n" + "\n".join(lint_issues)
@@ -2864,12 +2981,12 @@ Return ONLY the COMPLETE fixed `src/shots.js` ES module."""
     qa_focus_3 = (
         f"3. character_lighting (1-10): Canonical 3D Tony (`createTony()` / `new Human()`: {char_qa.get('hair', 'swept-back espresso hair + forehead strand')}, "
         f"{char_qa.get('facial_hair', 'mustache & anchor goatee')}, {char_qa.get('outfit', '#273242 cyan pulse-wave tee')}) cleanly lit with warm key + cyan rim & ZERO crushed eye shadows; "
-        f"NEVER X-ray skeleton on non-anatomy topics; NEVER a beige domestic kitchen background."
+        f"NEVER show a torso/pelvis/ribcage X-ray skeleton (`SETS.insides()`) on non-anatomy topics OR on eye/retina, ear, or isolated brain topics; NEVER a beige domestic kitchen background."
         if style == "deep-dive"
         else "3. character_lighting (1-10): Tony rendered via `K.man` cleanly separated with rim lighting; NEVER X-ray skeleton on non-anatomy topics; if X-ray is used, organ matches narration (lungs vs heart vs brain vs stomach)."
     )
     qa_focus_5 = (
-        "5. fidelity (1-10): ZACK D. FILMS 3D TEST — Every shot must depict real animated 3D models (`SETS.*`, `Props3D.aerospaceCraft`, `shockwaveBlast`, `brainNeuralRig`, `submarineRig`, `cutawayChamber`, `turbineCutaway`, `lightningArc`, `dnaHelix`, `scannerRig`, `planetOrb`, custom `THREE.*` rigs) physically acting out the narration with varied camera framing/angles! DEDUCT strictly (score <= 5, FIX) if ANY shot uses flat 2D stickers inside square TV/billboard frames, uses blackHoleCore outside a black-hole topic, or repeats two identical front-facing tonyLab standing shots!"
+        "5. fidelity (1-10): ZACK D. FILMS 3D TEST — Every shot must depict real animated 3D models (`SETS.*`, `Props3D.aerospaceCraft`, `shockwaveBlast`, `brainNeuralRig`, `eyeRetinaRig`, `submarineRig`, `cutawayChamber`, `turbineCutaway`, `lightningArc`, `dnaHelix`, `scannerRig`, `planetOrb`, custom `THREE.*` rigs) physically acting out the narration with varied camera framing/angles! DEDUCT strictly (score <= 5, FIX) if ANY shot shows a torso pelvis/ribcage X-ray skeleton on an eye/retina/ear/brain-only topic, uses flat 2D stickers inside square TV/billboard frames, uses blackHoleCore outside a black-hole topic, or repeats two identical front-facing tonyLab standing shots!"
         if style == "deep-dive"
         else "5. fidelity (1-10): STUDIO WATCH-WITH-SOUND-OFF TEST — Every shot must show rich illustrated objects (`K.sprite`/`K.asset`/rich `kit.js` scenes) matching its narration line, NEVER bare words (\"BOUNCE\", \"PLASMA\"), NEVER plain colored boxes/ovals pretending to be objects!"
     )
@@ -3201,6 +3318,7 @@ def produce_segment(
     fetch_media: bool = False,
     chapter_idx: int = 0,
     chapter_total: int = 0,
+    fail_below_qa_score: int | None = None,
 ) -> tuple[Path, dict[str, Any], Path, bool]:
     """Script, voice, optional Kaggle props, animate, Vision QA, mix, and render one MP4."""
     raw_style = str(topic_info.get("style") or "")
@@ -3301,6 +3419,13 @@ def produce_segment(
         json.dumps({"qa_ok": qa_ok, "qa_score": qa_score}, indent=2),
         encoding="utf-8",
     )
+    if fail_below_qa_score is not None and qa_score < fail_below_qa_score:
+        print(
+            f"[qa-floor-fastfail] Vision QA score {qa_score}/10 < {fail_below_qa_score}/10; "
+            f"aborting before expensive MP4 render (review artifacts preserved at {proj / 'review'}).",
+            flush=True,
+        )
+        raise SystemExit(1)
     sanitize_cues(proj)
 
     if not no_voice:
@@ -3375,6 +3500,9 @@ def main() -> None:
         aspect="9x16",
         use_kaggle=args.use_kaggle,
         fetch_media=args.fetch_media,
+        fail_below_qa_score=(
+            MIN_PUBLISH_QA_SCORE if (args.privacy == "public" and not args.dry_run) else None
+        ),
     )
     slug = proj.name
 

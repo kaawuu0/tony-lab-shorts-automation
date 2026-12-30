@@ -39,16 +39,18 @@ GENERIC_VISUAL_PHRASES = (
 
 STRONG_ANATOMY_KEYWORDS = frozenset({
     "brain", "lung", "lungs", "stomach", "gut", "intestine", "blood", "vein", "artery",
-    "neuron", "vagus", "collarbone", "clavicle", "skull", "muscle", "organ", "liver",
+    "neuron", "neurons", "vagus", "collarbone", "clavicle", "skull", "muscle", "organ", "liver",
     "kidney", "tongue", "tooth", "teeth", "digest", "digestion", "immune", "dna",
     "allergy", "alpha-gal", "hormone", "adrenaline", "reflex", "throat", "esophagus",
     "skeleton", "fever", "sweat",
+    "retina", "retinal", "cornea", "entoptic", "macula", "eyeball", "photoreceptor", "sclera",
+    "eardrum", "cochlea", "tinnitus", "tympanic", "synapse", "synapses",
 })
 
 AMBIGUOUS_ANATOMY_KEYWORDS = frozenset({
-    "body", "heart", "nerve", "bone", "skin", "eye", "ear", "breathe", "breath",
-    "oxygen", "cell", "cells", "tick", "meat", "sleep", "dream", "pain", "pulse",
-    "human", "spine", "rib", "ribs",
+    "body", "heart", "nerve", "bone", "skin", "eye", "eyes", "ear", "ears",
+    "pupil", "vision", "breathe", "breath", "oxygen", "cell", "cells", "tick", "meat",
+    "sleep", "dream", "pain", "pulse", "human", "spine", "rib", "ribs",
 })
 
 ANATOMY_KEYWORDS = STRONG_ANATOMY_KEYWORDS | AMBIGUOUS_ANATOMY_KEYWORDS
@@ -73,6 +75,7 @@ _NON_BIO_TECH_KEYWORDS = frozenset({
     "engine", "fuel", "propulsion", "reactor", "nuclear", "bomb", "black", "hole",
     "planet", "galaxy", "star", "submarine", "submersible", "ocean", "trench", "volcano",
     "earthquake", "bridge", "dam", "tower", "skyscraper", "computer", "chip", "transistor",
+    "camera", "lens", "lenses", "telescope", "microscope", "laser", "sensor", "fiber", "cable",
 })
 
 STATIC_MOTION_WORDS = ("static", "still", "none", "n/a", "frozen", "unchanged", "no motion")
@@ -230,6 +233,8 @@ def lint_shots_code(
     n_lines: int | None = None,
     valid_colors: Iterable[str] | None = None,
     valid_kit_exports: Iterable[str] | None = None,
+    topic: str = "",
+    anatomy_scope: str | None = None,
 ) -> dict[str, list[str]]:
     """Static pre-Chrome validator for undefined C.<color>, invalid scales, bad indices, and addColorStop bugs."""
     errors: list[str] = []
@@ -330,8 +335,41 @@ def lint_shots_code(
             errors.append(
                 f"3D deep-dive shots.js contains accidental 2D K.* call(s): {', '.join('K.' + k for k in bad_2d_k)} (use Props3D/FX3D/SETS/K2D instead)."
             )
+        scope = anatomy_scope or (_classify_anatomy_scope(topic) if topic.strip() else "")
+        if scope in ("eye", "ear", "brain"):
+            if re.search(r"\bSETS\.insides\s*\(|\bsetBodyMaterial\s*\([^)]*xrayMaterial", scrubbed):
+                hint = (
+                    "Props3D.eyeRetinaRig"
+                    if scope == "eye"
+                    else ("Props3D.brainNeuralRig" if scope == "brain" else "custom 3D ear anatomy")
+                )
+                errors.append(
+                    f"Non-torso anatomy topic (scope={scope!r}) uses torso skeleton SETS.insides()/xrayMaterial; use {hint} instead."
+                )
+        elif scope == "none" and (anatomy_scope == "none" or topic.strip()):
+            if re.search(r"\bSETS\.(?:insides|xrayStage|vessel)\s*\(|\bsetBodyMaterial\s*\([^)]*xrayMaterial", scrubbed):
+                errors.append(f"Non-anatomy topic {topic!r} uses anatomy/X-ray rig (SETS.insides/xrayStage/vessel).")
 
     return {"errors": errors, "warnings": warnings}
+
+
+_PRIMARY_TORSO_ORGANS = frozenset({
+    "heart", "lung", "lungs", "stomach", "gut", "intestine", "liver", "kidney",
+    "esophagus", "skeleton", "rib", "ribs", "ribcage", "pelvis", "spine", "collarbone", "clavicle",
+})
+_TORSO_SCOPE_WORDS = _PRIMARY_TORSO_ORGANS | frozenset({
+    "torso", "chest", "digest", "digestion", "throat", "muscle", "breathe", "breath", "hypothermia", "vagus",
+})
+_EYE_SCOPE_WORDS = frozenset({
+    "eye", "eyes", "retina", "retinal", "cornea", "pupil", "iris", "entoptic",
+    "macula", "eyeball", "photoreceptor", "sclera", "optic", "vision",
+})
+_EAR_SCOPE_WORDS = frozenset({
+    "ear", "ears", "eardrum", "cochlea", "tinnitus", "tympanic", "auditory",
+})
+_BRAIN_SCOPE_WORDS = frozenset({
+    "brain", "neuron", "neurons", "synapse", "synapses", "skull", "memory", "sleep", "dream", "concussion",
+})
 
 
 def _is_anatomy_topic(text: str) -> bool:
@@ -342,12 +380,32 @@ def _is_anatomy_topic(text: str) -> bool:
     weak_hits = tokens & AMBIGUOUS_ANATOMY_KEYWORDS
     if not weak_hits:
         return False
-    if re.search(r"\b(?:your|our|human)\s+(?:body|skin|eye|eyes|ear|ears|heart|nerve|bone|spine|pulse|breath)\b", scrubbed):
+    if re.search(r"\b(?:your|our|human)\s+(?:body|skin|eye|eyes|ear|ears|vision|heart|nerve|bone|spine|pulse|breath)\b", scrubbed):
         return True
     tech_hits = tokens & _NON_BIO_TECH_KEYWORDS
     if tech_hits and len(weak_hits) <= len(tech_hits):
         return False
     return len(weak_hits) >= 2 or not tech_hits
+
+
+def _classify_anatomy_scope(text: str) -> str:
+    """Classify anatomical focus into 'torso' | 'eye' | 'ear' | 'brain' | 'none'."""
+    if not _is_anatomy_topic(text):
+        return "none"
+    scrubbed = _NON_BIO_COMPOUND_RE.sub(" ", text.lower())
+    tokens = set(re.findall(r"[a-z0-9-]+", scrubbed))
+    torso_hits = len(tokens & _TORSO_SCOPE_WORDS)
+    eye_hits = len(tokens & _EYE_SCOPE_WORDS)
+    ear_hits = len(tokens & _EAR_SCOPE_WORDS)
+    brain_hits = len(tokens & _BRAIN_SCOPE_WORDS)
+    best_local = max(eye_hits, ear_hits, brain_hits)
+    if best_local > 0 and torso_hits < best_local and not (tokens & _PRIMARY_TORSO_ORGANS):
+        if eye_hits == best_local:
+            return "eye"
+        if ear_hits == best_local:
+            return "ear"
+        return "brain"
+    return "torso"
 
 
 def _norm_asset(name: str) -> str:
@@ -410,7 +468,8 @@ def lint_storyboard(
     n = len(board)
     violations: list[str] = []
     suggestions: list[str] = []
-    anatomy = _is_anatomy_topic(f"{topic} {script_text}")
+    anatomy_scope = _classify_anatomy_scope(f"{topic} {script_text}")
+    anatomy = anatomy_scope != "none"
     known_assets = {_norm_asset(x) for x in (*available_sprites, *curated_assets)}
 
     # 1. Repetition (consecutive environments, dominant layout, repeated visual descriptions)
@@ -495,16 +554,27 @@ def lint_storyboard(
     hook_score = min(5.0, len(hook_issues) * 2.5)
     violations.extend(hook_issues)
 
-    # 5. Domain compliance (no X-ray skeleton on non-anatomy topics)
+    # 5. Domain compliance (no X-ray skeleton on non-anatomy or mismatched-organ topics)
     dom_issues: list[str] = []
+    torso_organs = {"stomach", "heart", "lungs", "digestive"}
     for i, s in enumerate(board):
         sid = f"S{i + 1:02d}"
         tony = str(s.get("tony") or "").lower()
         organ = str(s.get("organ") or "none").lower()
         env = str(s.get("environment") or "").lower()
         env_key = env.removeprefix("sets.").removesuffix("()").strip()
+        assets_str = " ".join(str(x).lower() for x in (s.get("sprites_or_assets") or []))
         if not anatomy and (tony == "xray" or (organ and organ != "none") or env_key in ("insidestomach", "xraystage", "vessel")):
             dom_issues.append(f"{sid}: anatomy/X-ray element used on non-anatomy topic {topic!r}.")
+        elif anatomy_scope in ("eye", "ear", "brain"):
+            if organ in torso_organs or "sets.insides" in assets_str:
+                dom_issues.append(
+                    f"{sid}: torso organ/skeleton ({organ or 'SETS.insides'}) mismatched on {anatomy_scope} topic {topic!r}."
+                )
+            elif anatomy_scope in ("eye", "ear") and tony == "xray":
+                dom_issues.append(
+                    f"{sid}: tony='xray' torso X-ray mismatched on {anatomy_scope} topic {topic!r}; use focal {anatomy_scope} 3D anatomy."
+                )
         if tony == "xray" and organ in ("", "none"):
             dom_issues.append(f"{sid}: tony='xray' requires an explicit matching organ.")
     dom_score = min(5.0, len(dom_issues) * 2.0)

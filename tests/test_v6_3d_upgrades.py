@@ -913,6 +913,210 @@ class TestV6ThreeJSQAAndFallback(unittest.TestCase):
             self.assertEqual(len(qs_envs), 1)
             self.assertEqual(qs_envs[0]["QS"], "&res=0.60&aa=0&shadow=1024&nodof=1&ch=2&chs=4")
 
+    def test_eye_retina_rig_organ_anatomy_guard_and_qa_fastfail(self) -> None:
+        from unittest import mock
+
+        # 1. Anatomy scope classifier distinguishes eye/ear/brain vs torso vs tech
+        self.assertEqual(storyboard_qa._classify_anatomy_scope("The Blue Field Entoptic Phenomenon"), "eye")
+        self.assertEqual(
+            storyboard_qa._classify_anatomy_scope("The Blue Field Entoptic Phenomenon white blood cells move in your retina"),
+            "eye",
+        )
+        self.assertEqual(storyboard_qa._classify_anatomy_scope("What Are Those Floating Spots in Your Vision?"), "eye")
+        self.assertEqual(storyboard_qa._classify_anatomy_scope("Why Your Ears Ring With Tinnitus"), "ear")
+        self.assertEqual(storyboard_qa._classify_anatomy_scope("How Your Brain Clears Toxins During Sleep"), "brain")
+        self.assertEqual(storyboard_qa._classify_anatomy_scope("Why your heart slows underwater"), "torso")
+        self.assertEqual(storyboard_qa._classify_anatomy_scope("Why Your Heart Races Before Sleep"), "torso")
+        self.assertEqual(storyboard_qa._classify_anatomy_scope("How Fiber Optic Cables Carry Light"), "none")
+        self.assertEqual(storyboard_qa._classify_anatomy_scope("How Computer Vision Chips Work"), "none")
+
+        # 2. Storyboard & 3D code linters block torso skeleton SETS.insides/xrayMaterial on eye/ear/brain topics
+        bad_eye_board = [
+            {
+                "lines": [0, 1],
+                "literal_visual": "Tony lab opening beside retinal capillary hologram.",
+                "environment": "tonyLab",
+                "focal_layout": "Tony Lab Hook",
+                "motion": "push in",
+                "sprites_or_assets": ["Props3D.eyeRetinaRig"],
+                "header_pill": "RETINA DOTS",
+            },
+            {
+                "lines": [2, 3],
+                "literal_visual": "X-ray skeleton showing pelvis and ribs on eye topic.",
+                "environment": "xrayStage",
+                "focal_layout": "X-Ray Cutaway",
+                "tony": "xray",
+                "organ": "heart",
+                "motion": "orbit scan",
+                "sprites_or_assets": ["SETS.insides"],
+                "header_pill": "RETINA VIEW",
+            },
+        ]
+        sb_lint = storyboard_qa.lint_storyboard(bad_eye_board, topic="The Blue Field Entoptic Phenomenon", expected_lines=4)
+        self.assertTrue(any("mismatched on eye" in v for v in sb_lint["violations"]), msg=str(sb_lint))
+
+        bad_eye_code = """
+        import * as Props3D from './core/props3d.js';
+        import * as SETS from './core/sets.js';
+        export function buildShots(E) {
+          const st = SETS.xrayStage(E);
+          const h = createTony();
+          h.setBodyMaterial(SETS.xrayMaterial('#4FD1E8', 1.1));
+          h.spine.add(SETS.insides().group);
+          return { shots: [{ id: 'S01', at: 0, draw(lt, d, t, blit) { E.render(st.scene, null, { t }); blit(); } }], cues: [] };
+        }
+        """
+        code_err = storyboard_qa.lint_shots_code(bad_eye_code, n_lines=4, topic="The Blue Field Entoptic Phenomenon")
+        self.assertTrue(any("SETS.insides" in e for e in code_err["errors"]), msg=str(code_err))
+        vis_warn = pipeline._lint_shots_visuals(bad_eye_code, aspect="9x16", topic="The Blue Field Entoptic Phenomenon")
+        self.assertTrue(any("SETS.insides" in w for w in vis_warn), msg=str(vis_warn))
+
+        good_eye_code = """
+        import * as Props3D from './core/props3d.js';
+        import * as FX3D from './core/fx3d.js';
+        import * as K2D from './core/look2d.js';
+        export function buildShots(E) {
+          const st = Props3D.studioPlinth(E, {});
+          const eye = Props3D.eyeRetinaRig({});
+          const waves = FX3D.wavePulses({ count: 4 });
+          st.scene.add(eye.group);
+          st.scene.add(waves.group);
+          return {
+            shots: [
+              { id: 'S01', at: 0, draw(lt, d, t, blit) { eye.update(t); E.render(st.scene, null, { t }); blit(); K2D.pill('RETINA VIEW', 540, 165); } },
+              { id: 'S02', at: 2, draw(lt, d, t, blit) { eye.update(t); waves.update(t); E.render(st.scene, null, { t }); blit(); K2D.pill('OPTIC FLOW', 540, 165); } },
+              { id: 'S03', at: 4, draw(lt, d, t, blit) { eye.update(t); E.render(st.scene, null, { t }); blit(); K2D.pill('CAPILLARY', 540, 165); } },
+            ],
+            cues: [],
+          };
+        }
+        """
+        self.assertEqual(storyboard_qa.lint_shots_code(good_eye_code, n_lines=4, topic="The Blue Field Entoptic Phenomenon")["errors"], [])
+        self.assertEqual(pipeline._lint_shots_visuals(good_eye_code, aspect="9x16", topic="The Blue Field Entoptic Phenomenon"), [])
+
+        # 3. Deterministic fallback on eye topic uses eyeRetinaRig instead of xrayStage torso skeleton
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td)
+            (proj / "src").mkdir()
+            (proj / "data").mkdir()
+            lines = [
+                {"s": i * 3.0, "e": i * 3.0 + 2.8, "text": f"Look at the sky and white blood cells pulse across your retina beat {i}."}
+                for i in range(6)
+            ]
+            (proj / "data" / "lines.json").write_text(json.dumps({"lines": lines}), encoding="utf-8")
+            (proj / "data" / "words.json").write_text(json.dumps([]), encoding="utf-8")
+            eye_fb = pipeline.generate_safe_fallback_deep_dive_shots_js(
+                proj, {"topic": "The Blue Field Entoptic Phenomenon"}, aspect="9x16"
+            )
+            (proj / "src" / "shots.js").write_text(eye_fb, encoding="utf-8")
+            syn = subprocess.run(["node", "--check", str(proj / "src" / "shots.js")], capture_output=True, text=True, check=False)
+            self.assertEqual(syn.returncode, 0, msg=syn.stderr)
+            self.assertIn("Props3D.eyeRetinaRig", eye_fb)
+            self.assertIn("_IS_EYE = true", eye_fb)
+            self.assertIn("_IS_TORSO_ANATOMY = false", eye_fb)
+            self.assertNotIn("SETS.xrayStage(E)", eye_fb)
+            self.assertEqual(pipeline._lint_shots_visuals(eye_fb, aspect="9x16", topic="The Blue Field Entoptic Phenomenon"), [])
+            self.assertEqual(storyboard_qa.lint_shots_code(eye_fb, n_lines=6, topic="The Blue Field Entoptic Phenomenon")["errors"], [])
+
+        # 4. Node Three.js check: Props3D.eyeRetinaRig constructs & animates cleanly
+        dd_root = ROOT / ".agents" / "skills" / "faceless-shorts" / "styles" / "deep-dive" / "example"
+        eye_node = """
+        import { registerHooks } from 'node:module';
+        import path from 'node:path';
+        import { pathToFileURL } from 'node:url';
+        const root = process.cwd();
+        registerHooks({
+          resolve(specifier, context, next) {
+            if (specifier === 'three') return next(pathToFileURL(path.join(root, 'vendor/three.module.js')).href, context);
+            if (specifier.startsWith('three/addons/')) {
+              return next(pathToFileURL(path.join(root, 'vendor/addons', specifier.slice('three/addons/'.length))).href, context);
+            }
+            return next(specifier, context);
+          },
+        });
+        globalThis.document = {
+          createElement: () => ({
+            width: 256,
+            height: 256,
+            getContext: () => ({
+              createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+              putImageData() {},
+              fillRect() {},
+            }),
+          }),
+        };
+        const Props3D = await import('./src/core/props3d.js');
+        const eye = Props3D.eyeRetinaRig({ scale: 1.1 });
+        if (!eye.group || !eye.cornea || !eye.iris || !eye.pupil || !eye.retina || !eye.opticNerve) {
+          throw new Error('eyeRetinaRig missing expected anatomy sub-objects');
+        }
+        eye.update(0.25, 1.2);
+        eye.update(1.4, 1.2);
+        if (!Number.isFinite(eye.pupil.scale.x) || eye.group.children.length < 4) {
+          throw new Error('eyeRetinaRig invalid geometry or update');
+        }
+        console.log('EYE_RETINA_RIG_OK', eye.group.children.length);
+        """
+        r_eye = subprocess.run(["node", "--input-type=module", "-e", eye_node], cwd=str(dd_root), capture_output=True, text=True, timeout=30)
+        self.assertEqual(r_eye.returncode, 0, msg=f"{r_eye.stdout}\n{r_eye.stderr}")
+        self.assertIn("EYE_RETINA_RIG_OK", r_eye.stdout)
+
+        # 5. Fast-fail Vision QA floor aborts BEFORE MP4 render on public runs, while dry-run (fail_below_qa_score=None) still renders
+        for fastfail_thresh, should_abort in ((pipeline.MIN_PUBLISH_QA_SCORE, True), (None, False)):
+            with tempfile.TemporaryDirectory() as td:
+                work_dir = Path(td)
+                cmds_run: list[list[str]] = []
+
+                def _fake_run_fastfail(cmd, cwd=None, check=True, extra_env=None):
+                    cmds_run.append([str(c) for c in cmd])
+                    if "new_video.sh" in " ".join(str(c) for c in cmd):
+                        p = Path(cmd[-1]) / cmd[-3]
+                        (p / "data").mkdir(parents=True, exist_ok=True)
+                        (p / "src").mkdir(parents=True, exist_ok=True)
+                        (p / "renders").mkdir(parents=True, exist_ok=True)
+                        (p / "review").mkdir(parents=True, exist_ok=True)
+                        (p / "data" / "lines.json").write_text(
+                            json.dumps({"lines": [{"s": 0.0, "e": 2.0, "text": "Look up at a bright blue sky."}]}),
+                            encoding="utf-8",
+                        )
+                        (p / "renders" / f"{p.name}.mp4").write_bytes(b"mp4")
+                    return subprocess.CompletedProcess(cmd, 0, "OK\n", "")
+
+                with (
+                    mock.patch.object(pipeline, "ROOT", work_dir),
+                    mock.patch.object(pipeline, "write_script", return_value={"lines": [{"text": "Look up."}]}),
+                    mock.patch.object(pipeline, "_copy_repo_assets"),
+                    # Simulates [qa-fallback] scoring 6/10 (< MIN_PUBLISH_QA_SCORE=7) even with qa_ok=True
+                    mock.patch.object(pipeline, "generate_and_verify_shots", return_value=(True, 6)),
+                    mock.patch.object(pipeline, "sanitize_cues") as m_cues,
+                    mock.patch.object(pipeline, "_run", side_effect=_fake_run_fastfail),
+                ):
+                    if should_abort:
+                        with self.assertRaises(SystemExit) as ctx_exit:
+                            pipeline.produce_segment(
+                                {"topic": "The Blue Field Entoptic Phenomenon", "style": "deep-dive"},
+                                no_voice=True,
+                                aspect="9x16",
+                                fail_below_qa_score=fastfail_thresh,
+                            )
+                        self.assertEqual(ctx_exit.exception.code, 1)
+                        m_cues.assert_not_called()
+                        rendered = [c for c in cmds_run if "tools/capture.mjs" in c and "video" in c]
+                        self.assertEqual(rendered, [], msg=f"Should NOT render MP4 on fast-fail: {cmds_run}")
+                        vqa_files = list((work_dir / "work").rglob("vision_qa.json"))
+                        self.assertEqual(len(vqa_files), 1)
+                        self.assertEqual(json.loads(vqa_files[0].read_text(encoding="utf-8"))["qa_score"], 6)
+                    else:
+                        pipeline.produce_segment(
+                            {"topic": "The Blue Field Entoptic Phenomenon", "style": "deep-dive"},
+                            no_voice=True,
+                            aspect="9x16",
+                            fail_below_qa_score=fastfail_thresh,
+                        )
+                        rendered = [c for c in cmds_run if "tools/capture.mjs" in c and "video" in c]
+                        self.assertEqual(len(rendered), 1, msg=f"Dry-run must still render MP4: {cmds_run}")
+
 
 if __name__ == "__main__":
     unittest.main()

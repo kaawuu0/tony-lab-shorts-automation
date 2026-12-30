@@ -1371,3 +1371,216 @@ export function cutawayChamber({ fluidCol = '#2E98B4', accentCol = '#FF5A36' } =
     },
   };
 }
+
+
+/**
+ * 3D Macro Cutaway Eye & Photoreceptor Retina Rig (sclera cutaway, glossy cornea,
+ * dilating iris/pupil, crystalline lens, optic nerve, branching retinal capillaries,
+ * and animated flowing leukocytes for ocular/vision/entoptic topics).
+ */
+export function eyeRetinaRig({
+  scale = 1.0,
+  irisCol = '#3A82B8',
+  retinaCol = '#FF6A3D',
+  vesselCol = '#E82E4A',
+  pulseCol = '#8AE8FF',
+} = {}) {
+  const grp = new THREE.Group();
+  const standM = pbrMaterial('brushedDark', { color: '#1A2434', roughness: 0.36, metalness: 0.72 });
+  const rimM = pbrMaterial('metal', { color: '#6E8299', roughness: 0.34, metalness: 0.78 });
+
+  // Laboratory specimen cradle holding the macro eye cutaway
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.33, 0.05, 28), standM);
+  base.position.y = -0.52;
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.044, 0.22, 16), rimM);
+  stem.position.y = -0.39;
+  const cradle = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.018, 10, 28, Math.PI * 1.15), rimM);
+  cradle.rotation.z = Math.PI * 0.92;
+  cradle.position.y = -0.22;
+  grp.add(base, stem, cradle);
+
+  const eyeGrp = new THREE.Group();
+  eyeGrp.scale.setScalar(scale);
+  eyeGrp.rotation.set(0.06, -0.52, 0.0);
+  grp.add(eyeGrp);
+
+  // Outer sclera cutaway shell (gap on +X side exposes inner retina chamber & vessels)
+  const scleraM = new THREE.MeshPhysicalMaterial({
+    color: '#EAF0F6',
+    roughness: 0.28,
+    metalness: 0.02,
+    clearcoat: 0.55,
+    clearcoatRoughness: 0.20,
+    side: THREE.DoubleSide,
+  });
+  const sclera = new THREE.Mesh(
+    new THREE.SphereGeometry(0.44, 36, 26, Math.PI * 1.25, Math.PI * 1.43),
+    scleraM,
+  );
+  sclera.castShadow = true;
+  eyeGrp.add(sclera);
+
+  // Deep vascular choroid layer
+  const choroidM = new THREE.MeshStandardMaterial({
+    color: '#6E1828',
+    roughness: 0.48,
+    side: THREE.DoubleSide,
+  });
+  const choroid = new THREE.Mesh(
+    new THREE.SphereGeometry(0.415, 32, 22, Math.PI * 1.25, Math.PI * 1.43),
+    choroidM,
+  );
+  eyeGrp.add(choroid);
+
+  // Photoreceptor retina inner concave lining (subtle bioluminescent sensitivity glow)
+  const retinaM = new THREE.MeshStandardMaterial({
+    color: retinaCol,
+    emissive: retinaCol,
+    emissiveIntensity: 0.24,
+    roughness: 0.42,
+    side: THREE.BackSide,
+  });
+  const retinaBowl = new THREE.Mesh(
+    new THREE.SphereGeometry(0.39, 32, 22, Math.PI * 1.25, Math.PI * 1.43),
+    retinaM,
+  );
+  eyeGrp.add(retinaBowl);
+
+  // Anterior cornea dome + iris + pupil + crystalline lens along +Z
+  const corneaM = new THREE.MeshPhysicalMaterial({
+    color: '#D8F2FF',
+    roughness: 0.08,
+    metalness: 0.0,
+    clearcoat: 0.9,
+    transmission: 0.68,
+    transparent: true,
+    opacity: 0.58,
+    ior: 1.38,
+    thickness: 0.18,
+  });
+  const cornea = new THREE.Mesh(
+    new THREE.SphereGeometry(0.24, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.42),
+    corneaM,
+  );
+  cornea.rotation.x = Math.PI / 2;
+  cornea.position.z = 0.27;
+  eyeGrp.add(cornea);
+
+  const iris = new THREE.Mesh(
+    new THREE.RingGeometry(0.068, 0.165, 32),
+    new THREE.MeshStandardMaterial({
+      color: irisCol,
+      emissive: irisCol,
+      emissiveIntensity: 0.16,
+      roughness: 0.35,
+      side: THREE.DoubleSide,
+    }),
+  );
+  iris.position.z = 0.395;
+  eyeGrp.add(iris);
+
+  const pupil = new THREE.Mesh(
+    new THREE.CircleGeometry(0.070, 24),
+    new THREE.MeshStandardMaterial({ color: '#05080D', roughness: 0.12 }),
+  );
+  pupil.position.z = 0.400;
+  eyeGrp.add(pupil);
+
+  const lens = new THREE.Mesh(
+    new THREE.SphereGeometry(0.115, 22, 16),
+    new THREE.MeshPhysicalMaterial({
+      color: '#BEEBFF',
+      roughness: 0.12,
+      transmission: 0.55,
+      transparent: true,
+      opacity: 0.72,
+      ior: 1.41,
+    }),
+  );
+  lens.scale.set(1.0, 1.0, 0.54);
+  lens.position.z = 0.31;
+  eyeGrp.add(lens);
+
+  // Posterior optic nerve head + neural axon bundle along -Z
+  const nerveSheath = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.078, 0.098, 0.32, 18),
+    new THREE.MeshStandardMaterial({ color: '#E2C096', roughness: 0.52 }),
+  );
+  nerveSheath.rotation.x = Math.PI / 2;
+  nerveSheath.position.set(0, -0.02, -0.56);
+  const nerveCore = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.042, 0.052, 0.34, 14),
+    new THREE.MeshStandardMaterial({ color: pulseCol, emissive: pulseCol, emissiveIntensity: 0.42, roughness: 0.32 }),
+  );
+  nerveCore.rotation.x = Math.PI / 2;
+  nerveCore.position.set(0, -0.02, -0.56);
+  const opticNerve = new THREE.Group();
+  opticNerve.add(nerveSheath, nerveCore);
+  eyeGrp.add(opticNerve);
+
+  // Retinal vascular arcade curves hugging the inner concavity + glowing flowing leukocytes
+  const vesselMat = new THREE.MeshStandardMaterial({
+    color: vesselCol,
+    emissive: '#781020',
+    emissiveIntensity: 0.25,
+    roughness: 0.38,
+  });
+  const leucoMat = new THREE.MeshStandardMaterial({
+    color: '#F2FCFF',
+    emissive: pulseCol,
+    emissiveIntensity: 0.92,
+    roughness: 0.18,
+  });
+  const capillaries = [
+    new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.02, -0.01, -0.36),
+      new THREE.Vector3(-0.18, 0.14, -0.26),
+      new THREE.Vector3(-0.30, 0.19, -0.04),
+      new THREE.Vector3(-0.28, 0.12, 0.20),
+    ]),
+    new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.02, -0.02, -0.36),
+      new THREE.Vector3(-0.20, -0.13, -0.25),
+      new THREE.Vector3(-0.31, -0.16, -0.02),
+      new THREE.Vector3(-0.26, -0.09, 0.22),
+    ]),
+    new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.0, 0.02, -0.36),
+      new THREE.Vector3(-0.11, 0.26, -0.18),
+      new THREE.Vector3(-0.16, 0.31, 0.06),
+      new THREE.Vector3(-0.06, 0.24, 0.26),
+    ]),
+  ];
+  const leucoNodes = [];
+  for (let cIdx = 0; cIdx < capillaries.length; cIdx++) {
+    const curve = capillaries[cIdx];
+    eyeGrp.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.011, 8, false), vesselMat));
+    for (let j = 0; j < 3; j++) {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(0.022, 12, 10), leucoMat);
+      eyeGrp.add(m);
+      leucoNodes.push({ m, curve, offset: (cIdx * 0.23 + j * 0.33) % 1.0 });
+    }
+  }
+
+  return {
+    group: grp,
+    cornea,
+    iris,
+    pupil,
+    retina: retinaBowl,
+    opticNerve,
+    update(t = 0, pulseSpeed = 1.0) {
+      const spd = Math.max(0.2, Math.min(3.0, Number(pulseSpeed) || 1.0));
+      eyeGrp.rotation.y = -0.52 + Math.sin(t * 1.15) * 0.14;
+      eyeGrp.rotation.x = 0.06 + Math.cos(t * 0.85) * 0.05;
+      const pScale = 0.92 + 0.18 * Math.sin(t * 2.2 * spd);
+      pupil.scale.set(pScale, pScale, 1);
+      retinaM.emissiveIntensity = 0.20 + 0.12 * (0.5 + 0.5 * Math.sin(t * 2.8 * spd));
+      nerveCore.material.emissiveIntensity = 0.36 + 0.24 * (0.5 + 0.5 * Math.sin(t * 3.4 * spd));
+      for (const n of leucoNodes) {
+        const u = (n.offset + t * 0.38 * spd) % 1.0;
+        n.m.position.copy(n.curve.getPointAt(u));
+      }
+    },
+  };
+}
