@@ -19,8 +19,6 @@ import shutil
 import subprocess
 import sys
 import time
-import urllib.request
-import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -49,6 +47,12 @@ from storyboard_qa import (
     split_top_level_args,
     strip_js_comments_and_strings,
     validate_composition_inputs,
+)
+from web_research import (
+    fetch_rss_trend_items,
+    format_rss_headlines,
+    research_topic_facts,
+    scout_youtube_shorts,
 )
 from youtube_upload import YouTubeQuotaExceededError, next_peak_publish_at, upload_video
 from yt_quality import analyze_script_beats, lint_title_pairing, pick_best_hook, pick_best_title, score_hook
@@ -525,32 +529,33 @@ def _is_duplicate_topic(candidate: str, past_topics: list[str]) -> bool:
     return False
 
 
+_LAST_RSS_ITEMS: list[dict[str, str]] = []
+
+
 def _fetch_live_science_trends(per_feed: int = 4) -> list[str]:
     """Fetch fresh $0 US science/space/trend headlines from public RSS feeds with full fallback."""
-    feeds = (
-        ("ScienceDaily", "https://www.sciencedaily.com/rss/top/science.xml"),
-        ("NASA", "https://www.nasa.gov/rss/dyn/breaking_news.rss"),
-        ("Smithsonian", "https://www.smithsonianmag.com/rss/science-nature/"),
-        ("LiveScience", "https://www.livescience.com/feeds/all"),
-        ("GoogleTrendsUS", "https://trends.google.com/trending/rss?geo=US"),
-    )
-    items: list[str] = []
-    for source, url in feeds:
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": "TonyLabShortsBot/2.0"})
-            raw = urllib.request.urlopen(req, timeout=8).read()
-            root = ET.fromstring(raw)
-            count = 0
-            for el in root.findall(".//item/title"):
-                title = " ".join((el.text or "").split())
-                if title:
-                    items.append(f"[{source}] {title}")
-                    count += 1
-                    if count >= per_feed:
-                        break
-        except Exception as exc:
-            print(f"[trends] skipped {source}: {exc}", flush=True)
-    return items
+    global _LAST_RSS_ITEMS
+    rss_items = fetch_rss_trend_items(per_feed=per_feed)
+    _LAST_RSS_ITEMS = rss_items
+    return format_rss_headlines(rss_items)
+
+
+def _match_rss_source_urls(topic_text: str, items: list[dict[str, str]] | None = None, *, limit: int = 2) -> list[str]:
+    """Return RSS article URLs matching a discovered topic via keyword overlap."""
+    t_toks = _topic_tokens(topic_text)
+    if not t_toks:
+        return []
+    scored: list[tuple[int, str]] = []
+    for it in (items if items is not None else _LAST_RSS_ITEMS):
+        u = str(it.get("url") or "").strip()
+        if not u:
+            continue
+        it_toks = _topic_tokens(f"{it.get('title', '')} {it.get('summary', '')}")
+        overlap = len(t_toks & it_toks)
+        if overlap >= 2:
+            scored.append((overlap, u))
+    scored.sort(key=lambda x: x[0], reverse=True)
+    return [u for _, u in scored[:limit]]
 
 
 def discover_topic(history: dict[str, Any], forced_style: str) -> dict[str, str]:
@@ -583,6 +588,22 @@ def discover_topic(history: dict[str, Any], forced_style: str) -> dict[str, str]
     trends_text = "\n".join(f"- {t}" for t in live_trends) or "(offline/evergreen mode: pick from evergreen high-curiosity pillar)"
     print(f"[trends] fetched {len(live_trends)} live headlines | pillar={pillar.split('(')[0].strip()} | sub_niche={sub_niche}", flush=True)
 
+    yt_shorts_block = ""
+    if live_trends:
+        try:
+            yt_samples = scout_youtube_shorts(f"{sub_niche} explained shorts", limit=4, timeout=9.0)
+            if yt_samples:
+                yt_lines = "\n".join(
+                    f"- {s['title']}" + (f" ({s['channel']})" if s.get("channel") else "")
+                    for s in yt_samples
+                )
+                yt_shorts_block = (
+                    "\nVIRAL YOUTUBE SHORTS PHRASING PATTERNS (study hook rhythm only — invent an original topic):\n"
+                    f"{yt_lines}\n"
+                )
+        except Exception:
+            pass
+
     viewer_questions: list[str] = []
     replied_path = ROOT / "data" / "replied_comments.json"
     if replied_path.exists():
@@ -609,7 +630,7 @@ Find 5 fresh, scroll-stopping, 100% factual US Short topic candidates matching o
 
 LIVE US TRENDS & SCIENCE SIGNALS:
 {trends_text}
-{viewer_q_block}
+{yt_shorts_block}{viewer_q_block}
 
 STRICTLY AVOID ALL ALREADY-COVERED TOPICS (zero repeats or near-duplicates):
 {past_text}
@@ -695,6 +716,12 @@ Return ONLY valid JSON object for the SINGLE winning topic with exact keys:
     winner["style"] = resolved_style
     if winner.get("music_mood") not in ALLOWED_MUSIC:
         winner["music_mood"] = "bed"
+    if not winner.get("source_urls"):
+        matched_urls = _match_rss_source_urls(
+            f"{winner.get('topic', '')} {winner.get('hook_question', '')}",
+        )
+        if matched_urls:
+            winner["source_urls"] = matched_urls
     return winner
 
 
@@ -845,10 +872,31 @@ def write_script(topic_info: dict[str, Any]) -> dict[str, Any]:
     voice_default = "0.75*am_onyx+0.25*am_echo"
     speed_default = 1.04
     music_default = topic_info.get("music_mood") if topic_info.get("music_mood") in ALLOWED_MUSIC else "bed"
+    fact_brief = ""
+    researched_sources: list[dict[str, str]] = []
+    try:
+        research = research_topic_facts(
+            topic_info["topic"],
+            seed_urls=topic_info.get("source_urls") or (),
+            sources_hint=topic_info.get("sources") or (),
+            max_chars=1600,
+            budget_sec=9.0,
+        )
+        fact_brief = str(research.get("facts_text") or "").strip()
+        researched_sources = list(research.get("sources") or [])
+        if fact_brief:
+            print(f"[research] grounded {len(researched_sources)} source(s) ({len(fact_brief)} chars) for script", flush=True)
+    except Exception as exc:
+        print(f"[research] fact grounding skipped ({exc})", flush=True)
+
     best_hook = _draft_best_line0_hook(topic_info)
     locked_hook_note = (
         f"\n- PRE-SCORED WINNING LINE 0 OPENER (use this verbatim or tighten slightly without losing specificity/stakes): {best_hook['hook']!r} [formula={best_hook['formula']}, score={best_hook['verdict']}/100]"
         if best_hook else ""
+    )
+    facts_block = (
+        f"\nVERIFIED FACTUAL BRIEF (anchor concrete mechanisms, units & numbers to these sources):\n{fact_brief}\n"
+        if fact_brief else ""
     )
 
     gem_prompt = f"""Write a complete `script.json` for a {style} YouTube Short on:
@@ -857,7 +905,7 @@ Topic: {topic_info['topic']}
 Hook idea: {topic_info.get('hook_question', topic_info['topic'])}
 Twist: {topic_info.get('key_twist', '')}
 Verified sources: {json.dumps(topic_info.get('sources', []))}
-{locked_hook_note}
+{facts_block}{locked_hook_note}
 
 Style rules excerpt:
 {style_doc[:2200]}
@@ -891,8 +939,9 @@ Return ONLY valid JSON for `script.json`."""
 
     nv_audit = f"""Audit and polish this `script.json` for maximum YouTube Shorts retention and zero technical or grammar flaws:
 {json.dumps(draft, indent=2)}
-
+{facts_block}
 Check every rule:
+- Scientific claims & numbers must stay consistent with the verified factual brief when provided.
 - Line 0 MUST be <= 9 words with zero throat-clearing (cut "We've all heard...", "Did you know...", "Imagine if...") so narration hooks within 1.5 seconds!
 - Last line must connect cleanly back into Line 0 for a seamless replay loop.
 - No digits in any line's `text` (convert any digits like 3, 100, 1998 to spoken words like "three", "one hundred", "nineteen ninety eight").
@@ -930,6 +979,13 @@ Return ONLY the final corrected valid JSON object."""
     final_script["outro"] = 0.22
     final_script["gap"] = 0.14
     final_script["music"] = music_default
+    if researched_sources:
+        existing_srcs = [str(s) for s in (final_script.get("sources") or topic_info.get("sources") or []) if s]
+        for rs in researched_sources:
+            label = f"{rs['title']} ({rs['url']})" if rs.get("url") else rs.get("title", "")
+            if label and label not in existing_srcs:
+                existing_srcs.append(label)
+        final_script["sources"] = existing_srcs[:5]
     cleaned = _sanitize_script_caps(final_script)
     lines_arr = cleaned.get("lines") or []
     line0_text = str(lines_arr[0].get("text") or "") if lines_arr else ""

@@ -26,6 +26,7 @@ from pipeline import (
     _fetch_live_science_trends,
     _is_duplicate_topic,
     _load_env_file,
+    _match_rss_source_urls,
     _slugify,
     all_history_topics,
     channel_brand_context,
@@ -264,6 +265,10 @@ Return ONLY valid JSON matching the exact schema."""
     for ch in chapters:
         ch["style"] = style
         ch.setdefault("sources", polished.get("sources") or episode.get("sources") or [])
+        if not ch.get("source_urls"):
+            matched_urls = _match_rss_source_urls(f"{ch.get('topic', '')} {polished.get('episode_topic', '')}")
+            if matched_urls:
+                ch["source_urls"] = matched_urls
         if ch.get("music_mood") not in ALLOWED_MUSIC:
             ch["music_mood"] = mood
     polished["chapters"] = chapters[:num_chapters]

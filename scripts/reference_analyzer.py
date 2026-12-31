@@ -26,6 +26,8 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
+from web_research import _extract_yt_id, fetch_youtube_transcript, ytdlp_base_argv
+
 try:
     import cv2  # type: ignore
 except Exception:  # pragma: no cover - optional headless fallback
@@ -108,21 +110,8 @@ def _measure_audio_profile(path: Path, duration: float) -> dict[str, Any]:
     }
 
 
-def _extract_yt_id(url: str) -> str:
-    m = re.search(r"(?:v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{11})", url)
-    return m.group(1) if m else ""
-
-
 def _try_fetch_transcript(url: str) -> str:
-    vid = _extract_yt_id(url)
-    if not vid:
-        return ""
-    try:
-        from youtube_transcript_api import YouTubeTranscriptApi  # type: ignore
-        items = YouTubeTranscriptApi.get_transcript(vid)
-        return " ".join(str(x.get("text", "")).strip() for x in items).strip()
-    except Exception:
-        return ""
+    return fetch_youtube_transcript(url)
 
 
 def _compute_pacing_metrics(cuts: list[float], duration: float) -> dict[str, Any]:
@@ -335,8 +324,8 @@ def analyze_video(source: str, *, scene_threshold: float = 0.28, videomd_dir: st
     transcript = ""
     if source.startswith(("http://", "https://")):
         transcript = _try_fetch_transcript(source)
-        ytdlp = shutil.which("yt-dlp")
-        if not ytdlp:
+        ytdlp_cmd = ytdlp_base_argv()
+        if not ytdlp_cmd:
             return {
                 "source": source,
                 "status": "metadata_only",
@@ -347,7 +336,7 @@ def analyze_video(source: str, *, scene_threshold: float = 0.28, videomd_dir: st
         tmp_dir = tempfile.TemporaryDirectory(prefix="tl-ref-")
         out_tpl = str(Path(tmp_dir.name) / "ref.%(ext)s")
         subprocess.run(
-            [ytdlp, "-f", "mp4[height<=720]/best[height<=720]/best", "-o", out_tpl, source],
+            [*ytdlp_cmd, "-f", "mp4[height<=720]/best[height<=720]/best", "-o", out_tpl, source],
             check=True,
             timeout=180,
         )

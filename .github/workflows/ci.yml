@@ -63,7 +63,7 @@ jobs:
             .agents/skills/faceless-shorts/scripts/*.py \
             .agents/skills/faceless-shorts/styles/deep-dive/example/tools/mix.py \
             .agents/skills/faceless-shorts/styles/inside-out/example/tools/mix.py
-          python3 -c "import sys; sys.path.insert(0, 'scripts'); import ai_clients, backlot_viewer, history_merge, kaggle_client, long_pipeline, music_library, open_archive, pipeline, prop_bank_manager, publish_unlisted, qa_gate, reference_analyzer, reply_comments, storyboard_qa, style_bridge, youtube_oauth, youtube_upload, yt_quality; print('All script imports OK')"
+          python3 -c "import sys; sys.path.insert(0, 'scripts'); import ai_clients, backlot_viewer, history_merge, kaggle_client, long_pipeline, music_library, open_archive, pipeline, prop_bank_manager, publish_unlisted, qa_gate, reference_analyzer, reply_comments, storyboard_qa, style_bridge, web_research, youtube_oauth, youtube_upload, yt_quality; print('All script imports OK')"
 
       - name: Syntax-check JS modules
         run: |
