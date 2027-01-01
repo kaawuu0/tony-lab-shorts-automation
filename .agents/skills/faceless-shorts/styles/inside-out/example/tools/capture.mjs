@@ -20,7 +20,8 @@ const aspIdx = rawArgs.indexOf('--aspect');
 const wrkIdx = rawArgs.indexOf('--workers');
 const FPS = +(fpsIdx >= 0 && rawArgs[fpsIdx + 1] ? rawArgs[fpsIdx + 1] : (process.env.FPS || 30));
 const ASPECT = aspIdx >= 0 && rawArgs[aspIdx + 1] ? rawArgs[aspIdx + 1] : (process.env.ASPECT || '9x16');
-const WORKERS = Math.max(1, +(wrkIdx >= 0 && rawArgs[wrkIdx + 1] ? rawArgs[wrkIdx + 1] : (process.env.CAPTURE_WORKERS || Math.min(4, os.cpus().length))));
+const DEFAULT_WRK_CAP = process.env.SOFTWARE_GL ? 2 : 4;
+const WORKERS = Math.max(1, +(wrkIdx >= 0 && rawArgs[wrkIdx + 1] ? rawArgs[wrkIdx + 1] : (process.env.CAPTURE_WORKERS || Math.min(DEFAULT_WRK_CAP, os.cpus().length))));
 const IS_WIDE = ASPECT === '16x9';
 const CHROME = [process.env.CHROME, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium',
   '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium',
@@ -75,7 +76,18 @@ async function openPage(port) {
     else if (m.method === 'Runtime.exceptionThrown') logs.push('EXCEPTION ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text));
     else if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') logs.push('ERROR ' + m.params.args.map((a) => a.value ?? a.description).join(' '));
   };
-  const send = (method, params = {}) => new Promise((res, rej) => { const i = ++id; pend.set(i, { res, rej }); ws.send(JSON.stringify({ id: i, method, params })); });
+  const CDP_TIMEOUT_MS = Math.max(10000, +(process.env.CDP_TIMEOUT_MS || 60000));
+  const send = (method, params = {}) => new Promise((res, rej) => {
+    const i = ++id;
+    const timer = setTimeout(() => {
+      if (pend.has(i)) { pend.delete(i); rej(new Error(`CDP timeout (${CDP_TIMEOUT_MS}ms) on ${method}`)); }
+    }, CDP_TIMEOUT_MS);
+    pend.set(i, {
+      res: (v) => { clearTimeout(timer); res(v); },
+      rej: (e) => { clearTimeout(timer); rej(e); },
+    });
+    ws.send(JSON.stringify({ id: i, method, params }));
+  });
   const ev = async (expr) => { const x = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true }); if (x.exceptionDetails) throw new Error(x.exceptionDetails.exception?.description || x.exceptionDetails.text); return x.result.value; };
   await send('Runtime.enable');
   for (let i = 0; ; i++) {

@@ -12,7 +12,7 @@ spoken in ONE pass, so the intonation flows naturally; then every cut inside a s
 to the nearest pause, else placed by length). "gap" (on a sentence's last line) = the pause after that sentence.
 Write numbers the way they're SAID. Then run words.py for the word timings.
 """
-import argparse, json, os, re, sys, urllib.request
+import argparse, json, os, re, sys, time, urllib.request
 from pathlib import Path
 import numpy as np
 from scipy.io import wavfile
@@ -93,7 +93,31 @@ def ensure_models():
         p = KDIR / name
         if p.exists() and p.stat().st_size > 1_000_000: continue
         print(f'downloading {name} (once)...', flush=True)
-        tmp = p.with_suffix('.part'); urllib.request.urlretrieve(url, tmp); tmp.rename(p)
+        tmp = p.with_suffix('.part')
+        last_err = None
+        for attempt in range(3):
+            try:
+                req = urllib.request.Request(url, headers={'User-Agent': 'faceless-shorts/1.0'})
+                with urllib.request.urlopen(req, timeout=90) as resp, open(tmp, 'wb') as fh:
+                    while True:
+                        chunk = resp.read(262144)
+                        if not chunk: break
+                        fh.write(chunk)
+                if tmp.stat().st_size < 1_000_000:
+                    raise RuntimeError(f'{name} download truncated ({tmp.stat().st_size} bytes)')
+                tmp.replace(p)
+                last_err = None
+                break
+            except Exception as exc:
+                last_err = exc
+                try:
+                    tmp.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                if attempt < 2:
+                    time.sleep(2.0 * (attempt + 1))
+        if last_err is not None:
+            raise RuntimeError(f'Failed to download Kokoro model {name} after 3 attempts: {last_err}') from last_err
 
 
 def trim(x, thr=0.008):

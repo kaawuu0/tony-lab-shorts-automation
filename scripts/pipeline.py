@@ -160,7 +160,7 @@ EVERGREEN_FALLBACK_TOPICS: tuple[dict[str, Any], ...] = (
     {"topic": "What Happens If Space Junk Hits a Hull", "style": "deep-dive", "hook_question": "What happens if a tiny paint fleck hits your spacecraft?", "key_twist": "At seventeen thousand miles per hour, kinetic energy punches straight through metal.", "visual_anchor": "orbiting debris fleck blasting a steel shield inside SETS.spaceStage with sparks", "music_mood": "pulse", "sources": ["NASA Orbital Debris Program - Hypervelocity impacts", "ESA Space Debris Office - Collision velocity facts"]},
     {"topic": "What Happens If a Jet Engine Stalls Midair", "style": "deep-dive", "hook_question": "What happens if airflow flips backward inside a jet turbine?", "key_twist": "Compressor blades choke and spit flame out the front until thrust resets.", "visual_anchor": "spinning Props3D.turbineCutaway reversing airflow inside SETS.physicsLab", "music_mood": "tension", "sources": ["FAA - Turbine engine compressor stall basics", "NASA Glenn Research Center - Jet propulsion flow"]},
     {"topic": "Why Rogue Planets Survive Without a Sun", "style": "deep-dive", "hook_question": "What happens if a planet floats through pitch-black space forever?", "key_twist": "Internal radioactive decay can keep buried oceans liquid beneath miles of ice.", "visual_anchor": "Props3D.planetOrb drifting in SETS.spaceStage with glowing molten cutaway", "music_mood": "wonder", "sources": ["NASA - Free-floating rogue planets", "Smithsonian Magazine - Orphan worlds in the Milky Way"]},
-    {"topic": "Why Prince Rupert Drops Shatter Like Bombs", "style": "deep-dive", "hook_question": "What happens if you snip the tail of bulletproof glass?", "key_twist": "Outer compression locks huge inner tension until one crack detonates the bulb.", "visual_anchor": "Props3D.billboardProp hologram glass drop bursting in SETS.physicsLab", "music_mood": "pulse", "sources": ["Britannica - Annealed vs tempered glass stress", "Purdue University - Prince Rupert drop high-speed fracture"]},
+    {"topic": "Why Prince Rupert Drops Shatter Like Bombs", "style": "deep-dive", "hook_question": "What happens if you snip the tail of bulletproof glass?", "key_twist": "Outer compression locks huge inner tension until one crack detonates the bulb.", "visual_anchor": "Props3D.molecularLatticeRig crystal stress sphere shattering with Props3D.shockwaveBlast inside SETS.physicsLab", "music_mood": "pulse", "sources": ["Britannica - Annealed vs tempered glass stress", "Purdue University - Prince Rupert drop high-speed fracture"]},
     {"topic": "Why Cavitation Bubbles Smash Solid Steel", "style": "deep-dive", "hook_question": "What happens if empty water bubbles collapse against steel blades?", "key_twist": "Imploding vapor pockets fire microscopic plasma-hot jets that chew through bronze.", "visual_anchor": "Props3D.turbineCutaway surrounded by collapsing bubble waves in SETS.oceanAbyss", "music_mood": "tension", "sources": ["MIT OpenCourseWare - Cavitation mechanics", "US Naval Research - Propeller erosion physics"]},
     # Pillar 2: Human Body & Everyday Science Mysteries
     {"topic": "Why Your Fingers Wrinkle Underwater", "style": "deep-dive", "hook_question": "What happens if your fingers stay wet for ten minutes?", "key_twist": "Your nervous system actively shrinks fingertip vessels like tire treads for wet grip.", "visual_anchor": "Tony in SETS.tonyLab shifting into SETS.xrayStage with nerve wave pulses", "music_mood": "wonder", "sources": ["Nature Biology Letters - Water-induced finger wrinkles improve handling", "Mayo Clinic - Autonomic nervous system overview"]},
@@ -573,11 +573,24 @@ def _match_rss_source_urls(topic_text: str, items: list[dict[str, str]] | None =
     return [u for _, u in scored[:limit]]
 
 
-def discover_topic(history: dict[str, Any], forced_style: str) -> dict[str, str]:
+def discover_topic(
+    history: dict[str, Any],
+    forced_style: str,
+    *,
+    exclude_topics: tuple[str, ...] | list[str] = (),
+) -> dict[str, str]:
     """Select an original, non-repeating high-CTR US topic using pillar/sub-niche rotation + RSS + AI + fallback."""
     videos = history.get("videos", [])
     archived = history.get("archived_topics") or []
-    all_past = all_history_topics(history)
+    extra_excludes = [
+        t.strip()
+        for t in (
+            *exclude_topics,
+            *(re.split(r"[|\r\n;]+", os.environ.get("EXCLUDE_TOPICS", ""))),
+        )
+        if t and t.strip()
+    ]
+    all_past = [*all_history_topics(history), *extra_excludes]
     recent_titles = [str(v.get("title", "")).strip() for v in videos if v.get("title")]
     # Bounded prompt slice: last 80 topics plus deterministic older stride up to 100 total
     recent_slice = all_past[-80:]
@@ -593,7 +606,7 @@ def discover_topic(history: dict[str, Any], forced_style: str) -> dict[str, str]
     brand_ctx = channel_brand_context(profile)
     pillars = tuple(str(p) for p in (profile.get("topic_pillars") or ())) or TOPIC_PILLARS
 
-    total_runs = len(videos) + len(archived)
+    total_runs = len(videos) + len(archived) + len(extra_excludes)
     pillar_idx = total_runs % len(pillars)
     pillar = pillars[pillar_idx]
     sub_niches = SUB_NICHES_BY_PILLAR[pillar_idx % len(SUB_NICHES_BY_PILLAR)]
@@ -3056,6 +3069,7 @@ def generate_and_verify_shots(
         ) if x
     ).strip()
 
+    best_valid_syntax_js = ""
     for attempt in range(1, 6):
         _autofix_shots_js(proj, topic_blob)
         cur_code = shots_path.read_text(encoding="utf-8")
@@ -3067,6 +3081,8 @@ def generate_and_verify_shots(
             topic=topic_blob,
         )
         syntax = _run(["node", "--check", "src/shots.js"], cwd=proj, check=False)
+        if syntax.returncode == 0 and _shots_has_visuals(cur_code):
+            best_valid_syntax_js = cur_code
         if syntax.returncode != 0:
             ok = False
             last_err = f"SYNTAX ERROR (`node --check src/shots.js`):\n{syntax.stderr}\n{syntax.stdout}"
@@ -3132,7 +3148,7 @@ CURRENT `src/shots.js`:
 
 Return ONLY the COMPLETE fixed `src/shots.js` ES module."""
         try:
-            if attempt == 1 and syntax.returncode != 0:
+            if syntax.returncode != 0 and (attempt == 1 or attempt == 4 or not best_valid_syntax_js):
                 fixed = call_gemini(
                     prompt,
                     models=GEMINI_PRO_MODELS,
@@ -3403,6 +3419,18 @@ Return ONLY the complete fixed `src/shots.js`."""
             det_check = check_contact_sheet_frames(sheet_path, fb_n, aspect=aspect, shots_code=fb_js)
         qa_passed = bool(det_check["passed"])
         qa_score = 6 if det_check["passed"] else 4
+        # Grade upgraded multi-stage 3D fallback via Vision QA when AI APIs are online & contact sheet is clean
+        if used_fallback and style == "deep-dive" and det_check["passed"] and sheet_path.exists():
+            try:
+                fb_vqa_raw = call_gemini(qa_prompt, image_path=sheet_path, json_mode=True, temperature=0.2)
+                fb_vqa = extract_json(fb_vqa_raw)
+                fb_sc = int(fb_vqa.get("overall_score", 6))
+                if 1 <= fb_sc <= 10:
+                    qa_score = max(6, fb_sc)
+                    qa_passed = fb_vqa.get("status") != "FIX" and qa_score >= MIN_PUBLISH_QA_SCORE
+                    print(f"[vision-qa fallback] status={fb_vqa.get('status')} score={qa_score}/10", flush=True)
+            except Exception:
+                pass
     return qa_passed, qa_score
 
 
@@ -3555,6 +3583,21 @@ def produce_segment(
         _run([py, str(SKILL_DIR / "scripts" / "estimate.py"), str(proj)])
     else:
         _run([py, str(SKILL_DIR / "scripts" / "voice.py"), str(proj)])
+        # Pre-render 9:16 duration guard: speed-fit narration <= 56.5s so Shorts never fail 59.5s ceiling post-render
+        if aspect == "9x16" and (proj / "data" / "lines.json").exists():
+            try:
+                ldoc = json.loads((proj / "data" / "lines.json").read_text(encoding="utf-8"))
+                tts_dur = float(ldoc.get("duration") or 0.0)
+                if tts_dur > 56.5:
+                    cur_spd = float(script_data.get("speed") or 1.04)
+                    new_spd = min(1.24, round(max(cur_spd + 0.06, cur_spd * (tts_dur / 54.0)), 2))
+                    if new_spd > cur_spd + 0.01:
+                        print(f"[voice-fit] 9:16 narration {tts_dur:.2f}s > 56.5s; re-timing at speed={new_spd}", flush=True)
+                        script_data["speed"] = new_spd
+                        (proj / "script.json").write_text(json.dumps(script_data, indent=2) + "\n", encoding="utf-8")
+                        _run([py, str(SKILL_DIR / "scripts" / "voice.py"), str(proj)])
+            except Exception as exc:
+                print(f"[voice-fit] warning ({exc}); continuing with generated audio", flush=True)
         _run([py, str(SKILL_DIR / "scripts" / "words.py"), str(proj)])
 
     # Optional Kaggle offline GPU prop batch before storyboard/shots if requested & configured
@@ -3583,11 +3626,11 @@ def produce_segment(
 
     print(f"[4/6] Generating Studio V4 3-layer animation (src/shots.js, aspect={aspect})...", flush=True)
     qa_ok, qa_score = generate_and_verify_shots(proj, style, topic_info, aspect=aspect, storyboard=pre_board)
-    if not qa_ok and qa_score < MIN_PUBLISH_QA_SCORE:
+    if (not qa_ok) or (qa_score < MIN_PUBLISH_QA_SCORE):
         shots_file = proj / "src" / "shots.js"
-        verified_backup = shots_file.read_text(encoding="utf-8")
+        verified_backup = shots_file.read_text(encoding="utf-8") if shots_file.exists() else ""
         if (time.time() - _PIPE_T0) < 720:
-            print(f"[qa-retry] Vision QA score {qa_score}/10 too low; running 1 fresh storyboard+shots pass...", flush=True)
+            print(f"[qa-retry] Vision QA score {qa_score}/10 (ok={qa_ok}); running 1 fresh storyboard+shots pass...", flush=True)
             try:
                 qa_ok2, qa_score2 = generate_and_verify_shots(
                     proj,
@@ -3598,12 +3641,13 @@ def produce_segment(
                 )
                 if qa_score2 >= qa_score:
                     qa_ok, qa_score = qa_ok2, qa_score2
-                else:
+                elif verified_backup:
                     shots_file.write_text(verified_backup, encoding="utf-8")
                     _run(["node", "tools/capture.mjs", "cues"], cwd=proj)
             except Exception as exc:
                 print(f"[qa-retry] fresh pass failed ({exc}); restoring verified {qa_score}/10 shots.js", flush=True)
-                shots_file.write_text(verified_backup, encoding="utf-8")
+                if verified_backup:
+                    shots_file.write_text(verified_backup, encoding="utf-8")
                 _run(["node", "tools/capture.mjs", "check"], cwd=proj)
                 _run(["node", "tools/capture.mjs", "cues"], cwd=proj)
         if not qa_ok and qa_score < 6:
@@ -3681,6 +3725,7 @@ def main() -> None:
     parser.add_argument("--draft", action="store_true", help="Render in fast draft mode")
     parser.add_argument("--use-kaggle", action="store_true", help="Use Kaggle T4x2 for per-Short novel props if configured")
     parser.add_argument("--fetch-media", action="store_true", help="Fetch free NASA/Wikimedia/Openverse PD/CC0 imagery for novel props")
+    parser.add_argument("--exclude-topics", default="", help="Pipe-separated topics to skip during discovery")
     parser.add_argument("--out-dir", default="", help="Optional output copy folder for rendered MP4 & sheet")
     args = parser.parse_args()
 
@@ -3700,7 +3745,8 @@ def main() -> None:
         }
     else:
         print("[1/6] Discovering viral US topic with pillar rotation + Gemini + NVIDIA...", flush=True)
-        topic_info = discover_topic(history, target_style)
+        excluded = [t.strip() for t in re.split(r"[|\r\n;]+", str(args.exclude_topics or "")) if t.strip()]
+        topic_info = discover_topic(history, target_style, exclude_topics=excluded)
 
     style = topic_info.get("style") if topic_info.get("style") in ALLOWED_STYLES else target_style
     print(f"[topic] {topic_info['topic']} (style={style}, mood={topic_info.get('music_mood', 'bed')})", flush=True)

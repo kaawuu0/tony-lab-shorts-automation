@@ -2,8 +2,9 @@ name: Daily US Shorts Automation
 
 on:
   schedule:
-    # Run daily at 14:00 UTC (9:00 AM EST / 10:00 AM EDT) to give a ~6h buffer before the 20:00 UTC (3:00 PM EST) public release even under 4-5h GitHub Actions cron delays
-    - cron: "0 14 * * *"
+    # Off-peak dual daily crons (avoiding :00 UTC stampedes) with automatic same-day skip once today's Short is uploaded/scheduled
+    - cron: "23 5 * * *"
+    - cron: "41 14 * * *"
   workflow_dispatch:
     inputs:
       topic:
@@ -63,12 +64,52 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Check same-day idempotency guard (scheduled runs)
+        id: guard
+        run: |
+          python3 - <<'PY'
+          import datetime, json, os, pathlib, re
+          ev = os.environ.get("GITHUB_EVENT_NAME", "")
+          p = pathlib.Path("data/history.json")
+          today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+          taken = set()
+          if p.exists():
+              try:
+                  h = json.loads(p.read_text(encoding="utf-8"))
+                  pruned = {str(x) for x in (h.get("pruned_video_ids") or []) if x}
+                  for v in h.get("videos") or []:
+                      if not isinstance(v, dict):
+                          continue
+                      if v.get("pruned") or v.get("deleted") or v.get("publish_pruned") or v.get("terminal"):
+                          continue
+                      vid = str(v.get("video_id") or "")
+                      if vid and vid in pruned:
+                          continue
+                      if v.get("format", "short") != "short":
+                          continue
+                      if v.get("privacy") not in ("public", "scheduled"):
+                          continue
+                      day = str(v.get("publish_at") or v.get("published_at") or "")[:10]
+                      if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+                          taken.add(day)
+              except Exception:
+                  pass
+          skip = "true" if (ev == "schedule" and today in taken) else "false"
+          out_p = os.environ.get("GITHUB_OUTPUT")
+          if out_p:
+              with open(out_p, "a", encoding="utf-8") as fh:
+                  fh.write(f"skip={skip}\n")
+          print(f"[guard] event={ev} today_utc={today} skip_today={skip}", flush=True)
+          PY
+
       - name: Setup Node.js 22
+        if: steps.guard.outputs.skip != 'true'
         uses: actions/setup-node@v4
         with:
           node-version: "22"
 
       - name: Setup Python 3.11
+        if: steps.guard.outputs.skip != 'true'
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -76,12 +117,14 @@ jobs:
           cache-dependency-path: requirements.txt
 
       - name: Install Python dependencies & verify imports
+        if: steps.guard.outputs.skip != 'true'
         run: |
           python3 -m pip install --quiet -r requirements.txt
           python3 -m pip install --quiet yt-dlp || true
           python3 -c "import sys; sys.path.insert(0, 'scripts'); import pipeline, storyboard_qa, open_archive, qa_gate, web_research, yt_quality; print('Preflight imports OK')"
 
       - name: Install optional Kaggle CLI when configured
+        if: steps.guard.outputs.skip != 'true'
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
@@ -92,6 +135,7 @@ jobs:
           fi
 
       - name: Install or verify ffmpeg and Google Chrome
+        if: steps.guard.outputs.skip != 'true'
         run: |
           if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
             sudo apt-get update
@@ -105,6 +149,7 @@ jobs:
           echo "chrome=$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
 
       - name: Cache faceless-shorts runtime, Kokoro & Whisper models
+        if: steps.guard.outputs.skip != 'true'
         uses: actions/cache@v4
         with:
           path: |
@@ -117,11 +162,14 @@ jobs:
             faceless-shorts-v2-${{ runner.os }}-
 
       - name: Bootstrap Kokoro TTS & Whisper environment
+        if: steps.guard.outputs.skip != 'true'
         run: |
           chmod +x .agents/skills/faceless-shorts/scripts/*.sh .agents/skills/faceless-shorts/scripts/py
           bash .agents/skills/faceless-shorts/scripts/setup.sh
 
-      - name: Run automated Studio V4 Short pipeline
+      - name: Run automated Studio V4 Short pipeline (with topic-pivot recovery)
+        if: steps.guard.outputs.skip != 'true'
+        id: run_pipe
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
@@ -156,10 +204,31 @@ jobs:
             ARGS+=(--use-kaggle)
           fi
           set -o pipefail
-          python3 scripts/pipeline.py "${ARGS[@]}" | tee run_output.log
-          if [ "$DRY_RUN_INPUT" != "true" ] && [ "$PRIVACY_INPUT" = "public" ]; then
-            python3 scripts/publish_unlisted.py | tee -a run_output.log
+          set +e
+          python3 scripts/pipeline.py "${ARGS[@]}" 2>&1 | tee run_output.log
+          PIPE_RC=${PIPESTATUS[0]}
+          if [ "$PIPE_RC" -ne 0 ] && [ "$DRY_RUN_INPUT" != "true" ]; then
+            FAILED_TOPIC=$(grep -m1 '^\[topic\] ' run_output.log | sed -E 's/^\[topic\] (.*) \(style=.*$/\1/' || true)
+            echo "[recovery] Attempt 1 exited with code $PIPE_RC (topic=${FAILED_TOPIC:-unknown}); retrying cleanly..." | tee -a run_output.log
+            rm -rf work
+            sleep 15
+            RECOVERY_ARGS=("${ARGS[@]}")
+            if [ -z "$TOPIC_INPUT" ] && [ -n "$FAILED_TOPIC" ]; then
+              RECOVERY_ARGS+=(--exclude-topics "$FAILED_TOPIC")
+            fi
+            python3 scripts/pipeline.py "${RECOVERY_ARGS[@]}" 2>&1 | tee -a run_output.log
+            PIPE_RC=${PIPESTATUS[0]}
           fi
+          exit "$PIPE_RC"
+
+      - name: Schedule any previously unlisted backups
+        if: always() && !cancelled() && steps.guard.outputs.skip != 'true' && inputs.dry_run != true && (inputs.privacy_status || 'public') == 'public'
+        env:
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+        run: |
+          python3 scripts/publish_unlisted.py 2>&1 | tee -a run_output.log || true
 
       - name: Save updated topic history to repository (conflict-safe)
         if: always()

@@ -14,7 +14,8 @@ const ASPECT = (aspectIdx >= 0 && rawArgs[aspectIdx + 1] === '16x9') ? '16x9' : 
 const IS_WIDE = ASPECT === '16x9';
 const CW = IS_WIDE ? 1920 : 1080, CH = IS_WIDE ? 1080 : 1920;
 const FPS = +(process.env.FPS || 30);
-const WORKERS = Math.max(1, Math.min(4, +(process.env.CAPTURE_WORKERS || Math.min(4, os.cpus().length))));
+const DEFAULT_WRK_CAP = process.env.SOFTWARE_GL ? 2 : 4;
+const WORKERS = Math.max(1, Math.min(4, +(process.env.CAPTURE_WORKERS || Math.min(DEFAULT_WRK_CAP, os.cpus().length))));
 const posArgs = [];
 for (let i = 0; i < rawArgs.length; i++) {
   if (rawArgs[i] === '--aspect') { i++; continue; }
@@ -92,7 +93,18 @@ async function openPage(port) {
       else if (m.method === 'Runtime.exceptionThrown') logs.push('EXCEPTION ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text));
       else if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') logs.push('ERROR ' + m.params.args.map((a) => a.value ?? a.description).join(' '));
     };
-    const send = (method, params = {}) => new Promise((res, rej) => { const i = ++id; pend.set(i, { res, rej }); ws.send(JSON.stringify({ id: i, method, params })); });
+    const CDP_TIMEOUT_MS = Math.max(10000, +(process.env.CDP_TIMEOUT_MS || 60000));
+    const send = (method, params = {}) => new Promise((res, rej) => {
+      const i = ++id;
+      const timer = setTimeout(() => {
+        if (pend.has(i)) { pend.delete(i); rej(new Error(`CDP timeout (${CDP_TIMEOUT_MS}ms) on ${method}`)); }
+      }, CDP_TIMEOUT_MS);
+      pend.set(i, {
+        res: (v) => { clearTimeout(timer); res(v); },
+        rej: (e) => { clearTimeout(timer); rej(e); },
+      });
+      ws.send(JSON.stringify({ id: i, method, params }));
+    });
     const ev = async (expr) => { const x = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true }); if (x.exceptionDetails) throw new Error(x.exceptionDetails.exception?.description || x.exceptionDetails.text); return x.result.value; };
     await send('Runtime.enable');
     for (let i = 0; ; i++) {

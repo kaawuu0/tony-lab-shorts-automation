@@ -1343,6 +1343,175 @@ class TestV6ThreeJSQAAndFallback(unittest.TestCase):
         self.assertIn("thermalHeat", hist_summary)
         self.assertIn("pressureVesselRig", hist_summary)
 
+    def test_bulletproof_fallback_qa_grade_tts_duration_guard_and_resumable_reset(self) -> None:
+        import io
+        import urllib.error
+        import yaml
+        import youtube_upload
+        from unittest import mock
+
+        # 1. discover_topic skips exclude_topics & shifts pillar cleanly for recovery runs
+        with (
+            mock.patch.object(pipeline, "_fetch_live_science_trends", return_value=[]),
+            mock.patch.object(pipeline, "call_gemini", side_effect=RuntimeError("offline")),
+            mock.patch.object(pipeline, "call_nvidia", side_effect=RuntimeError("offline")),
+        ):
+            t1 = pipeline.discover_topic({"videos": []}, "deep-dive")
+            t2 = pipeline.discover_topic({"videos": []}, "deep-dive", exclude_topics=[t1["topic"]])
+        self.assertNotEqual(t1["topic"], t2["topic"])
+
+        # 2. deep-dive fallback evaluates Vision QA when contact sheet passes, unlocking >=7/10 when clean
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td)
+            (proj / "src" / "core").mkdir(parents=True)
+            (proj / "data").mkdir()
+            (proj / "review").mkdir()
+            (proj / "review" / "all.jpg").write_bytes(b"fakejpeg")
+            dd_lib = ROOT / ".agents" / "skills" / "faceless-shorts" / "styles" / "deep-dive" / "example" / "src" / "core" / "lib.js"
+            (proj / "src" / "core" / "lib.js").write_text(dd_lib.read_text(encoding="utf-8"), encoding="utf-8")
+            lines = [{"s": i * 3.0, "e": i * 3.0 + 2.8, "text": f"Beat {i} science."} for i in range(4)]
+            (proj / "data" / "lines.json").write_text(json.dumps({"lines": lines}), encoding="utf-8")
+            (proj / "data" / "words.json").write_text(json.dumps([]), encoding="utf-8")
+            (proj / "script.json").write_text(json.dumps({"lines": lines}), encoding="utf-8")
+
+            def _fake_gem(prompt, **kwargs):
+                if kwargs.get("image_path") is not None:
+                    return json.dumps({"status": "PASS", "overall_score": 8, "issues": []})
+                raise RuntimeError("codegen offline")
+
+            def _fake_run(cmd, cwd=None, check=True, extra_env=None):
+                s = " ".join(str(x) for x in cmd)
+                if "cues" in s and (Path(cwd) / "data" / "cues.json").exists() is False:
+                    (Path(cwd) / "data" / "cues.json").write_text(
+                        json.dumps({"duration": 12.0, "cues": [{"t": 0.1, "type": "whoosh"}], "transitions": []}),
+                        encoding="utf-8",
+                    )
+                if "check" in s:
+                    (Path(cwd) / "data" / "cues.json").write_text(
+                        json.dumps({"duration": 12.0, "cues": [{"t": 0.1, "type": "whoosh"}], "transitions": []}),
+                        encoding="utf-8",
+                    )
+                    return subprocess.CompletedProcess(cmd, 0, "CHECK OK\n", "")
+                return subprocess.CompletedProcess(cmd, 0, "OK\n", "")
+
+            with (
+                mock.patch.object(pipeline, "_build_shots_prompt", return_value="prompt"),
+                mock.patch.object(pipeline, "plan_storyboard", return_value=[]),
+                mock.patch.object(pipeline, "call_gemini", side_effect=_fake_gem),
+                mock.patch.object(pipeline, "build_overlays_json", return_value={"overlays": []}),
+                mock.patch.object(pipeline, "_run", side_effect=_fake_run),
+                mock.patch.object(pipeline, "check_contact_sheet_frames", return_value={"passed": True, "flagged_shots": [], "issues": []}),
+            ):
+                qa_ok, qa_score = pipeline.generate_and_verify_shots(
+                    proj, "deep-dive", {"topic": "How lightning strikes"}, aspect="9x16", storyboard=[]
+                )
+            self.assertTrue(qa_ok)
+            self.assertEqual(qa_score, 8)
+
+        # 3. produce_segment runs [qa-retry] when Pass 1 returns (True, 6) AND auto-fits 9:16 TTS > 56.5s
+        with tempfile.TemporaryDirectory() as td:
+            work_dir = Path(td)
+            voice_calls: list[float] = []
+
+            def _fake_seg_run(cmd, cwd=None, check=True, extra_env=None):
+                s = " ".join(str(x) for x in cmd)
+                if "new_video.sh" in s:
+                    p = Path(cmd[-1]) / cmd[-3]
+                    (p / "data").mkdir(parents=True, exist_ok=True)
+                    (p / "src").mkdir(parents=True, exist_ok=True)
+                    (p / "renders").mkdir(parents=True, exist_ok=True)
+                    (p / "review").mkdir(parents=True, exist_ok=True)
+                    (p / "renders" / f"{p.name}.mp4").write_bytes(b"mp4")
+                elif "voice.py" in s:
+                    p = Path(cmd[-1])
+                    sc = json.loads((p / "script.json").read_text(encoding="utf-8"))
+                    spd = float(sc.get("speed") or 1.04)
+                    voice_calls.append(spd)
+                    (p / "data" / "narration.wav").write_bytes(b"0" * 20000)
+                    dur = 61.5 if len(voice_calls) == 1 else 52.0
+                    (p / "data" / "lines.json").write_text(
+                        json.dumps({"duration": dur, "lines": [{"s": 0.0, "e": dur, "text": "Test."}]}),
+                        encoding="utf-8",
+                    )
+                return subprocess.CompletedProcess(cmd, 0, "OK\n", "")
+
+            with (
+                mock.patch.object(pipeline, "ROOT", work_dir),
+                mock.patch.object(pipeline, "write_script", return_value={"speed": 1.04, "lines": [{"text": "Test."}]}),
+                mock.patch.object(pipeline, "_copy_repo_assets"),
+                mock.patch.object(pipeline, "generate_and_verify_shots", side_effect=[(True, 6), (True, 8)]) as m_gen,
+                mock.patch.object(pipeline, "sanitize_cues"),
+                mock.patch.object(pipeline, "_run", side_effect=_fake_seg_run),
+            ):
+                pipeline.produce_segment(
+                    {"topic": "Long Narration Auto Speed Fit", "style": "deep-dive"},
+                    no_voice=False,
+                    aspect="9x16",
+                    fail_below_qa_score=pipeline.MIN_PUBLISH_QA_SCORE,
+                )
+            self.assertEqual(len(voice_calls), 2, msg=f"Should re-run voice.py when 9:16 duration > 56.5s: {voice_calls}")
+            self.assertGreater(voice_calls[1], voice_calls[0])
+            self.assertEqual(m_gen.call_count, 2, msg="Should trigger [qa-retry] when Pass 1 score < MIN_PUBLISH_QA_SCORE even if qa_ok=True")
+
+        # 4. youtube_upload recovers cleanly from HTTP 410 resumable session expiry
+        with tempfile.TemporaryDirectory() as td:
+            mp4 = Path(td) / "short-episode.mp4"
+            mp4.write_bytes(b"M" * 4096)
+            init_count = {"n": 0}
+            put_count = {"n": 0}
+
+            class _FakeResp:
+                def __init__(self, body: str = "{}", hdrs: dict[str, str] | None = None) -> None:
+                    self._body = body.encode("utf-8")
+                    self.headers = hdrs or {}
+                def read(self) -> bytes:
+                    return self._body
+                def __enter__(self):
+                    return self
+                def __exit__(self, *args):
+                    return False
+
+            def _fake_urlopen(req, timeout=30):
+                url = req.full_url if hasattr(req, "full_url") else str(req)
+                if "uploadType=resumable" in url:
+                    init_count["n"] += 1
+                    return _FakeResp(hdrs={"Location": f"https://upload.example/sess-{init_count['n']}"})
+                put_count["n"] += 1
+                if put_count["n"] == 1:
+                    raise urllib.error.HTTPError(url, 410, "Gone", {}, io.BytesIO(b'{"error":{"message":"Session expired"}}'))
+                return _FakeResp(body='{"id":"vid410ok"}')
+
+            with (
+                mock.patch.object(youtube_upload, "find_existing_upload", return_value=None),
+                mock.patch.object(youtube_upload, "_get_access_token", return_value="tok"),
+                mock.patch.object(youtube_upload, "_backoff_sleep"),
+                mock.patch("urllib.request.urlopen", side_effect=_fake_urlopen),
+            ):
+                up = youtube_upload.upload_video(
+                    mp4,
+                    title="Test 410 Recovery",
+                    description="desc #shorts",
+                    tags=["shorts"],
+                    dedup=True,
+                    ledger_path=Path(td) / "ledger.json",
+                )
+            self.assertEqual(up["id"], "vid410ok")
+            self.assertEqual(init_count["n"], 2)
+            self.assertEqual(put_count["n"], 2)
+
+        # 5. Workflow structure guarantees: off-peak dual crons, stdlib guard, recovery retry, publish_unlisted backup, and 3 keys in reply-comments
+        shorts_txt = (ROOT / ".github" / "workflows" / "weekly-shorts.yml").read_text(encoding="utf-8")
+        shorts_wf = yaml.safe_load(shorts_txt)
+        crons = [item["cron"] for item in (shorts_wf.get("on") or shorts_wf.get(True))["schedule"]]
+        self.assertGreaterEqual(len(crons), 2)
+        self.assertIn("--exclude-topics", shorts_txt)
+        self.assertIn("publish_unlisted.py", shorts_txt)
+        self.assertNotIn("from pipeline import", shorts_txt)
+
+        reply_txt = (ROOT / ".github" / "workflows" / "reply-comments.yml").read_text(encoding="utf-8")
+        self.assertIn("GEMINI_API_KEY_2", reply_txt)
+        self.assertIn("GEMINI_API_KEY_3", reply_txt)
+
 
 if __name__ == "__main__":
     unittest.main()

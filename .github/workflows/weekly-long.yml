@@ -2,8 +2,8 @@ name: Weekly US Long-Form Automation
 
 on:
   schedule:
-    # Weekly US Long-Form: render at 09:00 UTC Saturday (4:00 AM EST / 5:00 AM EDT) to give a ~6h buffer before the Saturday 15:00 UTC (10:00 AM EST) public release even under 4-5h GitHub Actions cron delays
-    - cron: "0 9 * * 6"
+    # Weekly US Long-Form: off-peak Saturday 07:19 UTC (~7.5h buffer before Saturday 15:00 UTC / 10 AM EST release)
+    - cron: "19 7 * * 6"
   workflow_dispatch:
     inputs:
       topic:

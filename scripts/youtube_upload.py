@@ -432,50 +432,54 @@ def upload_video(
         "status": status_obj,
     }
 
-    init_params = urllib.parse.urlencode({"uploadType": "resumable", "part": "snippet,status"})
-    upload_session_url: str | None = None
-    refreshed_init_auth = False
-    for attempt in range(4):
-        init_req = urllib.request.Request(
-            f"{UPLOAD_URL}?{init_params}",
-            data=json.dumps(metadata).encode("utf-8"),
-            headers={
-                "Authorization": f"Bearer {access_token}",
-                "Content-Type": "application/json; charset=UTF-8",
-                "X-Upload-Content-Length": str(file_size),
-                "X-Upload-Content-Type": "video/mp4",
-            },
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(init_req, timeout=30) as resp:
-                upload_session_url = resp.headers.get("Location")
-                break
-        except urllib.error.HTTPError as exc:
-            body = exc.read().decode("utf-8", errors="replace")
-            if is_quota_or_limit_error(exc.code, body):
-                raise YouTubeQuotaExceededError(f"YouTube quota/upload limit reached: {body[:240]}") from exc
-            if exc.code == 401 and not refreshed_init_auth:
-                refreshed_init_auth = True
-                access_token = _get_access_token()
-                continue
-            if (exc.code in TRANSIENT_HTTP_CODES or is_transient_rate_limit(exc.code, body)) and attempt < 3:
-                _backoff_sleep(attempt, exc.headers)
-                continue
-            raise RuntimeError(f"YouTube upload init failed ({exc.code}): {body[:240]}") from exc
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            if attempt < 3:
-                _backoff_sleep(attempt)
-                continue
-            raise RuntimeError(f"YouTube upload init connection failed: {exc}") from exc
-
-    if not upload_session_url:
+    def _init_resumable_session(tok: str) -> tuple[str, str]:
+        cur_tok = tok
+        refreshed = False
+        for attempt in range(4):
+            init_req = urllib.request.Request(
+                f"{UPLOAD_URL}?{init_params}",
+                data=json.dumps(metadata).encode("utf-8"),
+                headers={
+                    "Authorization": f"Bearer {cur_tok}",
+                    "Content-Type": "application/json; charset=UTF-8",
+                    "X-Upload-Content-Length": str(file_size),
+                    "X-Upload-Content-Type": "video/mp4",
+                },
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(init_req, timeout=30) as resp:
+                    loc = resp.headers.get("Location")
+                    if not loc:
+                        raise RuntimeError("YouTube resumable upload did not return Location header")
+                    return loc, cur_tok
+            except urllib.error.HTTPError as exc:
+                body = exc.read().decode("utf-8", errors="replace")
+                if is_quota_or_limit_error(exc.code, body):
+                    raise YouTubeQuotaExceededError(f"YouTube quota/upload limit reached: {body[:240]}") from exc
+                if exc.code == 401 and not refreshed:
+                    refreshed = True
+                    cur_tok = _get_access_token()
+                    continue
+                if (exc.code in TRANSIENT_HTTP_CODES or is_transient_rate_limit(exc.code, body)) and attempt < 3:
+                    _backoff_sleep(attempt, exc.headers)
+                    continue
+                raise RuntimeError(f"YouTube upload init failed ({exc.code}): {body[:240]}") from exc
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                if attempt < 3:
+                    _backoff_sleep(attempt)
+                    continue
+                raise RuntimeError(f"YouTube upload init connection failed: {exc}") from exc
         raise RuntimeError("YouTube resumable upload did not return Location header")
+
+    init_params = urllib.parse.urlencode({"uploadType": "resumable", "part": "snippet,status"})
+    upload_session_url, access_token = _init_resumable_session(access_token)
 
     result: dict[str, Any] | None = None
     with video_path.open("rb") as fh:
         offset = 0
         transient_retries = 0
+        session_resets = 0
         refreshed_auth = False
         while offset < file_size:
             fh.seek(offset)
@@ -519,6 +523,14 @@ def upload_video(
                 if is_quota_or_limit_error(exc.code, body):
                     raise YouTubeQuotaExceededError(f"YouTube quota/upload limit reached: {body[:240]}") from exc
                 if exc.code in (404, 410):
+                    if session_resets < 1:
+                        session_resets += 1
+                        print(f"[upload] Resumable session expired (HTTP {exc.code}); re-initializing upload session...", flush=True)
+                        _backoff_sleep(0, exc.headers)
+                        upload_session_url, access_token = _init_resumable_session(access_token)
+                        offset = 0
+                        transient_retries = 0
+                        continue
                     raise RuntimeError(
                         f"YouTube resumable upload session expired ({exc.code}); retry safely with dedup enabled: {body[:200]}"
                     ) from exc
