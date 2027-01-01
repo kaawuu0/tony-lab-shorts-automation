@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 USER_AGENT = "TonyLabResearchBot/1.0 (+https://github.com/kaawuu0/tony-lab-shorts-automation)"
-MAX_FEED_BYTES = 1024 * 1024
+MAX_FEED_BYTES = 3 * 1024 * 1024
 MAX_ARTICLE_BYTES = 512 * 1024
 DEFAULT_TIMEOUT_SEC = 8.0
 DEFAULT_YT_LANGS = ("en", "en-orig", "en-US")

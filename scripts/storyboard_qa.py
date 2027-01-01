@@ -38,19 +38,22 @@ GENERIC_VISUAL_PHRASES = (
 )
 
 STRONG_ANATOMY_KEYWORDS = frozenset({
-    "brain", "lung", "lungs", "stomach", "gut", "intestine", "blood", "vein", "artery",
-    "neuron", "neurons", "vagus", "collarbone", "clavicle", "skull", "muscle", "organ", "liver",
-    "kidney", "tongue", "tooth", "teeth", "digest", "digestion", "immune", "dna",
-    "allergy", "alpha-gal", "hormone", "adrenaline", "reflex", "throat", "esophagus",
-    "skeleton", "fever", "sweat",
-    "retina", "retinal", "cornea", "entoptic", "macula", "eyeball", "photoreceptor", "sclera",
-    "eardrum", "cochlea", "tinnitus", "tympanic", "synapse", "synapses",
+    "brain", "lung", "lungs", "stomach", "gut", "intestine", "intestines", "blood", "bloodstream",
+    "vein", "veins", "artery", "arteries", "neuron", "neurons", "vagus", "collarbone", "clavicle",
+    "skull", "muscle", "muscles", "organ", "organs", "liver", "kidney", "kidneys", "tongue",
+    "tooth", "teeth", "digest", "digestion", "immune", "dna", "allergy", "alpha-gal", "hormone",
+    "adrenaline", "reflex", "throat", "esophagus", "skeleton", "fever", "sweat",
+    "retina", "retinal", "cornea", "entoptic", "macula", "eyeball", "photoreceptor", "photoreceptors",
+    "sclera", "eardrum", "cochlea", "tinnitus", "tympanic", "synapse", "synapses",
+    "capillary", "capillaries", "cardiovascular", "embolism", "hypoxia",
+    "hypothermia", "leukocyte", "leukocytes", "physiology", "hemorrhage", "vessels",
 })
 
 AMBIGUOUS_ANATOMY_KEYWORDS = frozenset({
-    "body", "heart", "nerve", "bone", "skin", "eye", "eyes", "ear", "ears",
+    "body", "heart", "nerve", "nerves", "bone", "bones", "skin", "eye", "eyes", "ear", "ears",
     "pupil", "vision", "breathe", "breath", "oxygen", "cell", "cells", "tick", "meat",
     "sleep", "dream", "pain", "pulse", "human", "spine", "rib", "ribs",
+    "biological", "decompression", "circulation", "tissue", "tissues", "vessel",
 })
 
 ANATOMY_KEYWORDS = STRONG_ANATOMY_KEYWORDS | AMBIGUOUS_ANATOMY_KEYWORDS
@@ -62,6 +65,7 @@ _NON_BIO_COMPOUND_RE = re.compile(
     r"|(?:electromagnetic|radar|laser|sonar|engine|thruster|detonation)\s+pulse"
     r"|(?:liquid|solid|compressed|tank|oxidizer)\s+oxygen|oxygen\s+tank"
     r"|(?:celestial|airframe|fuselage|vehicle|car|water)\s+body"
+    r"|(?:pressure|diving|hyperbaric|reactor|naval|cargo|space|containment)\s+vessels?"
     r"|(?:wing|fuselage|hull|bridge)\s+ribs?"
     r"|(?:human)\s+(?:error|history|flight|civilization|engineering|ingenuity)"
     r"|(?:eye)\s+of\s+the\s+storm|(?:naked|bull'?s)\s+eye"
@@ -359,6 +363,7 @@ _PRIMARY_TORSO_ORGANS = frozenset({
 })
 _TORSO_SCOPE_WORDS = _PRIMARY_TORSO_ORGANS | frozenset({
     "torso", "chest", "digest", "digestion", "throat", "muscle", "breathe", "breath", "hypothermia", "vagus",
+    "cardiovascular", "circulation", "embolism",
 })
 _EYE_SCOPE_WORDS = frozenset({
     "eye", "eyes", "retina", "retinal", "cornea", "pupil", "iris", "entoptic",
@@ -472,8 +477,9 @@ def lint_storyboard(
     anatomy = anatomy_scope != "none"
     known_assets = {_norm_asset(x) for x in (*available_sprites, *curated_assets)}
 
-    # 1. Repetition (consecutive environments, dominant layout, repeated visual descriptions)
+    # 1. Repetition (consecutive environments, non-adjacent stage/rig repeats, uniform transitions)
     envs = [str(s.get("environment") or "").strip() for s in board]
+    env_keys = [e.lower().removeprefix("sets.").removesuffix("()").strip() for e in envs]
     consec_env = [
         f"S{i + 1:02d}/S{i + 2:02d} repeat environment {envs[i]!r}"
         for i in range(n - 1)
@@ -485,11 +491,42 @@ def lint_storyboard(
     desc_stems = [re.sub(r"\s+", " ", str(s.get("literal_visual") or "").lower()).strip()[:48] for s in board]
     unique_desc_ratio = len({d for d in desc_stems if d}) / max(1, n)
 
+    non_adj_dups: list[str] = []
+    if n >= 4:
+        fixed_stage_sids: dict[str, list[str]] = {}
+        env_rig_first: dict[tuple[str, tuple[str, ...]], str] = {}
+        for i, s in enumerate(board):
+            sid = f"S{i + 1:02d}"
+            ek = env_keys[i]
+            if ek in ("tonylab", "xraystage", "spacestage", "physicslab", "oceanabyss", "vessel"):
+                fixed_stage_sids.setdefault(ek, []).append(sid)
+            asset_sig = tuple(sorted(str(a).strip().lower() for a in (s.get("sprites_or_assets") or []) if str(a).strip()))
+            if ek and asset_sig:
+                pair = (ek, asset_sig)
+                if pair in env_rig_first:
+                    non_adj_dups.append(f"{sid} repeats ({envs[i]}, {list(asset_sig)}) from {env_rig_first[pair]}")
+                else:
+                    env_rig_first[pair] = sid
+        for ek, sids in fixed_stage_sids.items():
+            if len(sids) > 1:
+                non_adj_dups.append(f"Fixed stage {ek!r} repeats across {', '.join(sids)} — diversify with SETS.studioStage themes & distinct rigs.")
+
+    transitions = [str(s.get("transition") or "").strip().lower() for s in board if str(s.get("transition") or "").strip()]
+    non_cut_trans = [tr for tr in transitions if tr != "cut"]
+    uniform_trans = n >= 4 and len(transitions) >= 4 and len(non_cut_trans) >= 3 and len(set(non_cut_trans)) <= 1
+
     rep_score = 0.0
     if consec_env:
         rep_score += min(3.0, len(consec_env) * 1.2)
         violations.extend(consec_env[:4])
-        suggestions.append("Alternate environments on consecutive shots (e.g. labScene -> blueprintScene -> macroBg).")
+        suggestions.append("Alternate environments on consecutive shots (e.g. tonyLab -> studioStage -> physicsLab -> xrayStage).")
+    if non_adj_dups:
+        rep_score += min(2.5, len(non_adj_dups) * 1.2)
+        violations.extend(non_adj_dups[:4])
+        suggestions.append("Give every shot a unique 3D set/theme and hero rig; use SETS.studioStage with varied themes instead of repeating stages.")
+    if uniform_trans:
+        rep_score += 1.0
+        violations.append(f"Transitions repeat uniformly ({non_cut_trans[0]!r}); mix whip, zoomThrough, xrayScan, and irisWipe.")
     if n >= 4 and dom_layout and dom_layout_n / n > 0.55:
         rep_score += 1.5
         violations.append(f"Focal layout {dom_layout!r} dominates {dom_layout_n}/{n} shots (>55%).")
@@ -664,6 +701,7 @@ def validate_composition_inputs(
     aspect: str = "9x16",
     curated_assets: Iterable[str] = (),
     extra_props_dirs: Iterable[Path] = (),
+    topic: str = "",
 ) -> dict[str, Any]:
     """Deterministic pre-render validation of lines, words, cues, durations, and sprite assets."""
     errors: list[str] = []
@@ -803,7 +841,8 @@ def validate_composition_inputs(
 
         # Static pre-Chrome checks for undefined C.<color>, bad scales, and bad L/Le/cut/Wd indices
         valid_colors = extract_palette_keys(proj / "src" / "core" / "lib.js")
-        code_lint = lint_shots_code(code, n_lines=n_lines, valid_colors=valid_colors)
+        topic_blob = (topic + " " + " ".join(str(ln.get("text") or "") for ln in lines)).strip()
+        code_lint = lint_shots_code(code, n_lines=n_lines, valid_colors=valid_colors, topic=topic_blob)
         errors.extend(code_lint["errors"])
         warnings.extend(code_lint["warnings"])
 
@@ -907,6 +946,7 @@ def check_contact_sheet_frames(
     flagged: set[str] = set()
     tile_metrics: dict[str, dict[str, float]] = {}
     prev_thumb: np.ndarray | None = None
+    seen_thumbs: list[tuple[str, np.ndarray]] = []
 
     for idx in range(n_shots):
         r, c = divmod(idx, cols)
@@ -962,13 +1002,34 @@ def check_contact_sheet_frames(
             flagged.add(sid)
             issues.append(f"{sid}: empty widescreen stage area (right 2/3 edge density={stage_edge:.4f} — add illustrated prop/diagram).")
 
-        # Consecutive duplicate tile check via downsampled grayscale L1 difference
+        # Center foreground camera-clipping obstruction check (e.g. unscaled sphere/box blocking camera)
+        cy0, cy1 = int(body.shape[0] * 0.25), int(body.shape[0] * 0.75)
+        cx0, cx1 = int(body.shape[1] * 0.28), int(body.shape[1] * 0.72)
+        center_patch = body[cy0:cy1, cx0:cx1]
+        if center_patch.size > 64 and sid not in flagged:
+            c_mean = float(center_patch.mean())
+            c_std = float(center_patch.std())
+            c_edge = _tile_edge_density(center_patch)
+            if c_mean > 135.0 and c_std < 8.0 and c_edge < 0.012:
+                flagged.add(sid)
+                issues.append(
+                    f"{sid}: bright featureless center foreground obstruction (luma={c_mean:.0f}, std={c_std:.1f} — scale down or wrap with Props3D.fitHero)."
+                )
+
+        # Consecutive + non-adjacent duplicate tile checks via downsampled grayscale L1 difference
         small = np.array(Image.fromarray(body.astype(np.uint8)).resize((48, 27))).astype(np.float32)
         if prev_thumb is not None:
             diff = float(np.abs(small - prev_thumb).mean())
             if diff < 3.0:
                 flagged.add(sid)
                 issues.append(f"{sid}: nearly identical frame to S{idx:02d} (L1 diff={diff:.1f}).")
+        for prior_sid, prior_arr in seen_thumbs[:-1]:
+            diff_prior = float(np.abs(small - prior_arr).mean())
+            if diff_prior < 3.0:
+                flagged.add(sid)
+                issues.append(f"{sid}: repeats nearly identical frame from {prior_sid} (L1 diff={diff_prior:.1f}).")
+                break
+        seen_thumbs.append((sid, small))
         prev_thumb = small
 
     # Extra code-level check: Tony-only shot missing props in shots_code (2D K.man or 3D Tony/Human)
@@ -984,7 +1045,7 @@ def check_contact_sheet_frames(
         tony3d_re = re.compile(r"\b(?:createTony|new\s+(?:Tony|Human))\s*\(")
         rig3d_re = re.compile(
             r"\b(?:Props3D\.\w+|FX3D\.\w+|"
-            r"SETS\.(?:xrayStage|spaceStage|physicsLab|oceanAbyss|vessel|insides)|"
+            r"SETS\.(?:xrayStage|spaceStage|physicsLab|oceanAbyss|vessel|insides|studioStage)|"
             r"(?:billboardProp|planetOrb|blackHoleCore|turbineCutaway|dnaHelix|lightningArc|scannerRig)\s*\()"
         )
         for i, m in enumerate(shot_matches):

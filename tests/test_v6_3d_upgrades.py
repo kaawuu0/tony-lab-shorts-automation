@@ -1117,6 +1117,232 @@ class TestV6ThreeJSQAAndFallback(unittest.TestCase):
                         rendered = [c for c in cmds_run if "tools/capture.mjs" in c and "video" in c]
                         self.assertEqual(len(rendered), 1, msg=f"Dry-run must still render MP4: {cmds_run}")
 
+    def test_unique_3d_scenes_transitions_studio_stage_and_decompression_guards(self) -> None:
+        dd_root = ROOT / ".agents" / "skills" / "faceless-shorts" / "styles" / "deep-dive" / "example"
+
+        # 1. Node runtime verification: SETS.studioStage themes/walls, fitHero scaling, and all 6 new Props3D rigs
+        node_check = """
+        import { registerHooks } from 'node:module';
+        import path from 'node:path';
+        import { pathToFileURL } from 'node:url';
+        import * as THREE from './vendor/three.module.js';
+        const root = process.cwd();
+        registerHooks({
+          resolve(specifier, context, next) {
+            if (specifier === 'three') return next(pathToFileURL(path.join(root, 'vendor/three.module.js')).href, context);
+            if (specifier.startsWith('three/addons/')) {
+              return next(pathToFileURL(path.join(root, 'vendor/addons', specifier.slice('three/addons/'.length))).href, context);
+            }
+            return next(specifier, context);
+          },
+        });
+        const dummyCtx = {
+          createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+          putImageData() {}, createLinearGradient: () => ({ addColorStop() {} }),
+          createRadialGradient: () => ({ addColorStop() {} }),
+          fillRect() {}, strokeRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, arc() {},
+          quadraticCurveTo() {}, bezierCurveTo() {}, fill() {}, stroke() {}, save() {}, restore() {},
+        };
+        globalThis.document = { createElement: () => ({ width: 256, height: 256, getContext: () => dummyCtx }) };
+        const SETS = await import('./src/core/sets.js');
+        const Props3D = await import('./src/core/props3d.js');
+        const mockE = { envMap: null, setEnvMood: () => null };
+
+        for (const [theme, wallStyle] of [
+          ['cyberLab', 'columns'], ['thermalHeat', 'arches'], ['cryoIce', 'baffles'],
+          ['deepSea', 'rings'], ['opticsPrism', 'truss'],
+        ]) {
+          const st = SETS.studioStage(mockE, { theme, wallStyle });
+          if (!st.scene || typeof st.update !== 'function') throw new Error('bad studioStage ' + theme);
+          st.update(1.1);
+        }
+
+        const rigs = [
+          Props3D.pressureVesselRig({}),
+          Props3D.opticalBenchRig({}),
+          Props3D.molecularLatticeRig({}),
+          Props3D.geoCoreCutaway({}),
+          Props3D.pendulumClockworkRig({}),
+          Props3D.earCochleaRig({}),
+        ];
+        for (const r of rigs) {
+          if (!r.group || typeof r.update !== 'function') throw new Error('bad rig');
+          r.update(0.8, 0.7, 1.05);
+        }
+
+        // fitHero must normalize oversized geometry (radius 1.8) below maxRadius=0.65
+        const giant = new THREE.Mesh(new THREE.SphereGeometry(1.8, 12, 10), new THREE.MeshBasicMaterial());
+        Props3D.fitHero(giant, { maxRadius: 0.65, centerY: 1.02 });
+        giant.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(giant);
+        const sz = new THREE.Vector3();
+        box.getSize(sz);
+        if (Math.max(sz.x, sz.y, sz.z) * 0.5 > 0.68) {
+          throw new Error('fitHero failed to normalize sphere: ' + JSON.stringify(sz));
+        }
+        console.log('UNIQUE_3D_RIGS_AND_STAGES_OK');
+        """
+        r_node = subprocess.run(
+            ["node", "--input-type=module", "-e", node_check],
+            cwd=str(dd_root),
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual(r_node.returncode, 0, msg=f"{r_node.stdout}\n{r_node.stderr}")
+        self.assertIn("UNIQUE_3D_RIGS_AND_STAGES_OK", r_node.stdout)
+
+        # Verify main.js includes real GPU compositor transition modes & syntax passes
+        main_src = (dd_root / "src" / "main.js").read_text(encoding="utf-8")
+        for tr in ("whip", "zoomThrough", "xrayScan", "irisWipe", "crossfade", "_applyStudioTransition"):
+            self.assertIn(tr, main_src)
+        self.assertEqual(
+            subprocess.run(["node", "--check", str(dd_root / "src" / "main.js")], capture_output=True, text=True).returncode,
+            0,
+        )
+
+        # 2. Physiology classification: "Biological Decompression Fizz" classifies as anatomy/torso while spacecraft decompression stays non-anatomy
+        self.assertEqual(
+            storyboard_qa._classify_anatomy_scope(
+                "Biological Decompression Fizz Nitrogen bubbles form inside your blood vessels when pressure drops fast"
+            ),
+            "torso",
+        )
+        self.assertTrue(storyboard_qa._is_anatomy_topic("Biological Decompression Fizz"))
+        self.assertFalse(storyboard_qa._is_anatomy_topic("Explosive Decompression in a Spacecraft"))
+
+        decomp_3d = """
+        import * as Props3D from './core/props3d.js';
+        import * as SETS from './core/sets.js';
+        export function buildShots(E) {
+          const st = SETS.xrayStage(E);
+          const v = SETS.vessel(E);
+          return {
+            shots: [
+              { id: 'S01', at: 0, trans: 'cut', draw(lt, d, t, blit) { E.render(st.scene, null, { t }); blit(); } },
+              { id: 'S02', at: 3, trans: 'zoomThrough', draw(lt, d, t, blit) { E.render(v.scene, null, { t }); blit(); } },
+              { id: 'S03', at: 6, trans: 'whip', draw(lt, d, t, blit) { E.render(st.scene, null, { t }); blit(); } },
+              { id: 'S04', at: 9, trans: 'xrayScan', draw(lt, d, t, blit) { E.render(v.scene, null, { t }); blit(); } },
+            ],
+            cues: [],
+          };
+        }
+        """
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td)
+            (proj / "src" / "core").mkdir(parents=True)
+            (proj / "data").mkdir(parents=True)
+            (proj / "src" / "core" / "lib.js").write_text((dd_root / "src" / "core" / "lib.js").read_text(encoding="utf-8"), encoding="utf-8")
+            (proj / "data" / "lines.json").write_text(
+                json.dumps({"lines": [{"s": i * 3.0, "e": i * 3.0 + 2.8, "text": "Nitrogen gas bubbles expand in your veins."} for i in range(4)]}),
+                encoding="utf-8",
+            )
+            (proj / "data" / "words.json").write_text(json.dumps([]), encoding="utf-8")
+            (proj / "data" / "cues.json").write_text(json.dumps({"duration": 12.0, "cues": [{"t": 0.1, "type": "whoosh"}], "transitions": []}), encoding="utf-8")
+            (proj / "src" / "shots.js").write_text(decomp_3d, encoding="utf-8")
+            val = storyboard_qa.validate_composition_inputs(proj, aspect="9x16")
+            self.assertEqual(val["errors"], [], msg=str(val))
+
+        # 3. Non-adjacent duplicate frames AND bright center foreground camera-clipping blocks caught by contact-sheet QA
+        with tempfile.TemporaryDirectory() as td:
+            sheet_p = Path(td) / "all.jpg"
+            w, h = 360 * 4 + 6 * 3, 640
+            canvas = np.zeros((h, w, 3), dtype=np.uint8)
+            rng = np.random.default_rng(42)
+            # S01: patterned frame A
+            tile_a = rng.integers(25, 195, size=(640, 360, 3), dtype=np.uint8)
+            # S02: patterned frame B (different)
+            tile_b = rng.integers(40, 220, size=(640, 360, 3), dtype=np.uint8)
+            # S03: bright white featureless blocking sphere in center (like oversized SphereGeometry clipping camera)
+            tile_c = np.full((640, 360, 3), 24, dtype=np.uint8)
+            tile_c[90:410, 40:320] = (232, 234, 236)
+            # S04: non-adjacent exact clone of S01!
+            canvas[:, 0:360] = tile_a
+            canvas[:, 366:726] = tile_b
+            canvas[:, 732:1092] = tile_c
+            canvas[:, 1098:1458] = tile_a
+            Image.fromarray(canvas).save(sheet_p, format="JPEG", quality=96)
+            cs = storyboard_qa.check_contact_sheet_frames(sheet_p, 4, aspect="9x16")
+            self.assertFalse(cs["passed"], msg=str(cs))
+            self.assertIn("S03", cs["flagged_shots"], msg=str(cs))
+            self.assertIn("S04", cs["flagged_shots"], msg=str(cs))
+            joined = " | ".join(cs["issues"])
+            self.assertIn("foreground obstruction", joined)
+            self.assertIn("S01", joined)
+
+        # 4. Storyboard & visual linters catch repeating tonyLab / uniform transitions / giant unscaled primitives
+        rep_board = [
+            {"lines": [0, 0], "literal_visual": "Tony lab hook next to turbine rig.", "environment": "tonyLab", "focal_layout": "A", "transition": "cut", "motion": "camera sweep", "sprites_or_assets": ["Props3D.turbineCutaway"], "header_pill": "ONE"},
+            {"lines": [1, 1], "literal_visual": "Physics bay blast chamber view.", "environment": "physicsLab", "focal_layout": "B", "transition": "whip", "motion": "camera sweep", "sprites_or_assets": ["Props3D.shockwaveBlast"], "header_pill": "TWO"},
+            {"lines": [2, 2], "literal_visual": "Space bay orbital ring telemetry.", "environment": "spaceStage", "focal_layout": "C", "transition": "whip", "motion": "camera sweep", "sprites_or_assets": ["Props3D.planetOrb"], "header_pill": "THREE"},
+            {"lines": [3, 3], "literal_visual": "Second tony lab standing shot repeat.", "environment": "tonyLab", "focal_layout": "D", "transition": "whip", "motion": "camera sweep", "sprites_or_assets": ["Props3D.dnaHelix"], "header_pill": "FOUR"},
+        ]
+        rep_lint = storyboard_qa.lint_storyboard(rep_board, topic="How turbines compress air", expected_lines=4)
+        self.assertGreater(rep_lint["dimensions"]["repetition"], 0.0, msg=str(rep_lint))
+        self.assertTrue(any("tonylab" in v.lower() for v in rep_lint["violations"]), msg=str(rep_lint))
+        self.assertTrue(any("transitions" in v.lower() for v in rep_lint["violations"]), msg=str(rep_lint))
+
+        bad_giant_3d = """
+        import * as THREE from 'three';
+        import * as SETS from './core/sets.js';
+        export function buildShots(E) {
+          const s1 = SETS.tonyLab(E);
+          const s2 = SETS.tonyLab(E);
+          const giant = new THREE.Mesh(new THREE.SphereGeometry(1.6, 24, 16), new THREE.MeshStandardMaterial());
+          s1.scene.add(giant);
+          return {
+            shots: [
+              { id: 'S01', at: 0, trans: 'cut', draw(lt, d, t, blit) { E.render(s1.scene, null, { t }); blit(); } },
+              { id: 'S02', at: 2, trans: 'whip', draw(lt, d, t, blit) { E.render(s2.scene, null, { t }); blit(); } },
+              { id: 'S03', at: 4, trans: 'whip', draw(lt, d, t, blit) { E.render(s1.scene, null, { t }); blit(); } },
+              { id: 'S04', at: 6, trans: 'whip', draw(lt, d, t, blit) { E.render(s2.scene, null, { t }); blit(); } },
+            ],
+            cues: [],
+          };
+        }
+        """
+        vis_warns = " | ".join(pipeline._lint_shots_visuals(bad_giant_3d, aspect="9x16", topic="How optics work"))
+        self.assertIn("Multiple SETS.tonyLab", vis_warns)
+        self.assertIn("fitHero", vis_warns)
+        self.assertIn("Uniform 3D shot transitions", vis_warns)
+
+        # 5. Deterministic generator builds non-repeating multi-theme studioStage scenes & distinct scenes across different topics
+        with tempfile.TemporaryDirectory() as td:
+            proj_a = Path(td) / "a"
+            proj_b = Path(td) / "b"
+            for p, texts in (
+                (proj_a, ["Nitrogen gas bubbles expand in your veins.", "Deep diving pressure dissolves nitrogen.", "Rising fast releases painful fizz bubbles.", "Hyperbaric chambers recompress tissue safely."]),
+                (proj_b, ["Roman harbor walls lasted two thousand years.", "Hot mixed lime clasts lock inside concrete.", "Cracks let seawater trigger mineral recrystallization.", "Self healing bridges seal themselves automatically."]),
+            ):
+                (p / "src").mkdir(parents=True)
+                (p / "data").mkdir(parents=True)
+                lines_json = [{"s": i * 3.0, "e": i * 3.0 + 2.8, "text": txt} for i, txt in enumerate(texts)]
+                (p / "data" / "lines.json").write_text(json.dumps({"lines": lines_json}), encoding="utf-8")
+                (p / "data" / "words.json").write_text(json.dumps([]), encoding="utf-8")
+
+            code_a = pipeline.generate_safe_fallback_deep_dive_shots_js(proj_a, {"topic": "Biological Decompression Fizz"}, aspect="9x16")
+            code_b = pipeline.generate_safe_fallback_deep_dive_shots_js(proj_b, {"topic": "Why Roman Concrete Heals Its Own Cracks"}, aspect="9x16")
+            self.assertNotEqual(code_a, code_b)
+            # Each video uses Props3D.fitHero, SETS.studioStage, and >2 distinct transitions
+            for tag, cd, tp in (("decomp", code_a, "Biological Decompression Fizz"), ("roman", code_b, "Why Roman Concrete Heals Its Own Cracks")):
+                self.assertIn("Props3D.fitHero", cd, msg=tag)
+                self.assertIn("SETS.studioStage", cd, msg=tag)
+                trans_set = set(re.findall(r"trans:\s*'([A-Za-z]+)'", cd))
+                self.assertGreaterEqual(len(trans_set), 3, msg=f"{tag} transitions too uniform: {trans_set}")
+                self.assertEqual(pipeline._lint_shots_visuals(cd, aspect="9x16", topic=tp), [], msg=tag)
+                self.assertLessEqual(cd.count("SETS.tonyLab("), 1, msg=tag)
+            themes_a = set(re.findall(r"theme:\s*'([A-Za-z]+)'", code_a))
+            themes_b = set(re.findall(r"theme:\s*'([A-Za-z]+)'", code_b))
+            self.assertTrue(themes_a != themes_b or re.findall(r"Props3D\.(\w+)", code_a) != re.findall(r"Props3D\.(\w+)", code_b))
+
+        # 6. Recent scene history formatter tracks prior themes/rigs for prompt diversity
+        hist_summary = pipeline._recent_scene_signatures({
+            "videos": [{"topic": "Test Topic", "metrics": {"scenes_used": ["thermalHeat", "pressureVesselRig"], "props_used": ["turbine_cutaway"]}}]
+        })
+        self.assertIn("thermalHeat", hist_summary)
+        self.assertIn("pressureVesselRig", hist_summary)
+
 
 if __name__ == "__main__":
     unittest.main()

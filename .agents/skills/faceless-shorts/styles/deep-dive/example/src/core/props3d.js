@@ -1584,3 +1584,389 @@ export function eyeRetinaRig({
     },
   };
 }
+
+
+/**
+ * Safely auto-fit and center any custom/procedural 3D hero group so oversized primitives never clip into the camera.
+ */
+export function fitHero(objOrGroup, { maxRadius = 0.62, centerY = 1.02 } = {}) {
+  const grp = objOrGroup && objOrGroup.group ? objOrGroup.group : objOrGroup;
+  if (!grp || typeof THREE === 'undefined') return grp;
+  const box = new THREE.Box3().setFromObject(grp);
+  if (box.isEmpty()) return grp;
+  const size = new THREE.Vector3();
+  const center = new THREE.Vector3();
+  box.getSize(size);
+  box.getCenter(center);
+  const rad = Math.max(size.x, size.y, size.z) * 0.5;
+  if (rad > 1e-4 && rad > maxRadius) {
+    const s = maxRadius / rad;
+    grp.scale.multiplyScalar(s);
+    center.multiplyScalar(s);
+  }
+  grp.position.x -= center.x;
+  grp.position.z -= center.z;
+  grp.position.y += (centerY - center.y);
+  return grp;
+}
+
+/**
+ * Hyperbaric / Barometric Pressure Vessel Rig: acrylic diving/pressure chamber, titanium bulkheads,
+ * animated analog bar/PSI dial needle & pressurized bubble nucleation for ocean/decompression/gas topics.
+ */
+export function pressureVesselRig({ fluidCol = '#2088B4', gaugeCol = '#FF6A2B', bubbleCol = '#9EF2FF' } = {}) {
+  const grp = new THREE.Group();
+  const steelM = pbrMaterial('metal', { color: '#A8BACB', roughness: 0.34, metalness: 0.74 });
+  const darkM = pbrMaterial('brushedDark', { color: '#263448', roughness: 0.44, metalness: 0.68 });
+  const brassM = pbrMaterial('metal', { color: '#D8A238', roughness: 0.36, metalness: 0.72 });
+
+  // Heavy lower/upper pressure heads with bolted flange bolts
+  const botCap = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.46, 0.14, 32), darkM);
+  botCap.position.y = -0.44;
+  const topCap = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.12, 32), darkM);
+  topCap.position.y = 0.42;
+  grp.add(botCap, topCap);
+
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.92, 10), steelM);
+    rod.position.set(Math.cos(a) * 0.39, 0, Math.sin(a) * 0.39);
+    grp.add(rod);
+  }
+
+  // Translucent acrylic pressure vessel cylinder
+  const wallM = new THREE.MeshPhysicalMaterial({
+    color: '#AEE8FF', roughness: 0.12, metalness: 0.02, clearcoat: 0.85,
+    transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false,
+  });
+  const chamber = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.76, 32, 1, true), wallM);
+  grp.add(chamber);
+
+  const fluidM = new THREE.MeshPhysicalMaterial({
+    color: fluidCol, emissive: fluidCol, emissiveIntensity: 0.14,
+    roughness: 0.24, transparent: true, opacity: 0.42, depthWrite: false,
+  });
+  const fluid = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.66, 28), fluidM);
+  fluid.position.y = -0.04;
+  grp.add(fluid);
+
+  // Scuba regulator valve wheel on top
+  const valveStem = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.14, 14), brassM);
+  valveStem.position.set(0, 0.54, 0);
+  const valveWheel = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.018, 10, 24), brassM);
+  valveWheel.rotation.x = Math.PI / 2;
+  valveWheel.position.set(0, 0.60, 0);
+  grp.add(valveStem, valveWheel);
+
+  // Side pressure dial gauge with sweeping live needle
+  const dialGrp = new THREE.Group();
+  dialGrp.position.set(0.46, 0.18, 0.16);
+  dialGrp.rotation.y = -0.35;
+  const dialCase = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.05, 24), steelM);
+  dialCase.rotation.x = Math.PI / 2;
+  const dialFace = new THREE.Mesh(new THREE.CircleGeometry(0.13, 24), new THREE.MeshStandardMaterial({ color: '#0C1826', roughness: 0.4 }));
+  dialFace.position.z = 0.028;
+  const needlePivot = new THREE.Group();
+  needlePivot.position.z = 0.032;
+  const needle = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.10, 0.008), new THREE.MeshStandardMaterial({ color: gaugeCol, emissive: gaugeCol, emissiveIntensity: 0.45 }));
+  needle.position.y = 0.042;
+  needlePivot.add(needle);
+  dialGrp.add(dialCase, dialFace, needlePivot);
+  grp.add(dialGrp);
+
+  // Rising pressurized gas micro-bubbles inside chamber
+  const bubbleM = new THREE.MeshStandardMaterial({ color: '#F0FCFF', emissive: bubbleCol, emissiveIntensity: 0.65, roughness: 0.16 });
+  const bubbles = [];
+  for (let i = 0; i < 18; i++) {
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.016 + (i % 4) * 0.008, 10, 8), bubbleM);
+    const a = i * 2.3999;
+    const r = 0.05 + (i % 5) * 0.045;
+    bubbles.push({ m: b, a, r, phase: (i * 0.17) % 1.0, spd: 0.45 + (i % 3) * 0.25 });
+    grp.add(b);
+  }
+
+  return {
+    group: grp,
+    valveWheel,
+    needlePivot,
+    update(t = 0, stress = 0.6) {
+      const st = Math.max(0.05, Math.min(1.0, Number(stress) || 0.6));
+      valveWheel.rotation.y = Math.sin(t * 1.4) * 0.35;
+      needlePivot.rotation.z = 0.9 - st * 1.85 + Math.sin(t * 8.0) * 0.06 * st;
+      fluidM.emissiveIntensity = 0.12 + st * 0.26;
+      for (const b of bubbles) {
+        const yNorm = (b.phase + t * b.spd * (0.5 + st)) % 1.0;
+        b.m.position.set(Math.cos(b.a + t) * b.r, -0.32 + yNorm * 0.60, Math.sin(b.a + t) * b.r);
+        b.m.scale.setScalar(0.55 + yNorm * (0.55 + st * 0.7));
+      }
+      grp.rotation.y = Math.sin(t * 0.4) * 0.16;
+    },
+  };
+}
+
+/**
+ * Optics / Spectrum Dispersion Bench Rig: laser/sky source, crystal prism, converging optical lenses & photon pulses.
+ */
+export function opticalBenchRig({ beamCol = '#4FD1E8', targetCol = '#FF6A3D' } = {}) {
+  const grp = new THREE.Group();
+  const railM = pbrMaterial('brushedDark', { color: '#223248', roughness: 0.4, metalness: 0.68 });
+  const rimM = pbrMaterial('metal', { color: '#9AB0C4', roughness: 0.32, metalness: 0.76 });
+
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.055, 0.22), railM);
+  rail.position.y = -0.28;
+  rail.receiveShadow = true;
+  grp.add(rail);
+
+  const emitter = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.095, 0.24, 20), rimM);
+  emitter.rotation.z = Math.PI / 2;
+  emitter.position.set(-0.56, 0.02, 0);
+  const lensM = new THREE.MeshPhysicalMaterial({ color: '#C6F2FF', roughness: 0.08, transmission: 0.72, transparent: true, opacity: 0.62, ior: 1.48 });
+  const prism = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.22, 3), lensM);
+  prism.position.set(-0.08, 0.02, 0);
+  const focusLens = new THREE.Mesh(new THREE.SphereGeometry(0.16, 22, 16), lensM);
+  focusLens.scale.set(0.32, 1.0, 1.0);
+  focusLens.position.set(0.28, 0.02, 0);
+  const sensor = new THREE.Mesh(
+    new THREE.SphereGeometry(0.22, 24, 18, Math.PI * 0.68, Math.PI * 0.64),
+    new THREE.MeshStandardMaterial({ color: targetCol, emissive: targetCol, emissiveIntensity: 0.28, roughness: 0.4, side: THREE.DoubleSide }),
+  );
+  sensor.rotation.y = Math.PI * 0.5;
+  sensor.position.set(0.56, 0.02, 0);
+  grp.add(emitter, prism, focusLens, sensor);
+
+  for (const px of [-0.56, -0.08, 0.28, 0.56]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.26, 12), rimM);
+    post.position.set(px, -0.14, 0);
+    grp.add(post);
+  }
+
+  const rayCols = [beamCol, '#8AE8FF', '#FFD43B'];
+  const photons = [];
+  for (let r = 0; r < rayCols.length; r++) {
+    const yOff = (r - 1) * 0.065;
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.44, 0.02, 0),
+      new THREE.Vector3(-0.08, 0.02 + yOff * 0.5, 0),
+      new THREE.Vector3(0.28, 0.02 + yOff * 1.4, 0),
+      new THREE.Vector3(0.52, 0.02 + yOff * 0.35, 0),
+    ]);
+    grp.add(new THREE.Mesh(
+      new THREE.TubeGeometry(curve, 24, 0.009, 6, false),
+      new THREE.MeshStandardMaterial({ color: rayCols[r], emissive: rayCols[r], emissiveIntensity: 0.48, roughness: 0.3 }),
+    ));
+    for (let k = 0; k < 2; k++) {
+      const p = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), new THREE.MeshStandardMaterial({ color: '#FFFFFF', emissive: rayCols[r], emissiveIntensity: 0.85 }));
+      grp.add(p);
+      photons.push({ m: p, curve, off: (r * 0.29 + k * 0.5) % 1.0 });
+    }
+  }
+
+  return {
+    group: grp,
+    prism,
+    sensor,
+    update(t = 0) {
+      prism.rotation.y = Math.sin(t * 0.9) * 0.22;
+      for (const p of photons) p.m.position.copy(p.curve.getPointAt((p.off + t * 0.55) % 1.0));
+      grp.rotation.y = Math.sin(t * 0.45) * 0.18;
+    },
+  };
+}
+
+/**
+ * 3D Molecular / Crystal / Gas Lattice Rig with thermal vibration & expansion (chemistry, ice, fizz, matter phases).
+ */
+export function molecularLatticeRig({ coreCol = '#4FD1E8', altCol = '#FF6A2B' } = {}) {
+  const grp = new THREE.Group();
+  const atomM1 = new THREE.MeshStandardMaterial({ color: coreCol, emissive: coreCol, emissiveIntensity: 0.28, roughness: 0.28, metalness: 0.2 });
+  const atomM2 = new THREE.MeshStandardMaterial({ color: altCol, emissive: altCol, emissiveIntensity: 0.26, roughness: 0.32, metalness: 0.2 });
+  const bondM = pbrMaterial('metal', { color: '#9EB2C8', roughness: 0.36, metalness: 0.72 });
+
+  const nodes = [];
+  const offsets = [
+    [0, 0, 0],
+    [0.24, 0.20, 0.16], [-0.24, 0.20, 0.16], [0.24, -0.20, 0.16], [-0.24, -0.20, 0.16],
+    [0.24, 0.20, -0.16], [-0.24, 0.20, -0.16], [0.24, -0.20, -0.16], [-0.24, -0.20, -0.16],
+  ];
+  for (let i = 0; i < offsets.length; i++) {
+    const isCenter = i === 0;
+    const sp = new THREE.Mesh(
+      new THREE.SphereGeometry(isCenter ? 0.11 : 0.068, 18, 14),
+      isCenter || i % 2 === 0 ? atomM1 : atomM2,
+    );
+    sp.position.set(...offsets[i]);
+    sp.castShadow = true;
+    grp.add(sp);
+    nodes.push({ sp, base: offsets[i], i });
+    if (!isCenter) {
+      const v = new THREE.Vector3(...offsets[i]);
+      const bond = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, v.length(), 8), bondM);
+      bond.position.copy(v).multiplyScalar(0.5);
+      bond.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), v.clone().normalize());
+      grp.add(bond);
+    }
+  }
+
+  return {
+    group: grp,
+    update(t = 0, agitation = 0.5, expansion = 1.0) {
+      const ag = Math.max(0, Math.min(2.0, Number(agitation) || 0.5));
+      const ex = Math.max(0.75, Math.min(1.45, Number(expansion) || 1.0));
+      grp.rotation.y = t * 0.45;
+      grp.rotation.x = Math.sin(t * 0.6) * 0.22;
+      for (const n of nodes) {
+        if (n.i === 0) continue;
+        const j = 0.025 * ag;
+        n.sp.position.set(
+          n.base[0] * ex + Math.sin(t * 7.5 + n.i * 1.7) * j,
+          n.base[1] * ex + Math.cos(t * 6.8 + n.i * 2.1) * j,
+          n.base[2] * ex + Math.sin(t * 8.1 + n.i * 1.3) * j,
+        );
+      }
+    },
+  };
+}
+
+/**
+ * 3D Planetary / Geological Cutaway Sphere exposing crust, convecting magma mantle, outer & inner cores.
+ */
+export function geoCoreCutaway({ crustCol = '#3C7E66', mantleCol = '#D94B24', coreCol = '#FFD43B' } = {}) {
+  const grp = new THREE.Group();
+  const crust = new THREE.Mesh(
+    new THREE.SphereGeometry(0.46, 36, 26, Math.PI * 0.35, Math.PI * 1.55),
+    pbrMaterial('rock', { color: crustCol, roughness: 0.78, bump: 2.2 }),
+  );
+  crust.material.side = THREE.DoubleSide;
+  crust.castShadow = true;
+  const mantle = new THREE.Mesh(
+    new THREE.SphereGeometry(0.37, 32, 22, Math.PI * 0.42, Math.PI * 1.48),
+    new THREE.MeshStandardMaterial({ color: mantleCol, emissive: mantleCol, emissiveIntensity: 0.28, roughness: 0.5, side: THREE.DoubleSide }),
+  );
+  const innerCore = new THREE.Mesh(
+    new THREE.SphereGeometry(0.18, 28, 20),
+    new THREE.MeshStandardMaterial({ color: coreCol, emissive: coreCol, emissiveIntensity: 0.62, roughness: 0.32 }),
+  );
+  grp.add(crust, mantle, innerCore);
+  return {
+    group: grp,
+    innerCore,
+    update(t = 0) {
+      grp.rotation.y = -0.35 + Math.sin(t * 0.5) * 0.24;
+      innerCore.scale.setScalar(1 + Math.sin(t * 2.6) * 0.04);
+    },
+  };
+}
+
+/**
+ * Precision 3D Pendulum, Intermeshing Clockwork Gears & Gyroscope Rig (mechanics, time, relativity, gravity).
+ */
+export function pendulumClockworkRig({ brassCol = '#D8A238', accentCol = '#4FD1E8' } = {}) {
+  const grp = new THREE.Group();
+  const brassM = pbrMaterial('metal', { color: brassCol, roughness: 0.34, metalness: 0.78 });
+  const steelM = pbrMaterial('metal', { color: '#A8BACB', roughness: 0.38, metalness: 0.72 });
+
+  const gears = [];
+  for (const [gx, gy, gz, rad, spd] of [[-0.20, 0.14, -0.04, 0.22, 1.2], [0.18, 0.22, -0.04, 0.16, -1.65]]) {
+    const gg = new THREE.Group();
+    gg.position.set(gx, gy, gz);
+    const wheel = new THREE.Mesh(new THREE.TorusGeometry(rad, 0.028, 10, 28), brassM);
+    const spoke1 = new THREE.Mesh(new THREE.BoxGeometry(rad * 1.9, 0.022, 0.02), brassM);
+    const spoke2 = new THREE.Mesh(new THREE.BoxGeometry(0.022, rad * 1.9, 0.02), brassM);
+    gg.add(wheel, spoke1, spoke2);
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2;
+      const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.026, 0.026), steelM);
+      tooth.position.set(Math.cos(a) * (rad + 0.03), Math.sin(a) * (rad + 0.03), 0);
+      tooth.rotation.z = a;
+      gg.add(tooth);
+    }
+    grp.add(gg);
+    gears.push({ gg, spd });
+  }
+
+  const pendPivot = new THREE.Group();
+  pendPivot.position.set(0, 0.36, 0.08);
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.68, 10), steelM);
+  arm.position.y = -0.34;
+  const bob = new THREE.Mesh(
+    new THREE.SphereGeometry(0.11, 22, 16),
+    new THREE.MeshStandardMaterial({ color: accentCol, emissive: accentCol, emissiveIntensity: 0.28, roughness: 0.28, metalness: 0.45 }),
+  );
+  bob.position.y = -0.68;
+  pendPivot.add(arm, bob);
+  grp.add(pendPivot);
+
+  return {
+    group: grp,
+    pendPivot,
+    update(t = 0) {
+      pendPivot.rotation.z = Math.sin(t * 2.4) * 0.44;
+      for (const g of gears) g.gg.rotation.z = t * g.spd;
+    },
+  };
+}
+
+/**
+ * 3D Macro Cutaway Ear, Tympanic Membrane (Eardrum), Ossicles & Spiral Cochlea Rig (sound/hearing/tinnitus topics).
+ */
+export function earCochleaRig({ membraneCol = '#E89098', nerveCol = '#4FD1E8' } = {}) {
+  const grp = new THREE.Group();
+  const standM = pbrMaterial('brushedDark', { color: '#1E2A3C', roughness: 0.4, metalness: 0.68 });
+  const boneM = new THREE.MeshStandardMaterial({ color: '#E4D8C6', roughness: 0.48 });
+
+  const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.05, 24), standM);
+  stand.position.y = -0.44;
+  grp.add(stand);
+
+  // Auditory canal flared cylinder
+  const canal = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.14, 0.11, 0.42, 24, 1, true, Math.PI * 0.2, Math.PI * 1.6),
+    new THREE.MeshStandardMaterial({ color: '#C87872', roughness: 0.56, side: THREE.DoubleSide }),
+  );
+  canal.rotation.z = Math.PI / 2;
+  canal.position.set(-0.28, 0.02, 0);
+  grp.add(canal);
+
+  // Vibrating eardrum (tympanic membrane)
+  const drum = new THREE.Mesh(
+    new THREE.CircleGeometry(0.13, 28),
+    new THREE.MeshStandardMaterial({ color: membraneCol, emissive: membraneCol, emissiveIntensity: 0.22, roughness: 0.36, side: THREE.DoubleSide }),
+  );
+  drum.rotation.y = Math.PI / 2;
+  drum.position.set(-0.06, 0.02, 0);
+  grp.add(drum);
+
+  // Tiny ossicle bones bridge
+  const ossicles = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.036, 0.036), boneM);
+  ossicles.position.set(0.05, 0.04, 0);
+  grp.add(ossicles);
+
+  // Spiral cochlea chamber
+  const cochlea = new THREE.Group();
+  cochlea.position.set(0.24, 0.02, 0);
+  const cochPts = [];
+  for (let i = 0; i <= 36; i++) {
+    const u = i / 36;
+    const ang = u * Math.PI * 4.5;
+    const rad = 0.18 * (1 - u * 0.72);
+    cochPts.push(new THREE.Vector3(Math.cos(ang) * rad, Math.sin(ang) * rad, (u - 0.5) * 0.08));
+  }
+  const cochGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(cochPts), 48, 0.032, 10, false);
+  const cochM = new THREE.MeshStandardMaterial({ color: nerveCol, emissive: nerveCol, emissiveIntensity: 0.34, roughness: 0.32 });
+  cochlea.add(new THREE.Mesh(cochGeo, cochM));
+  grp.add(cochlea);
+
+  return {
+    group: grp,
+    drum,
+    cochlea,
+    update(t = 0, freq = 1.0) {
+      const f = Math.max(0.2, Math.min(3.0, Number(freq) || 1.0));
+      const vib = 1 + Math.sin(t * 24 * f) * 0.07;
+      drum.scale.set(vib, vib, 1);
+      ossicles.position.x = 0.05 + Math.sin(t * 24 * f) * 0.012;
+      cochM.emissiveIntensity = 0.24 + 0.22 * (0.5 + 0.5 * Math.sin(t * 4 * f));
+      grp.rotation.y = Math.sin(t * 0.5) * 0.22;
+    },
+  };
+}

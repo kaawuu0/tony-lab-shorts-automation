@@ -586,26 +586,33 @@ function pedestalTopTex() {
 }
 
 // ═════════════════════════ TONY LAB (Marvel What If...? Dark Precision Science Studio) ═════════════════════════
-export function tonyLab(E) {
+export function tonyLab(E, opts = {}) {
+  const o = opts || {};
+  const bgTop = o.bgTop || '#0B1626';
+  const bgMid = o.bgMid || '#13263E';
+  const bgBot = o.bgBot || '#1B3554';
+  const accentCol = o.accentCol || '#2B7D92';
+  const secondCol = o.secondCol || '#A8883C';
+  const floorPreset = o.floorPreset || 'labFloor';
+  const floorCol = o.floorCol || '#697F96';
   const scene = new THREE.Scene();
-  scene.environment = E.setEnvMood ? E.setEnvMood('tonyLab') : E.envMap;
+  scene.environment = E.setEnvMood ? E.setEnvMood(o.envMood || 'tonyLab') : E.envMap;
   scene.environmentIntensity = 0.56;
   scene.background = canvasTex(64, 512, (g, w, h) => {
     const gr = g.createLinearGradient(0, 0, 0, h);
-    gr.addColorStop(0.0, '#0B1626');
-    gr.addColorStop(0.45, '#13263E');
-    gr.addColorStop(0.76, '#1B3554');
-    gr.addColorStop(1.0, '#0E1D30');
+    gr.addColorStop(0.0, bgTop);
+    gr.addColorStop(0.45, bgMid);
+    gr.addColorStop(0.76, bgBot);
+    gr.addColorStop(1.0, bgTop);
     g.fillStyle = gr;
     g.fillRect(0, 0, w, h);
   }, [1, 1], false);
-  scene.fog = new THREE.FogExp2('#0F1E32', 0.026);
+  scene.fog = new THREE.FogExp2(bgMid, 0.026);
 
-  // Matte brushed blue-slate architectural floor + crisp drafted grid lines (zero neon glare)
-  // Pre-compensated sRGB hex targets crisp slate floor #24364E
+  // Matte brushed architectural floor + crisp drafted grid lines (zero neon glare)
   const floor = FX.texturedFloor({
-    preset: 'labFloor',
-    color: '#697F96',
+    preset: floorPreset,
+    color: floorCol,
     size: 22,
     repeat: [6, 6],
     roughness: 0.54,
@@ -614,7 +621,7 @@ export function tonyLab(E) {
   });
   floor.material.envMapIntensity = 0.58;
   scene.add(floor);
-  const grid = draftingGridOverlay({ color: '#3C8AA2', accent: '#A8883C', size: 18, major: 1.0, minor: 0.25, radiusFade: 8.2, opacity: 0.30 });
+  const grid = draftingGridOverlay({ color: accentCol, accent: secondCol, size: 18, major: 1.0, minor: 0.25, radiusFade: 8.2, opacity: 0.30 });
   scene.add(grid.mesh);
 
   // Precision machined gunmetal hero pedestal deck (top surface flush around y = 0.004)
@@ -1448,6 +1455,192 @@ export function kitchen(E) {
   if (dust.mat) { dust.mat.blending = THREE.NormalBlending; dust.mat.opacity = 0.20; }
   scene.add(dust.points);
   return { scene, lights: L, update(t = 0) { dust.update(t); } };
+}
+
+// ═════════════════════════ BESPOKE TOPIC STUDIO STAGE GENERATOR ═════════════════════════
+const _STUDIO_THEMES = {
+  cyberLab:        { bgTop: '#081220', bgBot: '#122844', floorPreset: 'labFloor',    floorCol: '#5B748C', accent: '#3EC4DC', second: '#D8A838', key: '#FFE7CC', rim: '#4FD1E8', wall: 'columns',  particles: 'sparks',  env: 'tonyLab' },
+  thermalHeat:     { bgTop: '#1A0A0A', bgBot: '#3A1510', floorPreset: 'volcanic',    floorCol: '#684840', accent: '#FF6A2B', second: '#FFD43B', key: '#FFD2A6', rim: '#FF7038', wall: 'baffles',  particles: 'embers',  env: 'physics' },
+  cryoIce:         { bgTop: '#081A28', bgBot: '#143850', floorPreset: 'ice',         floorCol: '#6C98B2', accent: '#8AE8FF', second: '#4DA6D8', key: '#E6F4FF', rim: '#7FE4FF', wall: 'arches',   particles: 'snow',    env: 'space' },
+  deepSea:         { bgTop: '#041220', bgBot: '#0B2D48', floorPreset: 'volcanic',    floorCol: '#486C82', accent: '#3EC8C0', second: '#5EA8E0', key: '#A8E2F4', rim: '#44D2C8', wall: 'truss',    particles: 'bubbles', env: 'ocean' },
+  cosmicOrbit:     { bgTop: '#050814', bgBot: '#101C36', floorPreset: 'grid',        floorCol: '#4E6278', accent: '#6CA8FF', second: '#E6B24C', key: '#FFF0D8', rim: '#6AB8FF', wall: 'rings',    particles: 'stars',   env: 'space' },
+  clinicalXray:    { bgTop: '#061422', bgBot: '#0E2942', floorPreset: 'grid',        floorCol: '#547892', accent: '#4FD1E8', second: '#34B48C', key: '#E8F4FC', rim: '#4FD1E8', wall: 'rings',    particles: 'sparks',  env: 'lab' },
+  industrialBlast: { bgTop: '#121822', bgBot: '#243040', floorPreset: 'tarmac',      floorCol: '#5D6C7C', accent: '#E8A82C', second: '#489AB4', key: '#FFEAD0', rim: '#FF9A3C', wall: 'baffles',  particles: 'airflow', env: 'physics' },
+  geoVolcanic:     { bgTop: '#160B0E', bgBot: '#2E1818', floorPreset: 'rock',        floorCol: '#6C5A52', accent: '#E85A2C', second: '#D8A848', key: '#FFDCC0', rim: '#FF6E38', wall: 'columns',  particles: 'embers',  env: 'physics' },
+  bioMicro:        { bgTop: '#1A0812', bgBot: '#341222', floorPreset: 'brushedDark', floorCol: '#6C5262', accent: '#FF6A7E', second: '#4FD1E8', key: '#FFE0E4', rim: '#FF708A', wall: 'rings',    particles: 'bubbles', env: 'lab' },
+  opticsPrism:     { bgTop: '#080C1C', bgBot: '#162244', floorPreset: 'labFloor',    floorCol: '#546888', accent: '#7AE8FF', second: '#F484FF', key: '#F0F6FF', rim: '#6CE0FF', wall: 'arches',   particles: 'sparks',  env: 'tonyLab' },
+  highVoltage:     { bgTop: '#080C18', bgBot: '#162040', floorPreset: 'tarmac',      floorCol: '#4E607A', accent: '#62D8FF', second: '#FFD43B', key: '#E4F0FF', rim: '#5AD4FF', wall: 'truss',    particles: 'sparks',  env: 'physics' },
+};
+
+/**
+ * Parametric topic-specific studio stage builder (`cyberLab | thermalHeat | cryoIce | deepSea | cosmicOrbit | clinicalXray | industrialBlast | geoVolcanic | bioMicro | opticsPrism | highVoltage`).
+ * Guarantees unique palette, floor surface, architectural backdrop geometry, lighting rig, and ambient motion per shot.
+ */
+export function studioStage(E, opts = {}) {
+  const o = opts || {};
+  const preset = _STUDIO_THEMES[o.theme] || _STUDIO_THEMES.cyberLab;
+  const bgTop = o.bgTop || preset.bgTop;
+  const bgBot = o.bgBot || preset.bgBot;
+  const accent = o.accentCol || preset.accent;
+  const second = o.secondCol || preset.second;
+  const floorPreset = o.floorPreset || preset.floorPreset;
+  const wallStyle = o.wallStyle || preset.wall;
+  const pMode = o.particleMode || preset.particles;
+
+  const scene = new THREE.Scene();
+  scene.environment = E.setEnvMood ? E.setEnvMood(o.envMood || preset.env) : E.envMap;
+  scene.environmentIntensity = o.envIntensity ?? 0.56;
+  scene.background = canvasTex(64, 512, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, 0, h);
+    gr.addColorStop(0.0, bgTop);
+    gr.addColorStop(0.55, bgBot);
+    gr.addColorStop(1.0, bgTop);
+    g.fillStyle = gr;
+    g.fillRect(0, 0, w, h);
+  }, [1, 1], false);
+  scene.fog = new THREE.FogExp2(bgBot, o.fogDensity ?? 0.032);
+
+  const floor = FX.texturedFloor({
+    preset: floorPreset,
+    color: o.floorCol || preset.floorCol,
+    size: 22,
+    repeat: [6, 6],
+    roughness: 0.56,
+    metalness: 0.24,
+    clearcoat: 0.14,
+  });
+  scene.add(floor);
+
+  const grid = draftingGridOverlay({ color: accent, accent: second, size: 16, major: 1.0, minor: 0.25, radiusFade: 7.4, opacity: 0.24 });
+  scene.add(grid.mesh);
+
+  // Machined low-profile specimen stage deck (clean framing under any hero prop)
+  const plinthM = pbrMaterial('brushedDark', { color: '#6E8298', roughness: 0.44, metalness: 0.58, clearcoat: 0.14, envMapIntensity: 0.56 });
+  const trimM = new THREE.MeshStandardMaterial({ color: accent, emissive: accent, emissiveIntensity: 0.22, roughness: 0.4, metalness: 0.35 });
+  const secM = new THREE.MeshStandardMaterial({ color: second, emissive: second, emissiveIntensity: 0.18, roughness: 0.44, metalness: 0.35 });
+  const stageDeck = new THREE.Group();
+  const baseCyl = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.84, 0.94, 0.05, 48), plinthM));
+  baseCyl.position.y = 0.025;
+  const ringTop = new THREE.Mesh(new THREE.TorusGeometry(0.84, 0.007, 10, 56), trimM);
+  ringTop.rotation.x = Math.PI / 2;
+  ringTop.position.y = 0.052;
+  stageDeck.add(baseCyl, ringTop);
+  scene.add(stageDeck);
+
+  // Architectural backdrop geometry matched to `wallStyle` so consecutive stages look genuinely distinct
+  const archGroup = new THREE.Group();
+  const archMetal = pbrMaterial('metal', { color: '#7D92A8', roughness: 0.44, metalness: 0.64, envMapIntensity: 0.58 });
+  const wallRotators = [];
+  if (wallStyle === 'arches') {
+    for (let i = 0; i < 4; i++) {
+      const aRing = new THREE.Mesh(new THREE.TorusGeometry(1.45 + i * 0.48, 0.026, 12, 56, Math.PI * 1.18), i % 2 === 0 ? archMetal : plinthM);
+      aRing.position.set(0, 0.35, -1.6 - i * 0.45);
+      aRing.rotation.z = -Math.PI * 0.09;
+      archGroup.add(aRing);
+      const aGlow = new THREE.Mesh(new THREE.TorusGeometry(1.42 + i * 0.48, 0.006, 8, 56, Math.PI * 1.12), i % 2 === 0 ? trimM : secM);
+      aGlow.position.set(0, 0.35, -1.58 - i * 0.45);
+      aGlow.rotation.z = -Math.PI * 0.06;
+      archGroup.add(aGlow);
+    }
+  } else if (wallStyle === 'baffles') {
+    for (let i = -3; i <= 3; i++) {
+      const fin = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.12, 4.2, 0.42), plinthM));
+      fin.position.set(i * 0.68, 2.0, -2.55 - Math.abs(i) * 0.14);
+      fin.rotation.y = i * -0.14;
+      archGroup.add(fin);
+      if (i % 2 === 0) {
+        const edge = new THREE.Mesh(new THREE.BoxGeometry(0.016, 2.6, 0.016), i === 0 ? secM : trimM);
+        edge.position.set(i * 0.68, 1.85, -2.33 - Math.abs(i) * 0.14);
+        archGroup.add(edge);
+      }
+    }
+  } else if (wallStyle === 'rings') {
+    for (let i = 0; i < 3; i++) {
+      const rg = new THREE.Group();
+      rg.position.set(0, 1.28, -1.55 - i * 0.38);
+      rg.rotation.set(0.25 * (i - 1), 0.18 * i, 0.35 * i);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.25 + i * 0.38, 0.012, 10, 72), i % 2 === 0 ? trimM : secM);
+      rg.add(ring);
+      archGroup.add(rg);
+      wallRotators.push({ obj: rg, spd: (i % 2 === 0 ? 1 : -1) * (0.18 + i * 0.08) });
+    }
+  } else if (wallStyle === 'truss') {
+    for (const sx of [-1.45, 1.45]) {
+      const pylon = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.105, 4.2, 12), archMetal));
+      pylon.position.set(sx, 2.1, -2.15);
+      archGroup.add(pylon);
+      for (const yBar of [0.9, 1.7, 2.5, 3.3]) {
+        const collar = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.014, 8, 24), sx < 0 ? trimM : secM);
+        collar.rotation.x = Math.PI / 2;
+        collar.position.set(sx, yBar, -2.15);
+        archGroup.add(collar);
+      }
+    }
+    const cross = shadowed(new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.12, 0.14), archMetal));
+    cross.position.set(0, 3.1, -2.15);
+    archGroup.add(cross);
+  } else {
+    // 'columns' default curved gallery colonnade
+    for (const sx of [-1.55, -0.82, 0.82, 1.55]) {
+      const col = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.18, 4.2, 0.22), plinthM));
+      col.position.set(sx, 2.1, -2.35 - (Math.abs(sx) < 1 ? 0.35 : 0));
+      archGroup.add(col);
+      const line = new THREE.Mesh(new THREE.BoxGeometry(0.018, 2.8, 0.018), Math.abs(sx) > 1 ? trimM : secM);
+      line.position.set(sx, 1.9, -2.23 - (Math.abs(sx) < 1 ? 0.35 : 0));
+      archGroup.add(line);
+    }
+  }
+  scene.add(archGroup);
+
+  const particles = FX.particleSystem({
+    count: 85,
+    mode: pMode,
+    color: o.particleCol || accent,
+    size: 0.014,
+    spread: [3.4, 2.4, 2.8],
+    center: [0, 1.25, -0.35],
+    speed: o.particleSpeed ?? 0.45,
+  });
+  if (particles.mat) {
+    particles.mat.blending = THREE.NormalBlending;
+    particles.mat.opacity = 0.28;
+  }
+  scene.add(particles.points);
+
+  const lights = lightRig(scene, {
+    key: o.keyCol || preset.key,
+    keyI: 2.75,
+    keyPos: [2.4, 3.4, 3.6],
+    fillCol: '#B8D4F0',
+    fillI: 1.32,
+    fillPos: [-2.6, 2.0, 3.6],
+    rimCol: o.rimCol || preset.rim,
+    rimI: 0.96,
+    rimPos: [-2.5, 2.7, -2.5],
+    accentCol: second,
+    accentI: 0.68,
+    accentPos: [2.5, 2.8, -2.3],
+    sky: accent,
+    ground: bgTop,
+    hemiI: 0.78,
+    shadowBox: 3.2,
+    target: [0, 1.05, 0],
+  });
+
+  return {
+    scene,
+    lights,
+    stageDeck,
+    archGroup,
+    particles,
+    update(t = 0) {
+      grid.mat.uniforms.uTime.value = t;
+      particles.update(t);
+      for (const r of wallRotators) {
+        r.obj.rotation.z = t * r.spd;
+      }
+    },
+  };
 }
 
 // ═════════════════════════ X-RAY MATERIAL & DIAGNOSTIC BAY (Zero Glare, Razor-Sharp Contrast) ═════════════════════════

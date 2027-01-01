@@ -1,6 +1,6 @@
 // Deep Dive V6 Boot: fonts -> script + overlays + timing + sprites/3D textures -> PBR 3D engine -> captions -> shots.
 // Pure function of film time t; exposes full OP API matching capture.mjs & storyboard_qa.py across 9:16 and 16:9.
-import { W, H, IS_WIDE, SAFE, setCtx, ctx, clamp, fin, eob } from './core/lib.js';
+import { W, H, IS_WIDE, SAFE, setCtx, ctx, clamp, fin, eo, eio, eob } from './core/lib.js';
 import { T, L, Le, Wd, loadTiming } from './core/timing.js';
 import { buildCaptions, drawCaption, captionList } from './core/captions.js';
 import { makeEngine, RES, AA } from './core/engine.js';
@@ -12,6 +12,108 @@ const cv = document.getElementById('cv'), GL = document.getElementById('gl');
 cv.width = W; cv.height = H;
 setCtx(cv.getContext('2d'));
 const OP = (window.OP = { ready: false, _shotErrors: [] });
+
+let _prevCv = null, _prevCtx = null, _currCv = null, _currCtx = null;
+function _ensureTransBuffers() {
+  if (_prevCv || typeof document === 'undefined') return;
+  _prevCv = document.createElement('canvas'); _prevCv.width = W; _prevCv.height = H;
+  _prevCtx = _prevCv.getContext('2d');
+  _currCv = document.createElement('canvas'); _currCv.width = W; _currCv.height = H;
+  _currCtx = _currCv.getContext('2d');
+}
+
+function _applyStudioTransition(transMode, progress) {
+  const k = clamp(progress);
+  const ease = eio(k), easeOut = eo(k);
+  if (transMode === 'whip') {
+    const dir = -1;
+    const dxPrev = dir * W * easeOut;
+    const dxCurr = dxPrev - dir * W;
+    ctx.fillStyle = '#070B12';
+    ctx.fillRect(0, 0, W, H);
+    ctx.save();
+    ctx.globalAlpha = clamp(1 - ease * 0.45);
+    ctx.drawImage(_prevCv, dxPrev, 0, W, H);
+    ctx.restore();
+    ctx.drawImage(_currCv, dxCurr, 0, W, H);
+    // Crisp directional motion-streak band along the whip seam
+    const seamX = clamp(dxCurr, 0, W);
+    const streakA = Math.sin(k * Math.PI) * 0.36;
+    if (streakA > 0.01) {
+      const grad = ctx.createLinearGradient(seamX - 110, 0, seamX + 110, 0);
+      grad.addColorStop(0, 'rgba(79,209,232,0)');
+      grad.addColorStop(0.5, `rgba(180,242,255,${streakA.toFixed(3)})`);
+      grad.addColorStop(1, 'rgba(79,209,232,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(seamX - 110, 0, 220, H);
+    }
+    return;
+  }
+  if (transMode === 'zoomThrough') {
+    const sOut = 1 + ease * 0.42;
+    const sIn = 1.18 - easeOut * 0.18;
+    ctx.fillStyle = '#070B12';
+    ctx.fillRect(0, 0, W, H);
+    ctx.save();
+    ctx.translate(W * 0.5, H * 0.45);
+    ctx.scale(sOut, sOut);
+    ctx.globalAlpha = clamp(1 - ease);
+    ctx.drawImage(_prevCv, -W * 0.5, -H * 0.45, W, H);
+    ctx.restore();
+    ctx.save();
+    ctx.translate(W * 0.5, H * 0.45);
+    ctx.scale(sIn, sIn);
+    ctx.globalAlpha = clamp(easeOut);
+    ctx.drawImage(_currCv, -W * 0.5, -H * 0.45, W, H);
+    ctx.restore();
+    return;
+  }
+  if (transMode === 'xrayScan') {
+    const scanY = H * ease;
+    ctx.drawImage(_prevCv, 0, 0, W, H);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, W, scanY);
+    ctx.clip();
+    ctx.drawImage(_currCv, 0, 0, W, H);
+    ctx.restore();
+    const beamH = 38;
+    const g = ctx.createLinearGradient(0, scanY - beamH, 0, scanY + beamH * 0.45);
+    g.addColorStop(0, 'rgba(79,209,232,0)');
+    g.addColorStop(0.65, 'rgba(79,209,232,0.58)');
+    g.addColorStop(0.85, 'rgba(230,252,255,0.88)');
+    g.addColorStop(1, 'rgba(79,209,232,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, scanY - beamH, W, beamH * 1.45);
+    return;
+  }
+  if (transMode === 'irisWipe') {
+    const cx = W * 0.5, cy = H * 0.44;
+    const maxR = Math.hypot(W, H) * 0.65;
+    const r = Math.max(4, maxR * easeOut);
+    ctx.drawImage(_prevCv, 0, 0, W, H);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.drawImage(_currCv, 0, 0, W, H);
+    ctx.restore();
+    ctx.save();
+    ctx.strokeStyle = `rgba(79,209,232,${(1 - k) * 0.72})`;
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
+  // 'crossfade' or any other named transition
+  ctx.drawImage(_prevCv, 0, 0, W, H);
+  ctx.save();
+  ctx.globalAlpha = ease;
+  ctx.drawImage(_currCv, 0, 0, W, H);
+  ctx.restore();
+}
 
 const _urlParams = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
 const _chIdx = Math.max(0, parseInt(_urlParams.get('ch') || '0', 10) || 0);
@@ -139,6 +241,31 @@ function draw(t) {
   let i = S.length - 1; while (i > 0 && S[i].at > t) i--;
   const sh = S[i], end = i < S.length - 1 ? S[i + 1].at : dur, d = Math.max(0.05, end - sh.at), lt = Math.max(0, t - sh.at);
   const blit = () => ctx.drawImage(GL, 0, 0, W, H);
+  const transMode = String(sh.trans || 'whip');
+  const transDur = (i > 0 && transMode !== 'cut') ? Math.min(0.24, d * 0.25) : 0;
+  let hasPrev = false;
+  if (transDur > 0 && lt < transDur && typeof S[i - 1]?.draw === 'function') {
+    _ensureTransBuffers();
+    if (_prevCtx && _currCtx) {
+      const prevSh = S[i - 1];
+      const prevD = Math.max(0.05, sh.at - prevSh.at);
+      const prevT = Math.max(0, sh.at - 0.004);
+      const prevLt = Math.max(0, prevT - prevSh.at);
+      ctx.save();
+      try {
+        prevSh.draw(prevLt, prevD, prevT, blit);
+        _prevCtx.clearRect(0, 0, W, H);
+        _prevCtx.drawImage(cv, 0, 0);
+        hasPrev = true;
+      } catch {
+        hasPrev = false;
+      } finally {
+        ctx.restore();
+      }
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.letterSpacing = '0px';
+      ctx.fillStyle = '#070B12'; ctx.fillRect(0, 0, W, H);
+    }
+  }
   ctx.save();
   try {
     if (typeof sh.draw === 'function') sh.draw(lt, d, t, blit);
@@ -147,6 +274,14 @@ function draw(t) {
     const msg = `${sid} @${t.toFixed(2)}: ${err && err.message ? err.message : String(err)}`;
     if (!OP._shotErrors.includes(msg)) { OP._shotErrors.push(msg); console.warn('[shot-error]', msg); }
   } finally {
+    ctx.restore();
+  }
+  if (hasPrev && _currCtx) {
+    _currCtx.clearRect(0, 0, W, H);
+    _currCtx.drawImage(cv, 0, 0);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    _applyStudioTransition(transMode, lt / transDur);
     ctx.restore();
   }
   ctx.globalAlpha = 1; ctx.letterSpacing = '0px';
