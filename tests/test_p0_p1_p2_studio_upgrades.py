@@ -122,6 +122,14 @@ class TestP0VisualDeclutterAndDomains(unittest.TestCase):
         self.assertNotIn("aerospaceCraft", code)
         self.assertNotIn("earCochleaRig", code)
         self.assertNotIn("blackHoleCore", code)
+        # Strictly zero skeleton/X-ray anatomy scenes on generated videos
+        self.assertNotIn("SETS.xrayStage", code)
+        self.assertNotIn("SETS.insides", code)
+        self.assertNotIn("SETS.xrayMaterial", code)
+        # Multiple distinct populated worlds + character acting + OTS camera framing
+        distinct_sets = set(re.findall(r"SETS\.(\w+)\(", code))
+        self.assertGreaterEqual(len(distinct_sets), 5, f"Expected >=5 distinct worlds, got {distinct_sets}")
+        self.assertGreaterEqual(code.count("makeTony("), len(lines))
         self.assertIn("K2D.keyword", code)
         self.assertIn("K2D.callout3d", code)
         # Non-wave diving beats should not plaster wavePulses on every shot
@@ -130,16 +138,81 @@ class TestP0VisualDeclutterAndDomains(unittest.TestCase):
 
 
 class TestP1BokehWindowsAndActing(unittest.TestCase):
-    """P1: backlit windows wallStyle in sets.js and energized acting dynamics in human.js."""
+    """P1: backlit windows wallStyle, populated comic-toon worlds, and energized acting dynamics."""
 
-    def test_sets_supports_windows_bokeh_wallstyle_and_syntax(self):
+    def test_sets_supports_windows_bokeh_wallstyle_and_seven_populated_worlds(self):
         src = SETS_JS.read_text(encoding="utf-8")
         self.assertIn("wallStyle === 'windows'", src)
         self.assertIn("hazeOrbM", src)
+        for fn in ("sunlitHall", "cozyLibrary", "modernLoftLab", "coastalPoolside", "rooftopTerrace", "underwaterGrotto", "observatoryDeck"):
+            self.assertIn(f"export function {fn}(", src)
+        # Live Node Three.js instantiation check across all 7 populated worlds (catches any ReferenceError!)
+        dd_root = ROOT / ".agents" / "skills" / "faceless-shorts" / "styles" / "deep-dive" / "example"
+        node_script = """
+        import { registerHooks } from 'node:module';
+        import path from 'node:path';
+        import { pathToFileURL } from 'node:url';
+        const root = process.cwd();
+        registerHooks({
+          resolve(specifier, context, next) {
+            if (specifier === 'three') return next(pathToFileURL(path.join(root, 'vendor/three.module.js')).href, context);
+            if (specifier.startsWith('three/addons/')) {
+              return next(pathToFileURL(path.join(root, 'vendor/addons', specifier.slice('three/addons/'.length))).href, context);
+            }
+            return next(specifier, context);
+          },
+        });
+        const stub2d = () => ({
+          createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+          putImageData() {},
+          fillRect() {},
+          clearRect() {},
+          strokeRect() {},
+          beginPath() {},
+          closePath() {},
+          moveTo() {},
+          lineTo() {},
+          arc() {},
+          ellipse() {},
+          quadraticCurveTo() {},
+          bezierCurveTo() {},
+          fill() {},
+          stroke() {},
+          fillText() {},
+          save() {},
+          restore() {},
+          translate() {},
+          scale() {},
+          setLineDash() {},
+          createLinearGradient: () => ({ addColorStop() {} }),
+          createRadialGradient: () => ({ addColorStop() {} }),
+        });
+        globalThis.document = {
+          createElement: () => ({ width: 256, height: 256, getContext: stub2d }),
+        };
+        const SETS = await import('./src/core/sets.js');
+        const E = { envMap: null, setEnvMood: () => null };
+        for (const name of ['sunlitHall', 'cozyLibrary', 'modernLoftLab', 'coastalPoolside', 'rooftopTerrace', 'underwaterGrotto', 'observatoryDeck']) {
+          const st = SETS[name](E);
+          if (!st || !st.scene) throw new Error(name + ' failed to return scene');
+          st.update?.(0.5);
+        }
+        """
+        proc = subprocess.run(["node", "--input-type=module", "-e", node_script], cwd=dd_root, capture_output=True, text=True, check=False)
+        self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
 
-    def test_human_acting_includes_energy_and_look_tracking(self):
+    def test_human_acting_includes_energy_and_comic_wardrobe(self):
         src = HUMAN_JS.read_text(encoding="utf-8")
         self.assertIn("actEnergy", src)
+        for preset in ("case 'leanIn':", "case 'wideArms':", "case 'warn':"):
+            self.assertIn(preset, src)
+
+    def test_engine_and_pbr_include_comic_ink_pipeline(self):
+        eng = (ROOT / ".agents" / "skills" / "faceless-shorts" / "styles" / "deep-dive" / "example" / "src" / "core" / "engine.js").read_text(encoding="utf-8")
+        pbr = (ROOT / ".agents" / "skills" / "faceless-shorts" / "styles" / "deep-dive" / "example" / "src" / "core" / "pbr.js").read_text(encoding="utf-8")
+        self.assertIn("uInk", eng)
+        self.assertIn("inkMask", eng)
+        self.assertIn("export function stylizeComicGroup", pbr)
 
 
 class TestP2StoryBudgetAndWordSyncedFoley(unittest.TestCase):

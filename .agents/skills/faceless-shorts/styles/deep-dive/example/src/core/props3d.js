@@ -2,7 +2,7 @@
 // Calibrated zero-glare Marvel What If...? / precision industrial detailing.
 // All components animate purely as functions of time t so seeking & parallel Chromium chunks stay frame-exact.
 import * as THREE from 'three';
-import { pbrMaterial, proceduralMaps, loadSpriteTextures } from './pbr.js';
+import { pbrMaterial, proceduralMaps, loadSpriteTextures, stylizeComicGroup } from './pbr.js';
 import { lightRig } from './engine.js';
 import * as FX from './fx3d.js';
 
@@ -74,6 +74,7 @@ function bindGroupRig(grp, api = {}, defaultMat = null) {
       if (k !== 'group') grp[k] = v;
     }
   }
+  stylizeComicGroup(grp);
   return grp;
 }
 

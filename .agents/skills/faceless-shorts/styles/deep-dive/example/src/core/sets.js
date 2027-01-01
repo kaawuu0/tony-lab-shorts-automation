@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { rbox, ellipsoid, capsule, smin, smax, ssub, sphere, mesh, noise3 } from './sdf.js';
 import { lightRig } from './engine.js';
-import { proceduralMaps, pbrMaterial } from './pbr.js';
+import { proceduralMaps, pbrMaterial, stylizeComicGroup } from './pbr.js';
 import * as FX from './fx3d.js';
 
 const std = (color, rough = 0.72, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: rough, ...extra });
@@ -1674,6 +1674,473 @@ export function studioStage(E, opts = {}) {
       }
     },
   };
+}
+
+// ── Warm Architectural Sky / Sunlight God-Ray Builders for Populated Comic-Toon Worlds ──
+function _addBokehOrbs(scene, cols, positions) {
+  for (let i = 0; i < positions.length; i++) {
+    const [x, y, z, r] = positions[i];
+    const mat = new THREE.MeshBasicMaterial({ color: cols[i % cols.length], transparent: true, opacity: 0.24, depthWrite: false });
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), mat);
+    orb.position.set(x, y, z);
+    scene.add(orb);
+  }
+}
+
+function _addGodRays(scene, color = '#FFE4B4', count = 4, originX = -0.8) {
+  const rays = [];
+  for (let i = 0; i < count; i++) {
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.11 - i * 0.012,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const ray = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 5.4), mat);
+    ray.position.set(originX + i * 0.92, 2.05, -2.1 - i * 0.28);
+    ray.rotation.z = -0.34;
+    ray.rotation.y = 0.16;
+    scene.add(ray);
+    rays.push(ray);
+  }
+  return rays;
+}
+
+/**
+ * Populated World #1 — Marvel Rivals Sunlit Arched Hall (`DhTIc1_NUvl` aesthetic):
+ * Tall backlit arched windows, diagonal golden god-rays, polished warm wood floor with window light streaks,
+ * balustrade railing, stone columns, and warm dust bokeh.
+ */
+export function sunlitHall(E, opts = {}) {
+  const o = opts || {};
+  const scene = new THREE.Scene();
+  scene.environment = E.setEnvMood ? E.setEnvMood('warm') : E.envMap;
+  scene.environmentIntensity = 0.65;
+  scene.background = canvasTex(64, 512, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, 0, h);
+    gr.addColorStop(0.0, o.skyTop || '#FFF1D8');
+    gr.addColorStop(0.45, o.skyMid || '#DFB892');
+    gr.addColorStop(0.82, o.skyBot || '#6E4C3E');
+    gr.addColorStop(1.0, '#3C2822');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, w, h);
+  }, [1, 1], false);
+  scene.fog = new THREE.FogExp2(o.fogCol || '#DFB894', 0.022);
+
+  const floor = FX.texturedFloor({ preset: 'wood', color: o.floorCol || '#B87846', size: 22, repeat: [7, 7], roughness: 0.42, metalness: 0.08, clearcoat: 0.34 });
+  scene.add(floor);
+
+  const wallM = pbrMaterial('resin', { color: '#C8A688', roughness: 0.72, metalness: 0.02, clearcoat: 0.0 });
+  const trimM = pbrMaterial('wood', { color: '#5A3222', roughness: 0.48, metalness: 0.06, clearcoat: 0.20 });
+  const glassM = new THREE.MeshStandardMaterial({ color: '#FFF7E8', emissive: '#FFE4BA', emissiveIntensity: 0.88, roughness: 0.20 });
+
+  const archGroup = new THREE.Group();
+  for (const sx of [-1.85, 0.0, 1.85]) {
+    const bz = -3.35 - (sx === 0 ? 0.25 : 0);
+    const pane = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 3.65), glassM);
+    pane.position.set(sx, 2.05, bz);
+    archGroup.add(pane);
+    for (const mx of [-0.62, 0.0, 0.62]) {
+      const mul = shadowed(new THREE.Mesh(new THREE.BoxGeometry(mx === 0 ? 0.045 : 0.14, 3.85, 0.18), trimM));
+      mul.position.set(sx + mx, 2.05, bz + 0.05);
+      archGroup.add(mul);
+    }
+    for (const my of [1.25, 2.25, 3.25]) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.055, 0.12), trimM);
+      bar.position.set(sx, my, bz + 0.05);
+      archGroup.add(bar);
+    }
+    const spot = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.05, 2.65),
+      new THREE.MeshBasicMaterial({ color: '#FFE4B4', transparent: true, opacity: 0.20, blending: THREE.AdditiveBlending, depthWrite: false }),
+    );
+    spot.rotation.x = -Math.PI / 2;
+    spot.position.set(sx * 0.85, 0.006, -1.25);
+    archGroup.add(spot);
+  }
+  for (const side of [-1, 1]) {
+    const rail = shadowed(new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.08, 0.16), trimM));
+    rail.position.set(side * 2.25, 0.92, -2.05);
+    archGroup.add(rail);
+    for (let b = 0; b < 5; b++) {
+      const bal = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.04, 0.92, 10), wallM));
+      bal.position.set(side * (1.55 + b * 0.34), 0.46, -2.05);
+      archGroup.add(bal);
+    }
+  }
+  stylizeComicGroup(archGroup, { shadowTint: '#8C624A', warmRim: '#FFE6BE', inkStr: 0.58 });
+  scene.add(archGroup);
+
+  _addGodRays(scene, '#FFE8BA', 4, -1.35);
+  _addBokehOrbs(scene, ['#FFECC4', '#FFD290', '#FFF8E8'], [[-1.7, 2.3, -2.9, 0.26], [1.4, 2.6, -3.1, 0.30], [-0.5, 1.5, -2.8, 0.18], [1.8, 1.4, -2.7, 0.22]]);
+  const dust = FX.particleSystem({ count: 55, mode: 'embers', color: '#FFE2A8', size: 0.015, spread: [3.6, 2.6, 3.0], center: [0, 1.35, -0.6], speed: 0.18 });
+  if (dust.mat) { dust.mat.blending = THREE.AdditiveBlending; dust.mat.opacity = 0.42; }
+  scene.add(dust.points);
+
+  const lights = lightRig(scene, {
+    key: '#FFE8CA', keyI: 3.10, keyPos: [2.4, 3.6, 3.4],
+    fillCol: '#C2DCF8', fillI: 1.55, fillPos: [-2.6, 2.2, 3.4],
+    rimCol: '#FFD69A', rimI: 1.25, rimPos: [-2.4, 2.9, -2.6],
+    accentCol: '#7AC0EE', accentI: 0.72, accentPos: [2.4, 2.6, -2.4],
+    sky: '#FFE6C4', ground: '#6A442E', hemiI: 1.05, shadowBox: 3.6, target: [0, 1.05, 0],
+  });
+  return { scene, lights, update(t = 0) { dust.update(t); } };
+}
+
+/**
+ * Populated World #2 — Warm Terracotta & Walnut Study Library (populated shelves, lamp glow, warm drafting bay).
+ */
+export function cozyLibrary(E, opts = {}) {
+  const scene = new THREE.Scene();
+  scene.environment = E.setEnvMood ? E.setEnvMood('warm') : E.envMap;
+  scene.environmentIntensity = 0.56;
+  scene.background = canvasTex(64, 512, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, 0, h);
+    gr.addColorStop(0.0, '#2C1E1A');
+    gr.addColorStop(0.45, '#5C3A2C');
+    gr.addColorStop(1.0, '#281814');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, w, h);
+  }, [1, 1], false);
+  scene.fog = new THREE.FogExp2('#482E24', 0.028);
+
+  const floor = FX.texturedFloor({ preset: 'wood', color: '#7E4E2E', size: 22, repeat: [6, 6], roughness: 0.44, metalness: 0.08, clearcoat: 0.28 });
+  scene.add(floor);
+
+  const studyGroup = new THREE.Group();
+  const woodM = pbrMaterial('wood', { color: '#4A2B1E', roughness: 0.52, metalness: 0.06 });
+  const bookCols = ['#2C7894', '#BA4436', '#D49830', '#487A4C', '#6A488C', '#C86E34'];
+  for (const bx of [-1.75, 1.75]) {
+    const caseBack = shadowed(new THREE.Mesh(new THREE.BoxGeometry(1.55, 3.6, 0.36), woodM));
+    caseBack.position.set(bx, 1.8, -3.15);
+    studyGroup.add(caseBack);
+    for (let s = 0; s < 4; s++) {
+      const sy = 0.65 + s * 0.68;
+      const shelf = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.05, 0.42), woodM);
+      shelf.position.set(bx, sy, -2.98);
+      studyGroup.add(shelf);
+      for (let k = 0; k < 7; k++) {
+        const bh = 0.32 + ((k * 17 + s * 31) % 14) * 0.014;
+        const bk = new THREE.Mesh(new THREE.BoxGeometry(0.11, bh, 0.26), std(bookCols[(k + s) % bookCols.length], 0.72));
+        bk.position.set(bx - 0.54 + k * 0.175, sy + bh * 0.5 + 0.025, -2.95);
+        studyGroup.add(bk);
+      }
+    }
+  }
+  const win = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 3.1), new THREE.MeshStandardMaterial({ color: '#9EC8EE', emissive: '#6AA4D8', emissiveIntensity: 0.65 }));
+  win.position.set(0, 2.05, -3.38);
+  studyGroup.add(win);
+  const pedestal = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.52, 0.74, 24), woodM));
+  pedestal.position.set(0, 0.37, -1.65);
+  studyGroup.add(pedestal);
+  const lampShade = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.18, 20), new THREE.MeshStandardMaterial({ color: '#FFE0A4', emissive: '#FFAA48', emissiveIntensity: 0.55 }));
+  lampShade.position.set(-0.92, 1.48, -2.35);
+  studyGroup.add(lampShade);
+  stylizeComicGroup(studyGroup, { shadowTint: '#5A3A32', warmRim: '#FFD496', inkStr: 0.62 });
+  scene.add(studyGroup);
+
+  _addGodRays(scene, '#B4DCFF', 2, -0.45);
+  _addBokehOrbs(scene, ['#FFD288', '#98D0FF'], [[-1.1, 1.6, -2.35, 0.22], [1.1, 2.2, -2.8, 0.26], [0.2, 2.5, -3.1, 0.24]]);
+  const dust = FX.particleSystem({ count: 40, mode: 'embers', color: '#FFDCA0', size: 0.013, spread: [3.2, 2.4, 2.6], center: [0, 1.3, -0.6], speed: 0.14 });
+  if (dust.mat) { dust.mat.blending = THREE.AdditiveBlending; dust.mat.opacity = 0.36; }
+  scene.add(dust.points);
+
+  const lights = lightRig(scene, {
+    key: '#FFDCAE', keyI: 2.85, keyPos: [-2.2, 3.2, 3.2],
+    fillCol: '#98C4EE', fillI: 1.42, fillPos: [2.4, 2.1, 3.4],
+    rimCol: '#FFBA64', rimI: 1.15, rimPos: [-2.2, 2.7, -2.4],
+    accentCol: '#6AAEF0', accentI: 0.70, accentPos: [1.8, 2.5, -2.6],
+    sky: '#C6A898', ground: '#482B1E', hemiI: 0.92, shadowBox: 3.4, target: [0, 1.05, 0],
+  });
+  return { scene, lights, update(t = 0) { dust.update(t); } };
+}
+
+/**
+ * Populated World #3 — Daylight Creator Loft Workshop (clean sunlit windows, workbenches, shelving & glass).
+ */
+export function modernLoftLab(E, opts = {}) {
+  const scene = new THREE.Scene();
+  scene.environment = E.setEnvMood ? E.setEnvMood('tonyLab') : E.envMap;
+  scene.environmentIntensity = 0.62;
+  scene.background = canvasTex(64, 512, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, 0, h);
+    gr.addColorStop(0.0, '#D4E8FA');
+    gr.addColorStop(0.55, '#96B8D8');
+    gr.addColorStop(1.0, '#3C546E');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, w, h);
+  }, [1, 1], false);
+  scene.fog = new THREE.FogExp2('#8CB0D0', 0.020);
+
+  const floor = FX.texturedFloor({ preset: 'labFloor', color: '#8CA0B6', size: 22, repeat: [6, 6], roughness: 0.48, metalness: 0.16, clearcoat: 0.18 });
+  scene.add(floor);
+
+  const workshop = new THREE.Group();
+  const slateM = pbrMaterial('brushedDark', { color: '#46586C', roughness: 0.50, metalness: 0.42 });
+  const oakM = pbrMaterial('wood', { color: '#B47C4E', roughness: 0.46, metalness: 0.04 });
+  const dayPaneM = new THREE.MeshStandardMaterial({ color: '#F0F8FF', emissive: '#B8E0FF', emissiveIntensity: 0.72 });
+  for (const wx of [-1.5, 0, 1.5]) {
+    const w = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 3.2), dayPaneM);
+    w.position.set(wx, 2.05, -3.35);
+    workshop.add(w);
+    const frame = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.11, 3.4, 0.16), slateM));
+    frame.position.set(wx + 0.62, 2.05, -3.28);
+    workshop.add(frame);
+  }
+  const bench = shadowed(new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.10, 0.68), oakM));
+  bench.position.set(0, 0.78, -2.25);
+  workshop.add(bench);
+  const leg = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.78, 0.56), slateM));
+  for (const lx of [-1.15, 1.15]) { const l = leg.clone(); l.position.set(lx, 0.39, -2.25); workshop.add(l); }
+  const flasks = testTubeRack();
+  flasks.position.set(0.75, 0.83, -2.18);
+  flasks.scale.setScalar(1.35);
+  workshop.add(flasks);
+  const scr = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.34, 0.04), new THREE.MeshStandardMaterial({ color: '#1A344C', emissive: '#38A8D8', emissiveIntensity: 0.35 }));
+  scr.position.set(-0.78, 1.06, -2.22);
+  scr.rotation.y = 0.25;
+  workshop.add(scr);
+  stylizeComicGroup(workshop, { shadowTint: '#5E7492', warmRim: '#FFF0D8', inkStr: 0.60 });
+  scene.add(workshop);
+
+  _addGodRays(scene, '#DCF0FF', 3, -0.9);
+  const motes = FX.particleSystem({ count: 48, mode: 'sparks', color: '#BCE8FF', size: 0.013, spread: [3.2, 2.4, 2.4], center: [0, 1.35, -0.5], speed: 0.24 });
+  if (motes.mat) { motes.mat.blending = THREE.NormalBlending; motes.mat.opacity = 0.34; }
+  scene.add(motes.points);
+
+  const lights = lightRig(scene, {
+    key: '#FFF2DC', keyI: 3.0, keyPos: [2.2, 3.6, 3.4],
+    fillCol: '#C8E2FA', fillI: 1.65, fillPos: [-2.6, 2.2, 3.4],
+    rimCol: '#88D4F8', rimI: 1.10, rimPos: [-2.4, 2.8, -2.4],
+    accentCol: '#FFD89A', accentI: 0.72, accentPos: [2.4, 2.6, -2.2],
+    sky: '#CBE4FA', ground: '#5E7084', hemiI: 1.08, shadowBox: 3.4, target: [0, 1.05, 0],
+  });
+  return { scene, lights, update(t = 0) { motes.update(t); } };
+}
+
+/**
+ * Populated World #4 — Sunlit Coastal Pool / Pier Deck (bright daylight sky, turquoise rippling water & tile coping).
+ */
+export function coastalPoolside(E, opts = {}) {
+  const scene = new THREE.Scene();
+  scene.environment = E.setEnvMood ? E.setEnvMood('ocean') : E.envMap;
+  scene.environmentIntensity = 0.68;
+  scene.background = canvasTex(64, 512, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, 0, h);
+    gr.addColorStop(0.0, '#64BEF2');
+    gr.addColorStop(0.50, '#BCE6FA');
+    gr.addColorStop(0.85, '#FCE8CE');
+    gr.addColorStop(1.0, '#2A90B8');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, w, h);
+  }, [1, 1], false);
+  scene.fog = new THREE.FogExp2('#B8E4F8', 0.016);
+
+  const deck = FX.texturedFloor({ preset: 'snow', color: '#E8E2D6', size: 12, repeat: [4, 4], roughness: 0.62, metalness: 0.04, clearcoat: 0.08 });
+  deck.position.z = 1.6;
+  scene.add(deck);
+  const water = new THREE.Mesh(
+    new THREE.PlaneGeometry(24, 16),
+    pbrMaterial('caustic', { color: '#2AC4DC', roughness: 0.16, metalness: 0.10, clearcoat: 0.68, repeat: [6, 5] }),
+  );
+  water.rotation.x = -Math.PI / 2;
+  water.position.set(0, -0.04, -6.2);
+  scene.add(water);
+  const coping = shadowed(new THREE.Mesh(new THREE.BoxGeometry(10, 0.12, 0.34), std('#F4EEE2', 0.68)));
+  coping.position.set(0, 0.04, -1.35);
+  scene.add(coping);
+
+  const pierGroup = new THREE.Group();
+  const railM = pbrMaterial('wood', { color: '#C49058', roughness: 0.56 });
+  for (const sx of [-2.4, -1.2, 1.2, 2.4]) {
+    const post = shadowed(new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.085, 1.35, 12), railM));
+    post.position.set(sx, 0.64, -2.55);
+    pierGroup.add(post);
+  }
+  const handrail = shadowed(new THREE.Mesh(new THREE.BoxGeometry(5.4, 0.09, 0.12), railM));
+  handrail.position.set(0, 1.15, -2.55);
+  pierGroup.add(handrail);
+  const buoy = new THREE.Mesh(new THREE.SphereGeometry(0.22, 18, 14), std('#FF5E48', 0.45));
+  buoy.position.set(1.5, 0.05, -4.6);
+  pierGroup.add(buoy);
+  stylizeComicGroup(pierGroup, { shadowTint: '#528AA8', warmRim: '#FFF4CE', inkStr: 0.58 });
+  scene.add(pierGroup);
+
+  const spray = FX.particleSystem({ count: 55, mode: 'bubbles', color: '#E8FCFF', size: 0.015, spread: [3.6, 2.0, 2.8], center: [0, 1.0, -0.8], speed: 0.25 });
+  if (spray.mat) { spray.mat.blending = THREE.NormalBlending; spray.mat.opacity = 0.42; }
+  scene.add(spray.points);
+
+  const lights = lightRig(scene, {
+    key: '#FFF0D2', keyI: 3.15, keyPos: [2.6, 4.2, 3.2],
+    fillCol: '#7CE4FA', fillI: 1.55, fillPos: [-2.4, 1.6, 3.2],
+    rimCol: '#FFE09E', rimI: 1.15, rimPos: [-2.4, 2.8, -2.4],
+    accentCol: '#48D0EC', accentI: 0.80, accentPos: [0, 0.4, -3.0],
+    sky: '#AEE8FC', ground: '#30A4C4', hemiI: 1.12, shadowBox: 3.6, target: [0, 1.0, 0],
+  });
+  return { scene, lights, update(t = 0) { spray.update(t); buoy.position.y = 0.04 + Math.sin(t * 2.1) * 0.04; } };
+}
+
+/**
+ * Populated World #5 — Golden-Hour Rooftop Skyline Terrace (warm sunset mist, skyline silhouette & string lights).
+ */
+export function rooftopTerrace(E, opts = {}) {
+  const scene = new THREE.Scene();
+  scene.environment = E.setEnvMood ? E.setEnvMood('warm') : E.envMap;
+  scene.environmentIntensity = 0.62;
+  scene.background = canvasTex(64, 512, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, 0, h);
+    gr.addColorStop(0.0, '#446AA8');
+    gr.addColorStop(0.45, '#E49C78');
+    gr.addColorStop(0.82, '#FFD294');
+    gr.addColorStop(1.0, '#7C6278');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, w, h);
+  }, [1, 1], false);
+  scene.fog = new THREE.FogExp2('#E8A682', 0.018);
+
+  const floor = FX.texturedFloor({ preset: 'tarmac', color: '#787E8C', size: 16, repeat: [5, 5], roughness: 0.62, metalness: 0.10 });
+  scene.add(floor);
+  const skyline = new THREE.Group();
+  const bMat = pbrMaterial('brushedDark', { color: '#586884', roughness: 0.72, metalness: 0.12 });
+  for (let i = -5; i <= 5; i++) {
+    const h = 2.6 + ((Math.abs(i * 19 + 7) % 5) * 0.95);
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(0.95, h, 0.95), bMat);
+    tower.position.set(i * 1.25, h * 0.5 - 1.2, -6.5 - Math.abs(i) * 0.45);
+    skyline.add(tower);
+  }
+  const railM = pbrMaterial('metal', { color: '#3E4858', roughness: 0.45 });
+  const topRail = shadowed(new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.08, 0.10), railM));
+  topRail.position.set(0, 1.05, -2.05);
+  skyline.add(topRail);
+  for (const sx of [-2.0, -1.0, 0, 1.0, 2.0]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.05, 0.06), railM);
+    post.position.set(sx, 0.525, -2.05);
+    skyline.add(post);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), new THREE.MeshStandardMaterial({ color: '#FFF0C2', emissive: '#FFB84C', emissiveIntensity: 0.85 }));
+    bulb.position.set(sx, 2.85 + Math.abs(sx) * 0.12, -2.15);
+    skyline.add(bulb);
+  }
+  stylizeComicGroup(skyline, { shadowTint: '#6A5878', warmRim: '#FFD898', inkStr: 0.58 });
+  scene.add(skyline);
+
+  _addBokehOrbs(scene, ['#FFE09C', '#FFB48A', '#FFECA8'], [[-1.6, 2.7, -3.2, 0.24], [1.6, 2.5, -3.4, 0.28], [0.2, 2.9, -3.8, 0.22]]);
+  const motes = FX.particleSystem({ count: 44, mode: 'embers', color: '#FFD89A', size: 0.014, spread: [3.6, 2.4, 2.4], center: [0, 1.4, -0.5], speed: 0.16 });
+  if (motes.mat) { motes.mat.blending = THREE.AdditiveBlending; motes.mat.opacity = 0.36; }
+  scene.add(motes.points);
+
+  const lights = lightRig(scene, {
+    key: '#FFD49A', keyI: 3.05, keyPos: [2.8, 3.2, 3.0],
+    fillCol: '#88B4E8', fillI: 1.50, fillPos: [-2.6, 2.2, 3.4],
+    rimCol: '#FFAA68', rimI: 1.28, rimPos: [-2.2, 2.7, -2.6],
+    accentCol: '#FFD69E', accentI: 0.72, accentPos: [2.2, 2.5, -2.4],
+    sky: '#E8A888', ground: '#5A4A5C', hemiI: 1.02, shadowBox: 3.4, target: [0, 1.05, 0],
+  });
+  return { scene, lights, update(t = 0) { motes.update(t); } };
+}
+
+/**
+ * Populated World #6 — Sun-Pierced Turquoise Underwater Grotto (sunlight shafts through shallow water + sand & coral).
+ */
+export function underwaterGrotto(E, opts = {}) {
+  const scene = new THREE.Scene();
+  scene.environment = E.setEnvMood ? E.setEnvMood('ocean') : E.envMap;
+  scene.environmentIntensity = 0.60;
+  scene.background = canvasTex(64, 512, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, 0, h);
+    gr.addColorStop(0.0, '#72E6FA');
+    gr.addColorStop(0.45, '#20A0C8');
+    gr.addColorStop(1.0, '#0C4868');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, w, h);
+  }, [1, 1], false);
+  scene.fog = new THREE.FogExp2('#1C88B0', 0.030);
+
+  const seabed = FX.texturedFloor({ preset: 'caustic', color: '#38A2B8', size: 22, repeat: [6, 6], roughness: 0.62, metalness: 0.06, clearcoat: 0.14 });
+  scene.add(seabed);
+
+  const reef = new THREE.Group();
+  const rockM = pbrMaterial('rock', { color: '#34687E', roughness: 0.85 });
+  const coralCols = ['#FF7A68', '#F2B848', '#48D4C2'];
+  for (let i = 0; i < 6; i++) {
+    const ang = -1.2 + i * 0.48;
+    const rx = Math.sin(ang) * 2.4, rz = -2.4 - Math.cos(ang) * 1.4;
+    const rock = shadowed(new THREE.Mesh(new THREE.DodecahedronGeometry(0.48 + (i % 3) * 0.18, 1), rockM));
+    rock.scale.set(1.2, 0.72, 1.0);
+    rock.position.set(rx, 0.22, rz);
+    reef.add(rock);
+    const coral = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.42, 8), std(coralCols[i % coralCols.length], 0.65));
+    coral.position.set(rx + 0.18, 0.45, rz + 0.1);
+    coral.rotation.z = (i % 2 ? -0.18 : 0.18);
+    reef.add(coral);
+  }
+  stylizeComicGroup(reef, { shadowTint: '#145072', warmRim: '#98F4FF', inkStr: 0.56 });
+  scene.add(reef);
+
+  _addGodRays(scene, '#B8FAFF', 4, -1.3);
+  const bubbles = FX.particleSystem({ count: 95, mode: 'bubbles', color: '#CCF8FF', size: 0.020, spread: [3.6, 2.8, 2.8], center: [0, 1.3, -0.4], speed: 0.48 });
+  if (bubbles.mat) { bubbles.mat.blending = THREE.AdditiveBlending; bubbles.mat.opacity = 0.52; }
+  scene.add(bubbles.points);
+
+  const lights = lightRig(scene, {
+    key: '#B8F6FF', keyI: 3.0, keyPos: [1.8, 4.2, 2.8],
+    fillCol: '#48C4E4', fillI: 1.45, fillPos: [-2.4, 1.6, 3.2],
+    rimCol: '#88F0FF', rimI: 1.25, rimPos: [-2.2, 2.8, -2.2],
+    accentCol: '#40E0C8', accentI: 0.70, accentPos: [2.2, 2.0, -2.4],
+    sky: '#88EEFF', ground: '#104C6A', hemiI: 1.10, shadowBox: 3.4, target: [0, 1.05, 0],
+  });
+  return { scene, lights, update(t = 0) { bubbles.update(t); } };
+}
+
+/**
+ * Populated World #7 — Painted Twilight Observatory Dome (teal-violet twilight cosmos + brass arches & gallery rail).
+ */
+export function observatoryDeck(E, opts = {}) {
+  const scene = new THREE.Scene();
+  scene.environment = E.setEnvMood ? E.setEnvMood('space') : E.envMap;
+  scene.environmentIntensity = 0.58;
+  scene.background = canvasTex(64, 512, (g, w, h) => {
+    const gr = g.createLinearGradient(0, 0, 0, h);
+    gr.addColorStop(0.0, '#1C346A');
+    gr.addColorStop(0.45, '#3E68A8');
+    gr.addColorStop(0.85, '#7294C8');
+    gr.addColorStop(1.0, '#222E4E');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, w, h);
+  }, [1, 1], false);
+  scene.fog = new THREE.FogExp2('#3C5C96', 0.018);
+
+  const floor = FX.texturedFloor({ preset: 'labFloor', color: '#4B5E7C', size: 22, repeat: [6, 6], roughness: 0.44, metalness: 0.24, clearcoat: 0.22 });
+  scene.add(floor);
+  const obs = new THREE.Group();
+  const brassM = pbrMaterial('metal', { color: '#D8A24A', roughness: 0.36, metalness: 0.64 });
+  const domeM = pbrMaterial('brushedDark', { color: '#3B4C6A', roughness: 0.48, metalness: 0.42 });
+  for (let i = 0; i < 3; i++) {
+    const rib = new THREE.Mesh(new THREE.TorusGeometry(2.35 + i * 0.42, 0.05, 10, 48, Math.PI * 1.15), i % 2 === 0 ? domeM : brassM);
+    rib.position.set(0, 0.55, -2.0 - i * 0.45);
+    rib.rotation.z = -Math.PI * 0.08;
+    obs.add(rib);
+  }
+  const rail = shadowed(new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.08, 0.14), brassM));
+  rail.position.set(0, 0.96, -2.18);
+  obs.add(rail);
+  stylizeComicGroup(obs, { shadowTint: '#2E4670', warmRim: '#FFD894', inkStr: 0.58 });
+  scene.add(obs);
+
+  _addBokehOrbs(scene, ['#98E0FF', '#FFD894', '#C4A8FF'], [[-1.6, 2.6, -3.5, 0.24], [1.6, 2.7, -3.4, 0.28], [0.0, 2.9, -4.0, 0.22]]);
+  const stars = FX.particleSystem({ count: 70, mode: 'stars', color: '#D8EEFF', size: 0.018, spread: [5.0, 3.2, 4.0], center: [0, 1.8, -1.5], speed: 0.20 });
+  if (stars.mat) { stars.mat.blending = THREE.AdditiveBlending; stars.mat.opacity = 0.48; }
+  scene.add(stars.points);
+
+  const lights = lightRig(scene, {
+    key: '#FFE4C2', keyI: 2.95, keyPos: [2.4, 3.6, 3.2],
+    fillCol: '#8EC4FA', fillI: 1.50, fillPos: [-2.4, 2.0, 3.4],
+    rimCol: '#FFD68A', rimI: 1.25, rimPos: [-2.2, 2.8, -2.4],
+    accentCol: '#7AC8FF', accentI: 0.78, accentPos: [2.2, 2.6, -2.2],
+    sky: '#7CA8E4', ground: '#2A3654', hemiI: 1.02, shadowBox: 3.4, target: [0, 1.05, 0],
+  });
+  return { scene, lights, update(t = 0) { stars.update(t); } };
 }
 
 // ═════════════════════════ X-RAY MATERIAL & DIAGNOSTIC BAY (Zero Glare, Razor-Sharp Contrast) ═════════════════════════

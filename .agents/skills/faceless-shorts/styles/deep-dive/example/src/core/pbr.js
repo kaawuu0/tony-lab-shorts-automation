@@ -511,3 +511,69 @@ export async function loadSpriteTextures(urls = {}) {
   })));
   return out;
 }
+
+/**
+ * Apply Spider-Verse / Marvel Rivals painterly stepped cel-shading + crisp dark comic-ink silhouette rims
+ * onto standard/physical materials across 3D hero props and architectural set pieces without extra draw calls.
+ */
+export function stylizeComicGroup(grp, opts = {}) {
+  if (!grp || typeof grp.traverse !== 'function') return grp;
+  const o = opts || {};
+  const shadowTint = o.shadowTint || '#6A7A9A';
+  const warmRim = o.warmRim || '#FFE0B0';
+  const coolRim = o.coolRim || '#6EB8EA';
+  const inkCol = o.inkCol || '#181014';
+  const rimStr = o.rimStr ?? 0.24;
+  const inkStr = o.inkStr ?? 0.62;
+  const blend = o.blend ?? 0.72;
+
+  grp.traverse((obj) => {
+    if (!obj || !obj.isMesh || !obj.material) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const m of mats) {
+      if (!m || m.userData?._comicStylized || m.transparent || m.isShaderMaterial || m.isPointsMaterial) continue;
+      if ((m.emissiveIntensity ?? 0) > 0.42) continue;
+      if (typeof m.onBeforeCompile === 'function' && m.customProgramCacheKey) continue;
+      m.userData = { ...(m.userData || {}), _comicStylized: true };
+      m.customProgramCacheKey = () => `comic-prop-v1:${shadowTint}:${inkCol}:${rimStr}:${inkStr}`;
+      m.onBeforeCompile = (shader) => {
+        shader.uniforms.uCShadowTint = { value: new THREE.Color(shadowTint) };
+        shader.uniforms.uCWarmRim = { value: new THREE.Color(warmRim) };
+        shader.uniforms.uCCoolRim = { value: new THREE.Color(coolRim) };
+        shader.uniforms.uCInkCol = { value: new THREE.Color(inkCol) };
+        shader.uniforms.uCRimStr = { value: rimStr };
+        shader.uniforms.uCInkStr = { value: inkStr };
+        shader.uniforms.uCBlend = { value: blend };
+        shader.fragmentShader =
+          `uniform vec3 uCShadowTint, uCWarmRim, uCCoolRim, uCInkCol;\nuniform float uCRimStr, uCInkStr, uCBlend;\n` +
+          shader.fragmentShader.replace(
+            '#include <lights_fragment_end>',
+            `#include <lights_fragment_end>
+            {
+              vec3 _ca = max(diffuseColor.rgb, vec3(0.004));
+              float _caL = max(dot(_ca, vec3(0.299, 0.587, 0.114)), 0.012);
+              float _cdL = dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114));
+              float _ciL = dot(reflectedLight.indirectDiffuse, vec3(0.299, 0.587, 0.114));
+              float _cRatio = _cdL / _caL;
+              float _b1 = smoothstep(0.18, 0.34, _cRatio);
+              float _b2 = smoothstep(0.50, 0.72, _cRatio);
+              vec3 _cPlane = mix(mix(_ca * uCShadowTint, _ca * 0.98, _b1), _ca * 1.14, _b2 * 0.82);
+              float _cEnergy = clamp((_cdL + _ciL) / _caL * 0.92, 0.30, 1.06);
+              reflectedLight.directDiffuse = mix(reflectedLight.directDiffuse, _cPlane * _cEnergy, uCBlend);
+              reflectedLight.directSpecular *= 0.24;
+              vec3 _cn = normalize(geometryNormal);
+              vec3 _cv = normalize(geometryViewDir);
+              float _cgraz = clamp(1.0 - max(dot(_cn, _cv), 0.0), 0.0, 1.0);
+              float _cink = smoothstep(0.68, 0.88, _cgraz) * uCInkStr;
+              float _crimF = smoothstep(0.28, 0.45, pow(_cgraz, 2.5));
+              vec3 _crim = (smoothstep(0.08, 0.55, -_cn.x) * uCCoolRim + smoothstep(0.08, 0.55, _cn.x) * uCWarmRim) * _crimF * uCRimStr * (1.0 - _cink * 0.85);
+              reflectedLight.directDiffuse = mix(reflectedLight.directDiffuse, uCInkCol * 0.42, _cink) + _crim * 0.75;
+              reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, uCInkCol * 0.30, _cink);
+            }`
+          );
+      };
+      m.needsUpdate = true;
+    }
+  });
+  return grp;
+}

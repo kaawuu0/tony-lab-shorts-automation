@@ -26,20 +26,24 @@ export const NO_DOF = Q.has('nodof');
 const GRADE = {
   uniforms: {
     tDiffuse: { value: null },
-    uVig: { value: 0.20 },
-    uGrain: { value: 0.014 },
+    uRes: { value: new THREE.Vector2(W, H) },
+    uInk: { value: 0.68 },
+    uVig: { value: 0.14 },
+    uGrain: { value: 0.012 },
     uTime: { value: 0 },
-    uWarm: { value: 0.022 },
-    uContrast: { value: 1.05 },
-    uShadowLift: { value: 0.016 },
+    uWarm: { value: 0.034 },
+    uContrast: { value: 1.07 },
+    uShadowLift: { value: 0.024 },
     uMotionBlur: { value: 0.0 },
   },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `
     uniform sampler2D tDiffuse;
-    uniform float uVig, uGrain, uTime, uWarm, uContrast, uShadowLift, uMotionBlur;
+    uniform vec2 uRes;
+    uniform float uInk, uVig, uGrain, uTime, uWarm, uContrast, uShadowLift, uMotionBlur;
     varying vec2 vUv;
     float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233)) + uTime * 7.13) * 43758.5453); }
+    float lum(vec3 v){ return dot(v, vec3(0.299, 0.587, 0.114)); }
     void main(){
       vec2 d = vUv - 0.5;
       vec4 c = texture2D(tDiffuse, vUv);
@@ -47,16 +51,25 @@ const GRADE = {
         vec2 stepV = d * (uMotionBlur * 0.014);
         c = (c * 2.0 + texture2D(tDiffuse, vUv - stepV) + texture2D(tDiffuse, vUv - stepV * 2.0) + texture2D(tDiffuse, vUv + stepV)) * 0.2;
       }
-      // Gentle shadow toe lift so eye sockets, dark hair & navy fabric never crush to pure #000
+      // Subtle illustrated Marvel Rivals / Spider-Verse 4-tap comic ink contour linework
+      vec2 px = 1.15 / max(uRes, vec2(320.0));
+      vec3 cL = texture2D(tDiffuse, vUv - vec2(px.x, 0.0)).rgb;
+      vec3 cR = texture2D(tDiffuse, vUv + vec2(px.x, 0.0)).rgb;
+      vec3 cU = texture2D(tDiffuse, vUv + vec2(0.0, px.y)).rgb;
+      vec3 cD = texture2D(tDiffuse, vUv - vec2(0.0, px.y)).rgb;
+      float edgeC = length(cR - cL) + length(cU - cD) + abs(lum(cR) - lum(cL)) + abs(lum(cU) - lum(cD));
+      float inkMask = smoothstep(0.23, 0.52, edgeC) * clamp(uInk, 0.0, 1.0);
+      // Warm painterly shadow lift + vivid contrast + golden highlight / cool shadow harmony
       vec3 rgb = max(c.rgb, vec3(0.0));
-      rgb = rgb + uShadowLift * (1.0 - smoothstep(0.0, 0.34, rgb));
-      // Balanced filmic S-curve contrast + subtle warm highlight / cool shadow split-toning
+      rgb = mix(rgb, vec3(0.08, 0.05, 0.07), inkMask * 0.54);
+      rgb = rgb + uShadowLift * (1.0 - smoothstep(0.0, 0.38, rgb));
       rgb = clamp((rgb - 0.5) * uContrast + 0.5, 0.0, 1.0);
-      float luma = dot(rgb, vec3(0.299, 0.587, 0.114));
-      rgb.r += uWarm * 0.48 * luma;
-      rgb.b += uWarm * (-0.34 * luma + 0.28 * (1.0 - luma));
+      float luma = lum(rgb);
+      rgb.r += uWarm * 0.52 * luma;
+      rgb.g += uWarm * 0.14 * luma;
+      rgb.b += uWarm * (-0.32 * luma + 0.28 * (1.0 - luma));
       vec2 vd = d; vd.x *= ${IS_WIDE ? '1.0' : '0.5625'};
-      rgb *= 1.0 - uVig * smoothstep(0.32, 0.88, length(vd) * 1.32);
+      rgb *= 1.0 - uVig * smoothstep(0.36, 0.92, length(vd) * 1.28);
       rgb += (hash(vUv * 1000.0) - 0.5) * uGrain;
       gl_FragColor = vec4(clamp(rgb, 0.0, 1.0), c.a);
     }
@@ -88,7 +101,8 @@ export function makeEngine(canvas, { w = W, h = H, samples = AA, shadowSize = SH
   bloom.enabled = false;
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
-  const grade = new ShaderPass(GRADE);
+      const grade = new ShaderPass(GRADE);
+  grade.uniforms.uRes.value.set(w, h);
   composer.addPass(grade);
 
   return {
@@ -103,23 +117,24 @@ export function makeEngine(canvas, { w = W, h = H, samples = AA, shadowSize = SH
       rp.camera = cam;
       bokeh.scene = scene;
       bokeh.camera = cam;
-      const ap = look.aperture ?? 0.0014;
+      const ap = look.aperture ?? 0.0018;
       bokeh.enabled = !NO_DOF && ap > 0;
-      bokeh.uniforms.focus.value = look.focus ?? 3.0;
+      bokeh.uniforms.focus.value = look.focus ?? 2.6;
       bokeh.uniforms.aperture.value = ap;
-      bokeh.uniforms.maxblur.value = look.maxblur ?? 0.0055;
+      bokeh.uniforms.maxblur.value = look.maxblur ?? 0.0068;
       const maxBloom = look.maxBloom ?? 0.05;
       const bloomStr = Math.max(0.0, Math.min(maxBloom, look.bloom ?? 0.0));
       bloom.enabled = bloomStr > 0.001;
       bloom.strength = bloomStr;
       bloom.threshold = Math.max(0.96, look.bloomThreshold ?? 0.99);
       bloom.radius = Math.min(0.35, look.bloomRadius ?? 0.25);
-      renderer.toneMappingExposure = look.exposure ?? 1.06;
-      grade.uniforms.uVig.value = look.vignette ?? 0.20;
-      grade.uniforms.uGrain.value = look.grain ?? 0.014;
-      grade.uniforms.uWarm.value = look.warm ?? 0.022;
-      grade.uniforms.uContrast.value = look.contrast ?? 1.05;
-      grade.uniforms.uShadowLift.value = look.shadowLift ?? 0.016;
+      renderer.toneMappingExposure = look.exposure ?? 1.08;
+      grade.uniforms.uInk.value = look.ink ?? 0.68;
+      grade.uniforms.uVig.value = look.vignette ?? 0.14;
+      grade.uniforms.uGrain.value = look.grain ?? 0.012;
+      grade.uniforms.uWarm.value = look.warm ?? 0.034;
+      grade.uniforms.uContrast.value = look.contrast ?? 1.07;
+      grade.uniforms.uShadowLift.value = look.shadowLift ?? 0.024;
       grade.uniforms.uMotionBlur.value = look.motionBlur ?? 0.0;
       grade.uniforms.uTime.value = look.t ?? 0;
       try {

@@ -35,27 +35,27 @@ function sculpt(key, f, bounds, step, color = null, opts = null) {
 }
 
 export const TONY_PALETTE = {
-  skin: '#CFA078',
-  skinShade: '#A27550',
-  hair: '#151212',
-  hairHi: '#3E362F',
-  hairRim: '#584E44',
-  iris: '#699AD0',
-  shirt: '#343940',
-  shirtPanel: '#79808A',
-  shirtTrim: '#23272D',
-  pants: '#62676E',
-  pantsTrim: '#454950',
-  shoes: '#22252A',
-  shoeSole: '#1A1D22',
-  outsole: '#121418',
-  cyan: '#8EA2B8',
-  lipUpper: '#AC7C66',
-  lipLower: '#BE8C74',
+  skin: '#DFAB84',
+  skinShade: '#BA6E52',
+  hair: '#151214',
+  hairHi: '#423934',
+  hairRim: '#5E5348',
+  iris: '#5CA4EC',
+  shirt: '#1B7B7E',
+  shirtPanel: '#EDF2F7',
+  shirtTrim: '#14202C',
+  pants: '#1E2532',
+  pantsTrim: '#121620',
+  shoes: '#1A1F28',
+  shoeSole: '#12161E',
+  outsole: '#F0F4F8',
+  cyan: '#4FD1E8',
+  lipUpper: '#B47E68',
+  lipLower: '#C68E78',
   mouthDark: '#1C0D0C',
-  teeth: '#E4E0D8',
-  teethLow: '#CCC8C0',
-  tongue: '#A45A62',
+  teeth: '#EAE6DF',
+  teethLow: '#D0CCC4',
+  tongue: '#B06068',
 };
 
 export const TONY_DEFAULTS = {
@@ -75,7 +75,7 @@ export const TONY_DEFAULTS = {
 };
 
 export const MOUTH_SHAPES = ['closed', 'narrow', 'open', 'wide', 'o', 'smile', 'smirk', 'grin'];
-export const GESTURE_PRESETS = ['idle', 'present', 'shrug', 'point', 'think', 'shock', 'explain', 'demonstrate', 'brace', 'recoil', 'float', 'inspect'];
+export const GESTURE_PRESETS = ['idle', 'present', 'shrug', 'point', 'think', 'shock', 'explain', 'demonstrate', 'brace', 'recoil', 'float', 'inspect', 'leanIn', 'wideArms', 'warn'];
 
 const hash1 = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123; return s - Math.floor(s); };
 
@@ -2643,24 +2643,24 @@ export class Human {
       clearcoat: 0.0,
       envMapIntensity: 0.14,
     }), {
-      shadowTint: '#A67A56',
-      warmRim: '#DFB68E',
-      coolRim: '#6B8FB0',
-      sssColor: '#DE9068',
-      sssStr: 0.08,
-      rimStr: 0.14,
-      rimPow: 2.5,
-      specScale: 0.05,
-      inkCol: '#1C1410',
-      inkStr: 0.38,
-      inkLo: 0.84,
-      inkHi: 0.95,
-      rampLo: 0.18,
-      rampHi: 0.33,
-      blend: 0.78,
+      shadowTint: '#B47658',
+      warmRim: '#FFE0B0',
+      coolRim: '#68B4E8',
+      sssColor: '#EC926A',
+      sssStr: 0.14,
+      rimStr: 0.24,
+      rimPow: 2.4,
+      specScale: 0.06,
+      inkCol: '#180E10',
+      inkStr: 0.72,
+      inkLo: 0.66,
+      inkHi: 0.86,
+      rampLo: 0.16,
+      rampHi: 0.32,
+      blend: 0.86,
       jawDrop: true,
       jawUniformRef: this._jawUniforms,
-      cacheKey: 'marvel-skin-head-uv-v8',
+      cacheKey: 'marvel-skin-head-uv-v9',
     });
     if (!face) this.headSkinMat.color.set(skinCol);
 
@@ -2726,23 +2726,23 @@ export class Human {
     this.hairRimMat = new THREE.MeshPhysicalMaterial({ color: TONY_PALETTE.hairRim, roughness: 0.78, emissive: '#000000', emissiveIntensity: 0.0, envMapIntensity: 0.12 });
 
     // Dedicated warm-tan matte skin cel options (matching 4e575d07.jpg!)
-    const _skinCelOpts = (key, rimStr = 0.12) => ({
-      shadowTint: '#A67A56',
-      warmRim: '#DFB68E',
-      coolRim: '#6B8FB0',
-      sssColor: '#DE9068',
-      sssStr: 0.08,
+    const _skinCelOpts = (key, rimStr = 0.22) => ({
+      shadowTint: '#B47658',
+      warmRim: '#FFE0B0',
+      coolRim: '#68B4E8',
+      sssColor: '#EC926A',
+      sssStr: 0.14,
       rimStr,
-      rimPow: 2.5,
-      specScale: 0.05,
-      inkCol: '#1C1410',
-      inkStr: 0.38,
-      inkLo: 0.84,
-      inkHi: 0.95,
-      rampLo: 0.18,
-      rampHi: 0.33,
-      blend: 0.78,
-      cacheKey: `${key}-v8`,
+      rimPow: 2.4,
+      specScale: 0.06,
+      inkCol: '#180E10',
+      inkStr: 0.70,
+      inkLo: 0.66,
+      inkHi: 0.86,
+      rampLo: 0.16,
+      rampHi: 0.32,
+      blend: 0.86,
+      cacheKey: `${key}-v9`,
     });
     const _makeSkinPartMat = (maps, key) => applyArcaneCelRamp(new THREE.MeshPhysicalMaterial({
       color: '#FFFFFF',
@@ -2767,22 +2767,22 @@ export class Human {
     this._upperArmMats = { '-1': _makeSkinPartMat(paintUpperArmMaps(skinCol, -1), 'marvel-skin-uv-v6'), '1': _makeSkinPartMat(paintUpperArmMaps(skinCol, 1), 'marvel-skin-uv-v6') };
     this._forearmMats = { '-1': _makeSkinPartMat(paintForearmMaps(skinCol, -1), 'marvel-skin-uv-v6'), '1': _makeSkinPartMat(paintForearmMaps(skinCol, 1), 'marvel-skin-uv-v6') };
 
-    // Dedicated Marvel knitted jersey / twill fabric cel-ramp materials (rich slate-navy readability, ZERO plastic!)
-    const _clothCelOpts = (key, shadowHex = '#6E86AC', inkHex = '#0A101C', rimStr = 0.18) => ({
+    // Dedicated Marvel knitted jersey / twill fabric cel-ramp materials (graphic comic-toon readability, ZERO plastic!)
+    const _clothCelOpts = (key, shadowHex = '#5E78A0', inkHex = '#10141E', rimStr = 0.28) => ({
       shadowTint: shadowHex,
-      warmRim: '#9AB4D6',
-      coolRim: '#5892C4',
+      warmRim: '#FFE0B2',
+      coolRim: '#68B6EA',
       rimStr,
-      rimPow: 2.5,
-      specScale: 0.06,
+      rimPow: 2.4,
+      specScale: 0.08,
       inkCol: inkHex,
-      inkStr: 0.52,
-      inkLo: 0.80,
-      inkHi: 0.93,
+      inkStr: 0.78,
+      inkLo: 0.66,
+      inkHi: 0.86,
       rampLo: 0.18,
       rampHi: 0.34,
-      blend: 0.76,
-      cacheKey: `${key}-v7`,
+      blend: 0.86,
+      cacheKey: `${key}-v9`,
     });
     const _makeClothMat = (maps, key, emissiveHex, shadowHex, inkHex) => applyArcaneCelRamp(new THREE.MeshPhysicalMaterial({
       color: '#FFFFFF',
@@ -4110,6 +4110,60 @@ export class Human {
           },
         ];
         eyeMode = 'wide';
+        break;
+      case 'leanIn':
+        // Expressive intense storytelling closeup lean-in (inspired by Marvel Rivals OTS confrontation!)
+        period = 5.4; holdFrac = 0.56; seed = 101;
+        beats = [
+          {
+            shift: 0.45, spine: [7.5, -9.5, -2.5], head: [-5.5, 11.5, 3.2],
+            shL: [22 * k, 8, 12], elL: 58, shR: [36 * k, -16, 18 * k], elR: 76,
+            wrL: [-12, 40, 8], wrR: [-18, -18, -10], handL: 'cup', handR: 'point',
+            brow: 0.48, smirk: 0.34, look: [-5.0, 1.4], mouth: 'narrow',
+          },
+          {
+            shift: -0.32, spine: [6.0, 6.8, 2.0], head: [-3.5, -8.5, -2.8],
+            shL: [32 * k, 14, 16 * k], elL: 72, shR: [20, -6, 12], elR: 50,
+            wrL: [-16, 22, 10], wrR: [-10, -48, -8], handL: 'open', handR: 'relax',
+            brow: 0.56, smirk: 0.22, look: [4.5, 1.0], mouth: 'open',
+          },
+        ];
+        break;
+      case 'wideArms':
+        // Charismatic bold open-arm showcase stance ("Look at how clear this is!")
+        period = 5.8; holdFrac = 0.54; seed = 103;
+        beats = [
+          {
+            shift: 0.52, spine: [-2.0, -5.0, -2.0], head: [-3.0, 6.5, 2.4],
+            shL: [24 * k, -22, 34 * k], elL: 42, shR: [28 * k, 22, 38 * k], elR: 44,
+            wrL: [-14, 24, 10], wrR: [-16, -24, -10], handL: 'open', handR: 'open',
+            brow: 0.52, smirk: 0.62, look: [1.5, 1.2], mouth: 'smile',
+          },
+          {
+            shift: -0.44, spine: [1.5, 5.5, 1.8], head: [-2.2, -5.5, -2.0],
+            shL: [18 * k, -14, 26 * k], elL: 48, shR: [24 * k, 16, 28 * k], elR: 50,
+            wrL: [-10, 34, 8], wrR: [-12, -34, -8], handL: 'cup', handR: 'open',
+            brow: 0.44, smirk: 0.54, look: [-2.5, 0.8], mouth: 'narrow',
+          },
+        ];
+        break;
+      case 'warn':
+        // Dramatic urgency warning gesture (raised palm/finger & sharp furrowed brow!)
+        period = 4.8; holdFrac = 0.58; seed = 107;
+        beats = [
+          {
+            shift: -0.42, spine: [4.5, -7.0, -1.8], head: [2.2, 8.2, -2.4],
+            shL: [14, 8, 10], elL: 38, shR: [54 * k, -14, 22 * k], elR: 84,
+            wrL: [-8, 56, 6], wrR: [-22, -14, -8], handL: 'fist', handR: 'point',
+            brow: -0.22, frown: 0.34, smirk: 0.0, look: [-3.5, 0.6], mouth: 'open',
+          },
+          {
+            shift: 0.35, spine: [3.2, 4.5, 1.2], head: [1.6, -5.2, 1.6],
+            shL: [28 * k, 10, 18 * k], elL: 64, shR: [36 * k, -8, 16 * k], elR: 66,
+            wrL: [-14, 24, 10], wrR: [-14, -30, -8], handL: 'open', handR: 'cup',
+            brow: 0.58, frown: 0.12, smirk: 0.0, look: [2.5, 1.0], mouth: 'narrow',
+          },
+        ];
         break;
       case 'idle':
       default:
