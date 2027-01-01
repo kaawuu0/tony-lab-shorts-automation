@@ -960,20 +960,25 @@ STRICT SCRIPT RULES (9-BEAT RETENTION FLOW, ZERO-SWIPE-AWAY HOOK & LOOP):
 Return ONLY valid JSON for `script.json`."""
 
     def _build_emergency_script_json() -> dict[str, Any]:
-        topic_clean = re.sub(r"\d+", "many", str(topic_info.get("topic") or "How everyday physics works")).strip()
-        q_clean = re.sub(r"\d+", "many", str(topic_info.get("hook_question") or f"What actually happens during {topic_clean}?")).strip()
+        topic_clean = re.sub(r"\d+", "many", str(topic_info.get("topic") or "extreme physics")).strip()
+        q_clean = re.sub(r"\d+", "many", str(topic_info.get("hook_question") or f"What happens when {topic_clean.lower()} starts?")).strip()
         tw_clean = re.sub(r"\d+", "several", str(topic_info.get("key_twist") or "Hidden physical forces take over within fractions of a second.")).strip()
+        hook_open = re.sub(r"^most people misunderstand\s+", "", q_clean, flags=re.I).strip()
+        if len(hook_open.split()) > 9:
+            hook_open = f"Your body faces extreme force inside {topic_clean.lower()}."
+            if len(hook_open.split()) > 9:
+                hook_open = "This sudden failure rewrites physics in one second."
         raw_lines = [
-            f"Most people misunderstand {topic_clean.lower()}.",
-            f"Wait until you see what really happens.",
-            f"Not magic, not luck, pure physical mechanics.",
+            hook_open,
+            f"Not armor, not muscle, not luck can stop it.",
             f"{q_clean}",
-            f"First, pressure and energy build rapidly inside the system.",
-            f"Within milliseconds, surrounding structures begin to shift.",
+            f"First, internal pressure shifts within milliseconds.",
+            f"Every hidden layer around your body reacts at once.",
             f"So why doesn't everything collapse right away?",
             f"{tw_clean}",
-            f"That exact reaction drives every visible change you noticed.",
-            f"Which explains why most people miss {topic_clean.lower()}.",
+            f"That rapid chain reaction drives every visible effect.",
+            f"And within seconds, your system hits a tipping point.",
+            f"That sudden cascade shows what happens when physics takes over.",
         ]
         return {
             "voice": voice_default,
@@ -3630,8 +3635,23 @@ def produce_segment(
     slug = f"{ts}-{slug_prefix}{base_slug}" if slug_prefix else f"{ts}-{base_slug}"
     work_parent = ROOT / "work"
     work_parent.mkdir(parents=True, exist_ok=True)
-    _run(["bash", str(SKILL_DIR / "scripts" / "new_video.sh"), style, slug, "--dir", str(work_parent)])
     proj = work_parent / slug
+    try:
+        _run(["bash", str(SKILL_DIR / "scripts" / "new_video.sh"), style, slug, "--dir", str(work_parent)])
+    except Exception as scaffold_exc:
+        src_example = SKILL_DIR / "styles" / style / "example"
+        if not src_example.is_dir():
+            raise scaffold_exc
+        print(f"[scaffold-backup] bash new_video.sh unavailable ({scaffold_exc}); copying style template directly via Python...", flush=True)
+        if proj.exists():
+            shutil.rmtree(proj, ignore_errors=True)
+        shutil.copytree(src_example, proj)
+        (proj / "renders").mkdir(parents=True, exist_ok=True)
+        (proj / "review").mkdir(parents=True, exist_ok=True)
+        for stale in ("narration.wav", "mix.wav"):
+            sp = proj / "data" / stale
+            if sp.exists():
+                sp.unlink(missing_ok=True)
     _copy_repo_assets(proj)
     (proj / "script.json").write_text(json.dumps(script_data, indent=2) + "\n", encoding="utf-8")
 
