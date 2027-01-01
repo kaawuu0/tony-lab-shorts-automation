@@ -1579,6 +1579,39 @@ export function studioStage(E, opts = {}) {
     const cross = shadowed(new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.12, 0.14), archMetal));
     cross.position.set(0, 3.1, -2.15);
     archGroup.add(cross);
+  } else if (wallStyle === 'windows') {
+    // Soft backlit architectural window bays + bokeh depth orbs (cinematic studio warmth)
+    const winPaneM = new THREE.MeshStandardMaterial({
+      color: 0xdbeeff, emissive: 0x8cc8ff, emissiveIntensity: 0.72,
+      roughness: 0.28, metalness: 0.0,
+    });
+    const hazeOrbM = new THREE.MeshBasicMaterial({
+      color: 0xaad8ff, transparent: true, opacity: 0.22, depthWrite: false,
+    });
+    for (const sx of [-1.45, 0, 1.45]) {
+      const bz = -3.15 - (sx === 0 ? 0.28 : 0);
+      const pane = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 3.2), winPaneM);
+      pane.position.set(sx, 2.05, bz);
+      archGroup.add(pane);
+      for (const mx of [-0.47, 0.47]) {
+        const mullion = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.08, 3.35, 0.14), plinthM));
+        mullion.position.set(sx + mx, 2.05, bz + 0.04);
+        archGroup.add(mullion);
+      }
+      const transom = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.06, 0.10), trimM);
+      transom.position.set(sx, 2.25, bz + 0.05);
+      archGroup.add(transom);
+    }
+    for (const [bx, by, bz, br] of [
+      [-1.75, 2.55, -3.55, 0.36],
+      [-0.75, 1.65, -3.70, 0.28],
+      [0.85, 2.75, -3.65, 0.32],
+      [1.70, 1.85, -3.50, 0.30],
+    ]) {
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(br, 16, 12), hazeOrbM);
+      orb.position.set(bx, by, bz);
+      archGroup.add(orb);
+    }
   } else {
     // 'columns' default curved gallery colonnade (kept clear of 9:16 edge framing)
     for (const sx of [-1.88, -1.18, 1.18, 1.88]) {

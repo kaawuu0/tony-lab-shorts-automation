@@ -949,12 +949,12 @@ Reference `script.json` format (study pacing, conversational flow, and caption c
 
 STRICT SCRIPT RULES (9-BEAT RETENTION FLOW, ZERO-SWIPE-AWAY HOOK & LOOP):
 1. **0-1.5s SCROLL-STOP LINE 0 (Beat 1 — Hook):** Line 0 MUST be **5 to 9 words MAX** delivering an immediate shocking premise, paradox, or concrete physical consequence ("This tiny bone is built to snap." / "One tick bite bans red meat forever."). NEVER open with slow throat-clearing ("We've all heard...", "Did you know...", "Imagine if...", "Have you ever wondered...", "Scientists recently discovered...").
-2. **X-Contrast & Concrete Stakes (Beats 2–4, L1–L4):** Follow fast with either a sharp negation list ("not armor, not muscle, not luck") or concrete relatable numbers/scale (exact distance, force, temperature, or body part — spelled out in words in `text`).
-3. **Step-by-Step Mechanism + Mid-Video Pivot `?` (Beats 5–7, L5–L8):** Each sentence describes **1 visible physical action**. Around Line 6–8, insert a punchy **pivot question** (`?`) that re-opens curiosity ("So why doesn't your brain stop it?") before delivering the twist/reason.
-4. **Word Budget & Cuts:** 85 to 108 spoken words total (~30 to 40 seconds). Conversational US English, 9 to 12 lines (`beat` field optional: `hook|x_list|scale|mechanism|pivot|reason|twist|close`).
+2. **X-Contrast, Causal Connectors & Concrete Stakes (Beats 2–4, L1–L5):** Follow fast with a sharp negation list ("not armor, not muscle, not luck") AND concrete relatable numbers/scale (exact distance, force, temperature, or body part — spelled out in words in `text`). Link beats causally with spoken hinge words ("But here's the trap...", "So what happens next?", "Until...").
+3. **Step-by-Step Mechanism + Analogy + Mid-Video Pivot `?` (Beats 5–8, L6–L11):** Each sentence describes **1 visible physical action**. Include ONE vivid everyday physical analogy ("Think of it like..."). Around Line 7–9, insert a punchy **pivot question** (`?`) that re-opens curiosity ("So why doesn't your brain stop it?") before delivering the twist/reason.
+4. **Word Budget & Cuts:** 110 to 145 spoken words total (~40 to 52 seconds). Conversational US English, 11 to 15 punchy short lines (`beat` field optional: `hook|x_list|scale|but|mechanism|analogy|pivot|reason|twist|close`).
 5. Write ALL numbers in `text` the way they're spoken ("seven", "twenty four", "one hundred"), NEVER digits in `text`! Digits are fine in `caps` ("7", "24").
 6. Every line's `caps` splits into 1-3 word chunks with `|` and marks ONE keyword with `*` (gold) or `!` (danger red) or `~` (science cyan) — e.g. "IF YOU *FALL | INTO A *BLACK | !HOLE". Keep natural grammar in `caps` (never drop articles so it sounds broken like "HERE IS TWIST"; write "HERE'S THE *TWIST").
-7. **Seamless Loop Ending (Beat 9):** Last line ends on a punchy cliffhanger or circular bridge that loops cleanly right back into Line 0 on replay!
+7. **Seamless Loop Ending (Beat 9):** Last line sets up a circular payoff that links effortlessly back to Line 0 on replay!
 8. Set "voice": "{voice_default}", "speed": {speed_default}, "lead": 0.08, "outro": 0.22, "gap": 0.14, "music": "{music_default}".
 
 Return ONLY valid JSON for `script.json`."""
@@ -964,21 +964,29 @@ Return ONLY valid JSON for `script.json`."""
         q_clean = re.sub(r"\d+", "many", str(topic_info.get("hook_question") or f"What happens when {topic_clean.lower()} starts?")).strip()
         tw_clean = re.sub(r"\d+", "several", str(topic_info.get("key_twist") or "Hidden physical forces take over within fractions of a second.")).strip()
         hook_open = re.sub(r"^most people misunderstand\s+", "", q_clean, flags=re.I).strip()
-        if len(hook_open.split()) > 9:
-            hook_open = f"Your body faces extreme force inside {topic_clean.lower()}."
-            if len(hook_open.split()) > 9:
-                hook_open = "This sudden failure rewrites physics in one second."
+        if re.match(r"^(?:how|why|what|did|have)\b", hook_open, re.I) or len(hook_open.split()) > 9:
+            topic_tail = re.sub(r"^(?:how|why|what happens (?:if|when)|tricks your)\s+", "", topic_clean.lower()).strip()
+            hook_open = f"This silent trigger shuts off your breath alarm."
+            if len(topic_tail.split()) <= 4:
+                cand = f"One hidden trap stops you inside {topic_tail}."
+                if len(cand.split()) <= 9:
+                    hook_open = cand
+        q_line2 = "Most people think warning pain arrives right away."
+        if q_clean.lower() != hook_open.lower() and not hook_open.lower().startswith(q_clean.lower()[:18]):
+            q_line2 = q_clean
         raw_lines = [
             hook_open,
-            f"Not armor, not muscle, not luck can stop it.",
-            f"{q_clean}",
-            f"First, internal pressure shifts within milliseconds.",
-            f"Every hidden layer around your body reacts at once.",
-            f"So why doesn't everything collapse right away?",
+            "Not armor, not muscle, not luck can stop it.",
+            q_line2,
+            "Inside the system, pressure shifts within three milliseconds.",
+            "But the real danger hides deep beneath the surface.",
+            "Every microscopic layer reacts before any nerve alarm fires.",
+            "Think of it like shaking a sealed glass bottle.",
+            "So why doesn't everything collapse the second it starts?",
             f"{tw_clean}",
-            f"That rapid chain reaction drives every visible effect.",
-            f"And within seconds, your system hits a tipping point.",
-            f"That sudden cascade shows what happens when physics takes over.",
+            "Until that silent threshold breaks, nothing looks wrong outside.",
+            "Then one sudden cascade flips the entire balance at once.",
+            "And that hidden trigger drives every moment of the chain reaction.",
         ]
         return {
             "voice": voice_default,
@@ -1257,16 +1265,16 @@ Script:
 Timed Lines:
 {json.dumps(lines, indent=2)}
 {recent_scenes_block}
-AVAILABLE 3D STUDIO & PILLAR SETS: studioStage (themes: cyberLab|thermalHeat|cryoIce|deepSea|cosmicOrbit|clinicalXray|industrialBlast|geoVolcanic|bioMicro|opticsPrism|highVoltage, wallStyles: columns|arches|baffles|rings|truss), tonyLab (optional — max 1 shot per video!), spaceStage, physicsLab, oceanAbyss, xrayStage, vessel, studioPlinth, monochromeDiorama
-AVAILABLE 3D HOST & ARTICULATED RIGS: createTony() / Human (.act('present|demonstrate|brace|recoil|float|inspect|shrug|point|think|shock|explain', t, {{ lipSync }}), .actBlend(a, b, blend, t)), Props3D.fitHero, Props3D.pressureVesselRig, Props3D.opticalBenchRig, Props3D.molecularLatticeRig, Props3D.geoCoreCutaway, Props3D.pendulumClockworkRig, Props3D.earCochleaRig, Props3D.aerospaceCraft('satellite'|'capsule'|'aircraft'|'rocket'), Props3D.shockwaveBlast, Props3D.brainNeuralRig, Props3D.eyeRetinaRig (FOR EYE/RETINA/VISION TOPICS), Props3D.submarineRig, Props3D.cutawayChamber, Props3D.dnaHelix, Props3D.blackHoleCore (black holes ONLY), Props3D.lightningArc, Props3D.scannerRig, Props3D.turbineCutaway, Props3D.planetOrb, SETS.insides (TORSO/CHEST/ABDOMEN ONLY), FX3D.wavePulses, FX3D.particleSystem, PBR.sssMaterial, PBR.pbrMaterial, plus custom multi-part THREE.* assemblies!
+AVAILABLE 3D STUDIO & PILLAR SETS: studioStage (themes: cyberLab|thermalHeat|cryoIce|deepSea|cosmicOrbit|clinicalXray|industrialBlast|geoVolcanic|bioMicro|opticsPrism|highVoltage, wallStyles: columns|arches|baffles|rings|truss|windows), tonyLab (optional — max 1 shot per video!), spaceStage, physicsLab, oceanAbyss, xrayStage, vessel, studioPlinth, monochromeDiorama
+AVAILABLE 3D HOST & ARTICULATED RIGS: createTony() / Human (.act('present|demonstrate|brace|recoil|float|inspect|shrug|point|think|shock|explain', t, {{ lipSync }}), .actBlend(a, b, blend, t)), Props3D.fitHero, Props3D.pressureVesselRig, Props3D.opticalBenchRig, Props3D.molecularLatticeRig, Props3D.geoCoreCutaway, Props3D.pendulumClockworkRig, Props3D.earCochleaRig, Props3D.aerospaceCraft('satellite'|'capsule'|'aircraft'|'rocket'), Props3D.shockwaveBlast, Props3D.brainNeuralRig, Props3D.eyeRetinaRig (FOR EYE/RETINA/VISION TOPICS), Props3D.submarineRig, Props3D.cutawayChamber, Props3D.dnaHelix, Props3D.blackHoleCore (black holes ONLY), Props3D.lightningArc, Props3D.scannerRig, Props3D.turbineCutaway, Props3D.planetOrb, SETS.insides (TORSO/CHEST/ABDOMEN ONLY), FX3D.wavePulses (ONLY on wave/sound/shock/lightning beats), FX3D.particleSystem, PBR.sssMaterial, PBR.pbrMaterial, plus custom multi-part THREE.* assemblies!
 
 ZACK D. FILMS 3D DIRECTING PRINCIPLES:
-- **EVERY VIDEO & EVERY SHOT UNIQUE (ZERO REPEATING SCENES):** Do NOT open every video with an identical front-facing `tonyLab` standing shot! Tailored to this specific topic, open `S01` either inside a topic-matched `SETS.studioStage(E, {{ theme, wallStyle, accentCol, secondCol }})` OR directly inside the physical phenomenon (`spaceStage`, `physicsLab`, `oceanAbyss`, or a custom-themed `tonyLab` with a domain hero rig). Across `S01..S{target_shots:02d}`, **EVERY SINGLE SHOT MUST USE A DISTINCT 3D ENVIRONMENT/THEME + HERO RIG + CAMERA ANGLE** (NEVER repeat any fixed set `tonyLab`/`xrayStage`/`physicsLab`/`spaceStage`/`oceanAbyss`/`vessel` twice in one video, and NEVER repeat the same `(environment, prop)` pair on adjacent or non-adjacent shots!).
+- **EVERY VIDEO & EVERY SHOT UNIQUE (ZERO REPEATING SCENES):** Do NOT open every video with an identical front-facing `tonyLab` standing shot! Tailored to this specific topic, open `S01` either inside a topic-matched `SETS.studioStage(E, {{ theme, wallStyle, accentCol, secondCol }})` OR directly inside the physical phenomenon (`spaceStage`, `physicsLab`, `oceanAbyss`, or a custom-themed `tonyLab` with a domain hero rig). Across `S01..S{target_shots:02d}`, **EVERY SINGLE SHOT MUST USE A DISTINCT 3D ENVIRONMENT/THEME + HERO RIG + CAMERA ANGLE** (alternate **over-the-shoulder (`ots`)**, **macro close-up**, **low-angle reveal**, **top-down isometric**, **lateral dolly**, and **closing loop frame** — NEVER repeat any fixed set `tonyLab`/`xrayStage`/`physicsLab`/`spaceStage`/`oceanAbyss`/`vessel` twice in one video, and NEVER repeat `(environment, prop)`!).
 - **STUDIO TRANSITIONS:** Vary `"transition"` across `"zoomThrough"`, `"whip"`, `"xrayScan"`, `"irisWipe"`, and `"crossfade"` (`"cut"` on `S01` only) to match beat pacing!
-- **100% REAL 3D ACTION (NO 2D STICKER BILLBOARDS):** Every shot must stage actual animated 3D geometry acting out the physics/event in 3D space. NEVER use `billboardProp` or square TV picture frames!
-- **CRISP STUDIO LIGHTING & FIT:** Balanced studio lighting (`bloom: 0, exposure: 1.06`, ZERO overshining glare/bloom cones!) and wrap custom/large rigs in `Props3D.fitHero(...)` so nothing oversized clips into the camera.
+- **100% REAL 3D ACTION (NO 2D STICKER BILLBOARDS OR CLUTTER BOXES):** Every shot must stage actual animated 3D geometry acting out the physics/event in 3D space. NEVER use `billboardProp`, chest-blocking `X`/`?`/`arrow` stickers, or dark box banners! Use minimalist 1-2 word floating keywords (`header_pill`) and clean dot-and-line 3D callouts (`callout3d`).
+- **CRISP STUDIO LIGHTING & FIT:** Balanced studio lighting (`bloom: 0, exposure: 1.06`, ZERO overshining glare/bloom cones!) and wrap custom/large rigs in `Props3D.fitHero(...)` so nothing oversized clips into the camera. Use `wallStyle: "windows"` for luminous backlit studio bokeh!
 - **ANATOMY vs NON-ANATOMY:** Use `tony.setBodyMaterial(SETS.xrayMaterial(...))` + `SETS.insides()` + `SETS.xrayStage(E)` ONLY on TORSO/CHEST/ABDOMEN/CIRCULATORY topics. NEVER show torso skeletons on EYE, EAR, BRAIN-only, space, physics, aerospace, ocean, or history topics!{scope_guard_plan}
-- **STRICTLY BANNED:** `kitchen`, `billboardProp`, consecutive or duplicate `tonyLab`/`xrayStage`/`physicsLab`/`spaceStage`/`oceanAbyss`/`vessel`, identical `(environment, prop)` pairs, uniform single transition, `blackHoleCore` on non-space/non-black-hole topics, or `xrayStage` on non-anatomy topics!
+- **STRICTLY BANNED:** `kitchen`, `billboardProp`, chest-covering `x`/`arrow`/`question` stickers, consecutive or duplicate `tonyLab`/`xrayStage`/`physicsLab`/`spaceStage`/`oceanAbyss`/`vessel`, identical `(environment, prop)` pairs, uniform single transition, `blackHoleCore` on non-space/non-black-hole topics, aerospace planes/rockets on non-aerospace medical/diving topics, or `xrayStage` on non-anatomy topics!
 
 Return ONLY a valid JSON object:
 {{
@@ -1276,17 +1284,17 @@ Return ONLY a valid JSON object:
       "lines": [0, 0],
       "literal_visual": "Concrete 1-sentence description of the 3D PBR scene, lighting, Tony action, and hero rig visible with sound off",
       "environment": "studioStage|tonyLab|spaceStage|physicsLab|oceanAbyss|xrayStage|vessel|studioPlinth|monochromeDiorama",
-      "focal_layout": "Studio Hook|Space Stage Orbit|Physics Chamber Rig|Ocean Abyss Shaft|X-Ray Cutaway|Diorama Orbit|Subsurface Macro|Optics Bench|Pressure Bay",
-      "camera_move": "orbit|push_in|macro_sweep|drone_swoop|dolly_pull",
+      "focal_layout": "Studio OTS|Macro Cutaway|Low Angle Reveal|Isometric Rig|Ocean Abyss Shaft|X-Ray Cutaway|Diorama Orbit|Optics Bench|Pressure Bay",
+      "camera_move": "ots|macro_push|low_reveal|orbit|push_in|macro_sweep|drone_swoop|dolly_pull",
       "transition": "cut|whip|zoomThrough|xrayScan|irisWipe|crossfade",
       "rim_light": "cyan|gold|red|warm",
       "tony": "full|xray|none",
       "organ": "none|stomach|heart|lungs|brain|nerves|digestive",
-      "sprites_or_assets": ["Props3D.pressureVesselRig", "FX3D.wavePulses"],
-      "motion": "Specific continuous camera push-in/orbit, Tony .act/.talkAt animation, particle drift, rotor/laser/helix kinematics",
-      "header_pill": "1-3 WORDS",
+      "sprites_or_assets": ["Props3D.pressureVesselRig"],
+      "motion": "Specific continuous camera push-in/OTS/orbit, Tony head turn + .act/.talkAt animation, particle drift, rotor/laser/helix kinematics",
+      "header_pill": "1-2 WORDS",
       "overlays": [
-        {{"type": "arrow|x|question|pin|label|card", "word": "exact_word_in_line", "line": 0, "text": "OPTIONAL SHORT LABEL", "style": "red3d|neon|white3d", "placement": "top|left|right|center"}}
+        {{"type": "label|card|circle", "word": "exact_word_in_line", "line": 0, "text": "OPTIONAL SHORT KEYWORD", "style": "white3d|gold|neon", "placement": "top|left|right"}}
       ]
     }}
   ]
@@ -1531,6 +1539,8 @@ def build_overlays_json(
             otype = str(ov.get("type") or "").strip().lower()
             if otype not in ("arrow", "x", "question", "pin", "label", "card", "circle", "title"):
                 continue
+            if is_3d_style and otype in ("x", "arrow", "question"):
+                continue
             li = _safe_int(ov.get("line"), default_line) if ov.get("line") is not None else default_line
             li = max(0, min(max(0, len(lines) - 1), li))
             w_match = _safe_word(str(ov.get("word") or ""), li)
@@ -1758,10 +1768,10 @@ HARD ZACK D. FILMS 3D QUALITY & DETERMINISM RULES:
    `import * as K2D from './core/look2d.js';`
    `import {{ L, Le, Wd, T, mouthShapeAt, speechStateAt }} from './core/timing.js';`
 3. **100% REAL 3D SIMULATION — NEVER USE `billboardProp` OR 2D STICKER FRAMES!** Do NOT paste flat PNG images inside square monitor frames. For every shot's subject, use our articulated `Props3D.*` builders (`pressureVesselRig`, `opticalBenchRig`, `molecularLatticeRig`, `geoCoreCutaway`, `pendulumClockworkRig`, `earCochleaRig`, `aerospaceCraft('satellite'|'capsule'|'aircraft'|'rocket')`, `shockwaveBlast`, `brainNeuralRig`, `eyeRetinaRig`, `submarineRig`, `cutawayChamber`, `turbineCutaway`, `lightningArc`, `scannerRig`, `planetOrb`, `dnaHelix`, `blackHoleCore` ONLY for actual black holes) **OR assemble custom multi-part 3D Three.js models** (`THREE.CylinderGeometry`, `SphereGeometry`, `BoxGeometry`, `ConeGeometry`, `TorusGeometry`, `TubeGeometry`, `PBR.pbrMaterial(...)`, `PBR.sssMaterial(...)`) with articulating sub-groups animated purely from `(lt, t)`.
-4. **CONSTRUCT 3D SCENES ONCE, SCALE WITH `Props3D.fitHero`, AND ANIMATE PURELY FROM `(lt, t)`:** Build all `THREE.Scene`s BEFORE returning `shots` using `SETS.studioStage(E, {{ theme, wallStyle, accentCol, secondCol }})` (11 themes x 5 architectural wall styles!), `SETS.spaceStage(E)`, `SETS.physicsLab(E)`, `SETS.oceanAbyss(E)`, `SETS.xrayStage(E)`, `SETS.vessel(E)`, `Props3D.studioPlinth(E)`, `Props3D.monochromeDiorama(E)`, or a custom-themed `SETS.tonyLab(E, {{ bgTop, bgBot, accentCol, secondCol, floorPreset }})` (**max 1 tonyLab shot per video!**). NEVER use an unlit `new THREE.Scene()` without `SETS.*` or `lightRig`. **CRITICAL CAMERA-CLEARANCE RULE:** Wrap custom multi-part `THREE.Group` models and large rigs in `Props3D.fitHero(rig.group, {{ maxRadius: IS_WIDE ? 0.65 : 0.36, centerY: 1.02 }})` BEFORE placing them so NO oversized sphere or box clips into the camera (`z >= 2.2`) or off `9:16` side edges! Note `SETS.*(E)`, `Props3D.studioPlinth(E)`, and `Props3D.monochromeDiorama(E)` return `{{ scene, update }}` — pass `st.scene` to `E.render(st.scene, cam, ...)`; hero `Props3D.*` rigs and `FX3D.*` return genuine `THREE.Group`/`Points` with `.group`, `.update`, and safe `.material`. Drive transitions via real studio compositor `trans` values on every shot: alternate `'whip'`, `'zoomThrough'`, `'xrayScan'`, `'irisWipe'`, and `'crossfade'` (`'cut'` for `S01`!). Call `E.render(scene, cam, {{ focus, aperture: 0.002, bloom: 0, exposure: 1.06, warm: 0.03, contrast: 1.05, shadowLift: 0.016, vignette: 0.20, t }})`, then `blit()`, then concise `K2D.pill(...)` and `K2D.callout3d(...)`!
+4. **CONSTRUCT 3D SCENES ONCE, SCALE WITH `Props3D.fitHero`, AND ANIMATE PURELY FROM `(lt, t)`:** Build all `THREE.Scene`s BEFORE returning `shots` using `SETS.studioStage(E, {{ theme, wallStyle, accentCol, secondCol }})` (11 themes x 6 architectural wall styles including backlit bokeh `'windows'`!), `SETS.spaceStage(E)`, `SETS.physicsLab(E)`, `SETS.oceanAbyss(E)`, `SETS.xrayStage(E)`, `SETS.vessel(E)`, `Props3D.studioPlinth(E)`, `Props3D.monochromeDiorama(E)`, or a custom-themed `SETS.tonyLab(E, {{ bgTop, bgBot, accentCol, secondCol, floorPreset }})` (**max 1 tonyLab shot per video!**). NEVER use an unlit `new THREE.Scene()` without `SETS.*` or `lightRig`. **CRITICAL CAMERA-CLEARANCE RULE:** Wrap custom multi-part `THREE.Group` models and large rigs in `Props3D.fitHero(rig.group, {{ maxRadius: IS_WIDE ? 0.65 : 0.36, centerY: 1.02 }})` BEFORE placing them so NO oversized sphere or box clips into the camera (`z >= 2.2`) or off `9:16` side edges! Only attach `FX3D.wavePulses` on genuine wave/sound/shock/radiation/lightning beats (`NEVER` on unrelated scenes). Alternate cinematic `camSweep` camera choreography across **Over-The-Shoulder (`OTS`)** with Tony turning slightly toward the hero rig (`{{speech, look: [-5, 1]}}`), **macro close-up push-ins**, **low-angle hero reveals**, **isometric orbits**, and a **matching loop-back frame**. Note `SETS.*(E)`, `Props3D.studioPlinth(E)`, and `Props3D.monochromeDiorama(E)` return `{{ scene, update }}` — pass `st.scene` to `E.render(st.scene, cam, ...)`. Drive transitions via real studio compositor `trans` values: alternate `'whip'`, `'zoomThrough'`, `'xrayScan'`, `'irisWipe'`, and `'crossfade'` (`'cut'` for `S01`!). Call `E.render(scene, cam, {{ focus, aperture: 0.002, bloom: 0, exposure: 1.06, warm: 0.03, contrast: 1.05, shadowLift: 0.016, vignette: 0.20, t }})`, then `blit()`, then sleek floating `K2D.keyword(...)` / `K2D.counter(...)` and clean `K2D.callout3d(...)` dot pointers! Also emit word-synced Foley SFX cues (`cue(Wd('word', i), 'splash'|'heartbeat'|'inhale'|'crunch'|'bubbles'|'slam'|'tock'|'laser'|'chime')`).
 5. **ZERO REPEATING SCENES — EVERY VIDEO & EVERY SHOT UNIQUE:** Do NOT start every video with the same default `SETS.tonyLab(E)` shot! Open `S01` inside a topic-tailored `SETS.studioStage(E, {{ theme, wallStyle }})` or specialized physical set (optionally featuring Tony alongside an active 3D hero rig, OR pure 3D simulation). Across `S02..S{n_lines:02d}`, **EVERY SINGLE SHOT MUST DIFFER in stage/theme, hero 3D rig, and camera trajectory (`camSweep` angles/scales)** — NEVER call `SETS.tonyLab` twice, NEVER repeat a fixed set (`xrayStage`/`physicsLab`/`spaceStage`/`oceanAbyss`/`vessel`) twice, and NEVER repeat the same `trans` across 4+ shots!
 6. **ANATOMY vs NON-ANATOMY RULE:** Use `tony.setBodyMaterial(SETS.xrayMaterial(...))` + `SETS.insides()` + `SETS.xrayStage(E)` ONLY on TORSO/CHEST/ABDOMEN topics (`heart`, `lungs`, `stomach`, `gut`, `skeleton`). NEVER use `SETS.insides()` or torso skeletons on EYE/RETINA topics (`Props3D.eyeRetinaRig`), EAR topics, or isolated BRAIN topics (`Props3D.brainNeuralRig`)! On space, aerospace, ocean, survival, physics, or history topics, showcase `spaceStage`, `physicsLab`, `oceanAbyss`, `monochromeDiorama`, `studioPlinth`, and `tonyLab`!{scope_rule_3d}
-7. **2D OVERLAYS:** Do NOT manually draw bottom captions. Place at most 1 concise `K2D.pill(label, SAFE.cx, SAFE.pillY, clamp(lt / 0.22, 0.2, 1), C.white, 'rgba(10,16,26,0.84)', IS_WIDE ? 46 : 50)` per shot, and use `K2D.callout3d(cam, worldVec, label)` to pin labels cleanly to moving 3D parts.
+7. **2D OVERLAYS (MINIMALIST STUDIO STYLE):** Do NOT manually draw bottom captions or dark boxy chrome rectangles! Place at most 1 concise 1-2 word floating kinetic highlight `K2D.keyword(label, SAFE.cx, SAFE.pillY, clamp(lt / 0.22, 0.2, 1), '#FFD43B', IS_WIDE ? 48 : 54)` or `K2D.counter(...)` per shot, and use clean `K2D.callout3d(cam, worldVec, label)` dot-line callouts to pin labels to moving 3D parts.
 
 Return ONLY one valid ES module `src/shots.js` in a ```js code block!"""
 
@@ -2484,10 +2494,28 @@ def _emit_unique_deep_dive_shots_js(
     """Build non-repeating, topic-tailored 3D Three.js PBR stages, rigs, camera sweeps, and studio transitions."""
     seed = zlib.crc32(topic_text.encode("utf-8"))
 
-    def _clean_pill(raw: str) -> str:
+    _STOP_PILL = frozenset({
+        "THE", "BUT", "AND", "FOR", "WITH", "THAT", "THIS", "WHAT", "WHEN", "HOW",
+        "WHY", "THEN", "ONE", "TWO", "YOUR", "INTO", "FROM", "LIKE", "EVERY", "ALL",
+        "ARE", "NOT", "CAN", "YOU", "ITS", "WAS", "OUT", "OFF", "WHO", "HAS", "HAVE",
+        "ANY", "BEFORE", "UNTIL", "NOTHING", "DRIVES", "LOOKS", "TAKES", "THINK", "DOESNT",
+    })
+    used_pill_keys: set[str] = set()
+
+    def _clean_pill(raw: str, fallback: str = "") -> str:
         toks = [re.sub(r"[^A-Za-z0-9]", "", w).upper() for w in raw.split()]
-        toks = [w for w in toks if len(w) >= 3][:3]
-        return " ".join(toks) if toks else "KEY FACT"
+        toks = [w for w in toks if len(w) >= 3 and w not in _STOP_PILL][:2]
+        cand = " ".join(toks) if toks else fallback.upper()
+        if not cand or cand in used_pill_keys:
+            alt_toks = [re.sub(r"[^A-Za-z0-9]", "", w).upper() for w in f"{fallback} {topic_text}".split()]
+            alt_toks = [w for w in alt_toks if len(w) >= 3 and w not in _STOP_PILL and w not in cand]
+            if alt_toks and fallback and fallback.upper() not in used_pill_keys:
+                cand = fallback.upper()
+            elif alt_toks:
+                cand = " ".join(alt_toks[:2])
+        cand = cand or "KEY FACT"
+        used_pill_keys.add(cand)
+        return cand
 
     theme_palettes: dict[str, tuple[str, str, str, str, str]] = {
         "cyberLab": ("#0B1626", "#16304E", "#4FD1E8", "#FFD43B", "labFloor"),
@@ -2502,34 +2530,55 @@ def _emit_unique_deep_dive_shots_js(
         "opticsPrism": ("#080E22", "#142048", "#4FD1E8", "#FF6CE8", "labFloor"),
         "highVoltage": ("#0B1024", "#182248", "#6AD8FF", "#FFD43B", "grid"),
     }
-    wall_styles = ("columns", "arches", "baffles", "rings", "truss")
+    wall_styles = ("columns", "arches", "baffles", "rings", "truss", "windows")
 
-    # Rig library: key -> (constructor JS expression, particle mode, accent color, topic affinity keywords)
-    rig_catalog: dict[str, tuple[str, str, str, tuple[str, ...]]] = {
-        "eyeRetinaRig": ("Props3D.eyeRetinaRig({ irisCol: '#3A82B8', retinaCol: '#FF6A3D', pulseCol: '#8AE8FF' })", "sparks", "#8AE8FF", ("eye", "retina", "pupil", "vision", "cornea", "blue", "sky", "white blood", "leukocyte")),
-        "earCochleaRig": ("Props3D.earCochleaRig({ membraneCol: '#E89098', nerveCol: '#4FD1E8' })", "sparks", "#4FD1E8", ("ear", "sound", "hear", "tinnitus", "cochlea", "ring", "acoustic", "frequency")),
-        "brainNeuralRig": ("Props3D.brainNeuralRig({ pulseCol: '#4FD1E8' })", "sparks", "#4FD1E8", ("brain", "neuron", "sleep", "dream", "memory", "nerve", "reflex", "signal", "conscious")),
-        "dnaHelix": ("Props3D.dnaHelix({ height: 0.92 })", "bubbles", "#4FD1E8", ("dna", "gene", "cell", "body", "tissue", "immune", "molecule", "protein")),
-        "pressureVesselRig": ("Props3D.pressureVesselRig({ fluidCol: '#2088B4', gaugeCol: '#FF6A2B', bubbleCol: '#9EF2FF' })", "bubbles", "#9EF2FF", ("pressure", "decompression", "fizz", "bubble", "nitrogen", "gas", "dive", "submerge", "vacuum", "boil", "valve", "tank", "psi", "bar")),
-        "opticalBenchRig": ("Props3D.opticalBenchRig({ beamCol: '#4FD1E8', targetCol: '#FF6A3D' })", "sparks", "#8AE8FF", ("light", "prism", "lens", "ray", "wavelength", "color", "sky", "laser", "photon", "red", "invisible", "camera")),
-        "molecularLatticeRig": ("Props3D.molecularLatticeRig({ coreCol: '#4FD1E8', altCol: '#FF6A2B' })", "sparks", "#4FD1E8", ("atom", "molecule", "crystal", "freeze", "ice", "heat", "melt", "concrete", "glass", "acid", "chemical", "bond")),
-        "geoCoreCutaway": ("Props3D.geoCoreCutaway({ crustCol: '#3C7E66', mantleCol: '#D94B24', coreCol: '#FFD43B' })", "embers", "#FF6A2B", ("earth", "core", "planet", "volcano", "magma", "crust", "mantle", "tectonic", "earthquake", "rogue", "surface")),
-        "pendulumClockworkRig": ("Props3D.pendulumClockworkRig({ brassCol: '#D8A238', accentCol: '#4FD1E8' })", "dust", "#FFD43B", ("time", "pendulum", "clock", "gravity", "orbit", "flutter", "bridge", "twist", "cycle", "rhythm", "resonate", "millisecond")),
-        "cutawayChamber": ("Props3D.cutawayChamber({ fluidCol: '#2E98B4', accentCol: '#FF5A36' })", "airflow", "#4FD1E8", ("piston", "chamber", "valve", "engine", "pump", "compress", "fluid", "blood", "flow", "heart", "stomach")),
-        "turbineCutaway": ("Props3D.turbineCutaway({ blades: 12, radius: 0.36 })", "airflow", "#FFD43B", ("turbine", "jet", "airflow", "compressor", "propeller", "cavitation", "blade", "spin", "thrust", "aircraft", "plane", "wind")),
-        "shockwaveBlast": ("Props3D.shockwaveBlast({ coreCol: '#FF6A2B', ringCol: '#FFD43B' })", "embers", "#FF6A2B", ("blast", "shock", "explode", "detonate", "impact", "punch", "shatter", "sonic", "boom", "nuclear", "emp", "hit")),
-        "lightningArc": ("Props3D.lightningArc({ height: 1.05 })", "sparks", "#6AD8FF", ("lightning", "volt", "electric", "static", "current", "plasma", "zap", "charge", "emp", "magnetic")),
-        "scannerRig": ("Props3D.scannerRig({ ringCol: '#4FD1E8' })", "sparks", "#4FD1E8", ("scan", "detect", "sensor", "mri", "x-ray", "measure", "level", "limit", "medical")),
-        "submarineRig": ("Props3D.submarineRig({ hullCol: '#E4B82E' })", "bubbles", "#8AE8FF", ("submarine", "submersible", "trench", "abyss", "ocean", "sea", "deep", "underwater", "water")),
-        "aeroSatellite": ("Props3D.aerospaceCraft('satellite', { accentCol: '#4FD1E8' })", "stars", "#9FD4FF", ("satellite", "orbit", "telemetry", "solar", "spacecraft", "corona")),
-        "aeroCapsule": ("Props3D.aerospaceCraft('capsule', { accentCol: '#FF6A2B' })", "airflow", "#FFD43B", ("capsule", "parachute", "reentry", "descent", "drop", "eject")),
-        "aeroAircraft": ("Props3D.aerospaceCraft('aircraft', { accentCol: '#FFD43B' })", "airflow", "#4FD1E8", ("aircraft", "plane", "jet", "sr-71", "blackbird", "hook", "midair", "wing", "titanium")),
-        "aeroRocket": ("Props3D.aerospaceCraft('rocket', { accentCol: '#4FD1E8' })", "embers", "#FF9A40", ("rocket", "launch", "thruster", "propulsion", "fuel", "orion")),
-        "planetOrbEarth": ("Props3D.planetOrb('earth', { radius: 0.36 })", "stars", "#7AE8FF", ("earth", "world", "atmosphere", "sky", "globe")),
-        "blackHoleCore": ("Props3D.blackHoleCore({ radius: 0.32 })", "stars", "#FFD43B", ("black hole", "event horizon", "singularity", "warp", "spaghettification")),
+    # Rig library: key -> (constructor JS expression, particle mode, accent color, topic affinity keywords, short 3D callout label)
+    rig_catalog: dict[str, tuple[str, str, str, tuple[str, ...], str]] = {
+        "eyeRetinaRig": ("Props3D.eyeRetinaRig({ irisCol: '#3A82B8', retinaCol: '#FF6A3D', pulseCol: '#8AE8FF' })", "sparks", "#8AE8FF", ("eye", "retina", "pupil", "vision", "cornea", "white blood", "leukocyte"), "RETINA"),
+        "earCochleaRig": ("Props3D.earCochleaRig({ membraneCol: '#E89098', nerveCol: '#4FD1E8' })", "sparks", "#4FD1E8", ("ear", "sound", "hear", "tinnitus", "cochlea", "auditory", "acoustic", "frequency"), "COCHLEA"),
+        "brainNeuralRig": ("Props3D.brainNeuralRig({ pulseCol: '#4FD1E8' })", "sparks", "#4FD1E8", ("brain", "neuron", "sleep", "dream", "memory", "nerve", "reflex", "signal", "conscious", "hypoxia", "blackout"), "CORTEX"),
+        "dnaHelix": ("Props3D.dnaHelix({ height: 0.92 })", "bubbles", "#4FD1E8", ("dna", "gene", "cell", "body", "tissue", "immune", "molecule", "protein"), "CELL STRAND"),
+        "pressureVesselRig": ("Props3D.pressureVesselRig({ fluidCol: '#2088B4', gaugeCol: '#FF6A2B', bubbleCol: '#9EF2FF' })", "bubbles", "#9EF2FF", ("pressure", "decompression", "fizz", "bubble", "nitrogen", "gas", "dive", "submerge", "vacuum", "boil", "valve", "tank", "psi", "bar", "shallow", "depth", "breath"), "PRESSURE"),
+        "opticalBenchRig": ("Props3D.opticalBenchRig({ beamCol: '#4FD1E8', targetCol: '#FF6A3D' })", "sparks", "#8AE8FF", ("light", "prism", "lens", "ray", "wavelength", "color", "sky", "laser", "photon", "red", "invisible", "camera"), "LIGHT BEAM"),
+        "molecularLatticeRig": ("Props3D.molecularLatticeRig({ coreCol: '#4FD1E8', altCol: '#FF6A2B' })", "sparks", "#4FD1E8", ("atom", "molecule", "crystal", "freeze", "ice", "heat", "melt", "concrete", "glass", "acid", "chemical", "bond", "oxygen", "co2", "carbon"), "MOLECULES"),
+        "geoCoreCutaway": ("Props3D.geoCoreCutaway({ crustCol: '#3C7E66', mantleCol: '#D94B24', coreCol: '#FFD43B' })", "embers", "#FF6A2B", ("earth", "core", "planet", "volcano", "magma", "crust", "mantle", "tectonic", "earthquake", "rogue", "surface"), "CORE"),
+        "pendulumClockworkRig": ("Props3D.pendulumClockworkRig({ brassCol: '#D8A238', accentCol: '#4FD1E8' })", "dust", "#FFD43B", ("time", "pendulum", "clock", "gravity", "orbit", "flutter", "bridge", "twist", "cycle", "rhythm", "resonate", "millisecond", "second"), "TIMING"),
+        "cutawayChamber": ("Props3D.cutawayChamber({ fluidCol: '#2E98B4', accentCol: '#FF5A36' })", "airflow", "#4FD1E8", ("piston", "chamber", "valve", "engine", "pump", "compress", "fluid", "blood", "flow", "heart", "stomach", "lung", "chest", "breath"), "CHAMBER"),
+        "turbineCutaway": ("Props3D.turbineCutaway({ blades: 12, radius: 0.36 })", "airflow", "#FFD43B", ("turbine", "jet", "airflow", "compressor", "propeller", "cavitation", "blade", "spin", "thrust", "aircraft", "plane", "wind"), "TURBINE"),
+        "shockwaveBlast": ("Props3D.shockwaveBlast({ coreCol: '#FF6A2B', ringCol: '#FFD43B' })", "embers", "#FF6A2B", ("blast", "shock", "explode", "detonate", "impact", "punch", "shatter", "sonic", "boom", "nuclear", "emp", "hit"), "SHOCKWAVE"),
+        "lightningArc": ("Props3D.lightningArc({ height: 1.05 })", "sparks", "#6AD8FF", ("lightning", "volt", "electric", "static", "current", "plasma", "zap", "charge", "emp", "magnetic", "signal"), "DISCHARGE"),
+        "scannerRig": ("Props3D.scannerRig({ ringCol: '#4FD1E8' })", "sparks", "#4FD1E8", ("scan", "detect", "sensor", "mri", "x-ray", "measure", "level", "limit", "medical"), "SCANNER"),
+        "submarineRig": ("Props3D.submarineRig({ hullCol: '#E4B82E' })", "bubbles", "#8AE8FF", ("submarine", "submersible", "trench", "abyss", "ocean", "sea", "deep", "underwater", "water", "dive"), "SUBMERSIBLE"),
+        "aeroSatellite": ("Props3D.aerospaceCraft('satellite', { accentCol: '#4FD1E8' })", "stars", "#9FD4FF", ("satellite", "orbit", "telemetry", "solar", "spacecraft", "corona"), "SATELLITE"),
+        "aeroCapsule": ("Props3D.aerospaceCraft('capsule', { accentCol: '#FF6A2B' })", "airflow", "#FFD43B", ("capsule", "parachute", "reentry", "descent", "eject"), "CAPSULE"),
+        "aeroAircraft": ("Props3D.aerospaceCraft('aircraft', { accentCol: '#FFD43B' })", "airflow", "#4FD1E8", ("aircraft", "plane", "jet", "sr-71", "blackbird", "midair", "wing", "titanium"), "AIRCRAFT"),
+        "aeroRocket": ("Props3D.aerospaceCraft('rocket', { accentCol: '#4FD1E8' })", "embers", "#FF9A40", ("rocket", "launch", "thruster", "propulsion", "fuel", "orion"), "THRUSTER"),
+        "planetOrbEarth": ("Props3D.planetOrb('earth', { radius: 0.36 })", "stars", "#7AE8FF", ("earth", "world", "atmosphere", "sky", "globe"), "PLANET"),
+        "blackHoleCore": ("Props3D.blackHoleCore({ radius: 0.32 })", "stars", "#FFD43B", ("black hole", "event horizon", "singularity", "warp", "spaghettification"), "SINGULARITY"),
     }
 
-    # Build domain-eligible rig pool without bleeding banned rigs (e.g. blackHoleCore outside astrophysics)
+    topic_low = topic_text.lower()
+    aero_topic = is_aero or any(k in topic_low for k in ("plane", "aircraft", "jet", "rocket", "satellite", "capsule", "flight", "wing", "missile", "parachute", "aviation", "drone", "aerospace"))
+    ocean_topic = is_ocean or any(k in topic_low for k in ("submarine", "submersible", "ocean", "sea", "dive", "diver", "water", "underwater", "trench", "abyss", "swim", "pool", "drown"))
+    ear_topic = is_ear or any(k in topic_low for k in ("ear", "cochlea", "eardrum", "tinnitus", "auditory"))
+    eye_topic = is_eye or any(k in topic_low for k in ("eye", "retina", "cornea", "pupil", "optic", "vision"))
+
+    def _rig_domain_allowed(rk: str) -> bool:
+        if rk == "blackHoleCore":
+            return is_blackhole
+        if rk in ("aeroSatellite", "aeroCapsule", "aeroAircraft", "aeroRocket"):
+            return aero_topic or is_space
+        if rk == "submarineRig":
+            return ocean_topic
+        if rk == "earCochleaRig":
+            return ear_topic
+        if rk == "eyeRetinaRig":
+            return eye_topic
+        if rk == "geoCoreCutaway":
+            return not (is_torso_anatomy or is_eye or is_ear or is_brain or ocean_topic)
+        return True
+
+    # Build domain-eligible rig pool without bleeding mismatched rigs into unrelated topics
     def _eligible_rigs() -> list[str]:
         if is_eye:
             return ["eyeRetinaRig", "opticalBenchRig", "scannerRig", "molecularLatticeRig", "cutawayChamber", "dnaHelix"]
@@ -2538,7 +2587,7 @@ def _emit_unique_deep_dive_shots_js(
         if is_brain:
             return ["brainNeuralRig", "scannerRig", "lightningArc", "opticalBenchRig", "pendulumClockworkRig", "molecularLatticeRig"]
         if is_torso_anatomy:
-            return ["dnaHelix", "pressureVesselRig", "cutawayChamber", "scannerRig", "molecularLatticeRig", "brainNeuralRig"]
+            return ["cutawayChamber", "pressureVesselRig", "dnaHelix", "scannerRig", "molecularLatticeRig", "brainNeuralRig"]
         if is_aero:
             return ["aeroAircraft", "aeroSatellite", "aeroCapsule", "turbineCutaway", "shockwaveBlast", "pressureVesselRig"]
         if is_space:
@@ -2546,8 +2595,8 @@ def _emit_unique_deep_dive_shots_js(
             if is_blackhole:
                 pool.insert(0, "blackHoleCore")
             return pool
-        if is_ocean:
-            return ["submarineRig", "pressureVesselRig", "cutawayChamber", "turbineCutaway", "shockwaveBlast", "molecularLatticeRig"]
+        if ocean_topic:
+            return ["submarineRig", "pressureVesselRig", "cutawayChamber", "brainNeuralRig", "molecularLatticeRig", "shockwaveBlast"]
         return ["cutawayChamber", "pressureVesselRig", "molecularLatticeRig", "opticalBenchRig", "pendulumClockworkRig", "shockwaveBlast", "turbineCutaway", "lightningArc", "geoCoreCutaway"]
 
     base_pool = _eligible_rigs()
@@ -2560,30 +2609,28 @@ def _emit_unique_deep_dive_shots_js(
             return ["opticsPrism", "cyberLab", "industrialBlast", "highVoltage", "bioMicro"]
         if is_brain:
             return ["bioMicro", "highVoltage", "clinicalXray", "cyberLab", "opticsPrism"]
-        if is_torso_anatomy:
-            return ["bioMicro", "clinicalXray", "thermalHeat", "deepSea", "cryoIce"]
+        if is_torso_anatomy or ocean_topic:
+            return ["deepSea" if ocean_topic else "bioMicro", "clinicalXray", "thermalHeat", "bioMicro", "cryoIce"]
         if is_aero:
             return ["thermalHeat", "industrialBlast", "cosmicOrbit", "highVoltage", "cyberLab"]
         if is_space:
             return ["cosmicOrbit", "highVoltage", "opticsPrism", "cryoIce", "geoVolcanic"]
-        if is_ocean:
-            return ["deepSea", "cryoIce", "industrialBlast", "thermalHeat", "bioMicro"]
         return ["cyberLab", "thermalHeat", "industrialBlast", "cryoIce", "opticsPrism", "geoVolcanic"]
 
     dom_themes = _domain_themes()
     used_rigs: set[str] = set()
     used_fixed_stages: set[str] = set()
 
-    # Semantic scoring per beat so each shot picks distinct geometry + setting tailored to that line!
+    # Semantic scoring per beat + studio OTS / macro / low-angle / isometric / loop camera recipes
     shot_plans: list[dict[str, Any]] = []
     n_shots = len(line_ranges)
     cam_recipes = (
-        ("camSweep(cam, [0.44, IS_WIDE ? 1.50 : 1.52, IS_WIDE ? 2.55 : 3.24], [-0.14, IS_WIDE ? 1.38 : 1.40, IS_WIDE ? 2.12 : 2.82], [0.02, 1.08, 0], [0.04, 1.06, 0], p);"),
-        ("camSweep(cam, [-0.58, IS_WIDE ? 1.46 : 1.50, IS_WIDE ? 2.90 : 3.42], [0.42, IS_WIDE ? 1.24 : 1.30, IS_WIDE ? 2.30 : 2.88], [0, 1.02, 0], [0, 1.02, 0], p);"),
-        ("camSweep(cam, [0.54, IS_WIDE ? 1.82 : 1.84, IS_WIDE ? 2.75 : 3.32], [-0.34, IS_WIDE ? 1.18 : 1.26, IS_WIDE ? 2.25 : 2.84], [0, 1.00, 0], [0, 1.02, 0], p);"),
-        ("camSweep(cam, [-0.40, IS_WIDE ? 1.08 : 1.18, IS_WIDE ? 2.40 : 2.92], [0.34, IS_WIDE ? 1.36 : 1.44, IS_WIDE ? 2.85 : 3.40], [0, 1.02, 0], [0, 1.00, 0], p);"),
-        ("camSweep(cam, [0.22, IS_WIDE ? 1.36 : 1.42, IS_WIDE ? 2.22 : 2.82], [-0.44, IS_WIDE ? 1.48 : 1.52, IS_WIDE ? 2.75 : 3.28], [0, 1.04, 0], [0, 1.02, 0], p);"),
-        ("camSweep(cam, [-0.50, IS_WIDE ? 1.62 : 1.64, IS_WIDE ? 2.98 : 3.48], [0.28, IS_WIDE ? 1.26 : 1.32, IS_WIDE ? 2.36 : 2.92], [0, 1.02, 0], [0, 1.00, 0], p);"),
+        ("camSweep(cam, [-0.52, IS_WIDE ? 1.46 : 1.48, IS_WIDE ? 2.52 : 3.04], [-0.14, IS_WIDE ? 1.32 : 1.36, IS_WIDE ? 2.04 : 2.56], [0.10, 1.08, -0.10], [0.14, 1.06, -0.16], p);"),
+        ("camSweep(cam, [0.30, IS_WIDE ? 1.24 : 1.28, IS_WIDE ? 2.26 : 2.74], [-0.18, IS_WIDE ? 1.12 : 1.18, IS_WIDE ? 1.88 : 2.38], [0, 1.04, 0], [0, 1.04, -0.06], p);"),
+        ("camSweep(cam, [-0.36, IS_WIDE ? 0.88 : 0.96, IS_WIDE ? 2.76 : 3.24], [0.24, IS_WIDE ? 1.28 : 1.34, IS_WIDE ? 2.32 : 2.86], [0, 1.08, 0], [0, 1.06, 0], p);"),
+        ("camSweep(cam, [0.54, IS_WIDE ? 1.84 : 1.86, IS_WIDE ? 2.75 : 3.30], [-0.36, IS_WIDE ? 1.26 : 1.30, IS_WIDE ? 2.26 : 2.80], [0, 1.02, 0], [0, 1.02, 0], p);"),
+        ("camSweep(cam, [-0.62, IS_WIDE ? 1.42 : 1.46, IS_WIDE ? 2.98 : 3.42], [0.46, IS_WIDE ? 1.36 : 1.40, IS_WIDE ? 2.84 : 3.26], [0, 1.04, 0], [0, 1.02, 0], p);"),
+        ("camSweep(cam, [0.42, IS_WIDE ? 1.48 : 1.50, IS_WIDE ? 2.66 : 3.22], [0.04, IS_WIDE ? 1.38 : 1.42, IS_WIDE ? 2.24 : 2.82], [0.02, 1.06, 0], [0.02, 1.04, 0], p);"),
     )
     trans_options = ("zoomThrough", "whip", "xrayScan" if anatomy else "irisWipe", "crossfade", "whip")
     acts = ("demonstrate", "inspect", "explain", "brace", "recoil", "present")
@@ -2593,20 +2640,21 @@ def _emit_unique_deep_dive_shots_js(
         beat_text = " ".join(str(lines_list[k].get("text") or "") for k in range(a, b + 1) if k < len(lines_list))
         beat_low = f"{topic_text} {beat_text}".lower()
 
-        # Pick unique stage_kind (at most 1 tonyLab, never duplicate xrayStage/vessel/spaceStage/physicsLab/oceanAbyss;
-        # use rich themed studioStage with varied wallStyle for remaining shots!)
         sb_env = str(sb_item.get("environment") or "").strip()
+        tony_slot = 0 if (seed % 2 == 0) else (1 if n_shots >= 2 else 0)
         stage_kind = ""
-        if (is_space or is_aero) and idx == 1 and "spaceStage" not in used_fixed_stages:
+        if (is_space or is_aero) and idx == 1 and "spaceStage" not in used_fixed_stages and idx != tony_slot:
             stage_kind = "spaceStage"
-        elif idx == 0 and (seed % 3 != 2) and "tonyLab" not in used_fixed_stages:
+        elif idx == tony_slot and "tonyLab" not in used_fixed_stages:
             stage_kind = "tonyLab"
         elif sb_env in ("spaceStage", "physicsLab", "oceanAbyss", "xrayStage", "vessel") and sb_env not in used_fixed_stages:
             if sb_env == "xrayStage" and not is_torso_anatomy:
                 stage_kind = "studioStage"
-            elif sb_env == "vessel" and not (anatomy or "blood" in beat_low or "vessel" in beat_low):
+            elif sb_env == "vessel" and not (anatomy or "blood" in beat_low or "vessel" in beat_low or "oxygen" in beat_low):
                 stage_kind = "studioStage"
             elif sb_env == "spaceStage" and not (is_space or is_aero):
+                stage_kind = "studioStage"
+            elif sb_env == "oceanAbyss" and not ocean_topic:
                 stage_kind = "studioStage"
             else:
                 stage_kind = sb_env
@@ -2614,7 +2662,7 @@ def _emit_unique_deep_dive_shots_js(
             stage_kind = "xrayStage"
         elif (is_torso_anatomy or any(k in beat_low for k in ("blood stream", "red blood", "artery", "arteries", "capillar", "platelet", "circulat")) or ("blood" in beat_low and anatomy)) and "vessel" not in used_fixed_stages:
             stage_kind = "vessel"
-        elif is_ocean and "oceanAbyss" not in used_fixed_stages:
+        elif ocean_topic and "oceanAbyss" not in used_fixed_stages and idx in (1, 2):
             stage_kind = "oceanAbyss"
         elif (is_space or is_aero) and "spaceStage" not in used_fixed_stages:
             stage_kind = "spaceStage"
@@ -2629,35 +2677,36 @@ def _emit_unique_deep_dive_shots_js(
         if stage_kind != "studioStage":
             used_fixed_stages.add(stage_kind)
 
-        # Pick best unused rig matching this narration beat + topic hash offset
-        if stage_kind == "xrayStage":
+        # Pick best unused rig matching this beat & domain filter
+        if stage_kind == "vessel":
+            rig_key = "vessel"
+        elif stage_kind == "xrayStage":
             rig_key = "scannerRig"
+            used_rigs.add(rig_key)
         else:
             scored_rigs: list[tuple[int, int, str]] = []
             rot = (seed + idx * 7) % len(base_pool)
             rotated = base_pool[rot:] + base_pool[:rot]
-            all_candidates = list(dict.fromkeys([*rotated, *rig_catalog.keys()]))
+            all_candidates = [rk for rk in dict.fromkeys([*rotated, *rig_catalog.keys()]) if _rig_domain_allowed(rk)]
             for rank_i, rk in enumerate(all_candidates):
                 if rk in used_rigs:
                     continue
                 if rk == "scannerRig" and is_torso_anatomy and "xrayStage" not in used_fixed_stages:
                     continue
-                if rk == "blackHoleCore" and not is_blackhole:
-                    continue
-                if rk in ("eyeRetinaRig",) and not (is_eye or "eye" in beat_low or "retina" in beat_low):
-                    if is_torso_anatomy or is_space or is_aero:
-                        continue
                 kws = rig_catalog[rk][3]
-                kw_score = sum(3 if kw in beat_text.lower() else (1 if kw in topic_text.lower() else 0) for kw in kws)
+                kw_score = sum(3 if kw in beat_text.lower() else (1 if kw in topic_low else 0) for kw in kws)
                 if rk in base_pool:
                     kw_score += 2
                 scored_rigs.append((kw_score, -rank_i, rk))
             scored_rigs.sort(reverse=True)
-            rig_key = scored_rigs[0][2] if scored_rigs else "cutawayChamber"
-        used_rigs.add(rig_key)
+            rig_key = scored_rigs[0][2] if scored_rigs else (base_pool[idx % len(base_pool)] if base_pool else "cutawayChamber")
+            used_rigs.add(rig_key)
 
         theme = dom_themes[(idx + (seed % len(dom_themes))) % len(dom_themes)]
-        wall_style = wall_styles[(idx + (seed >> 3)) % len(wall_styles)]
+        wall_style = "windows" if (idx % 3 == 0 and stage_kind == "studioStage") else wall_styles[(idx + (seed >> 3)) % len(wall_styles)]
+        is_wave_beat = stage_kind == "xrayStage" or rig_key in ("earCochleaRig", "shockwaveBlast", "lightningArc", "scannerRig") or any(
+            kw in beat_low for kw in ("wave", "pulse", "ring", "signal", "acoustic", "shock", "sonic", "volt", "radiat", "scan")
+        )
         trans_mode = "cut" if idx == 0 else str(sb_item.get("transition") or "")
         if idx > 0 and trans_mode not in ("whip", "zoomThrough", "xrayScan", "irisWipe", "crossfade"):
             trans_mode = trans_options[(idx + (seed % len(trans_options))) % len(trans_options)]
@@ -2667,7 +2716,8 @@ def _emit_unique_deep_dive_shots_js(
         pill_raw = str(sb_item.get("header_pill") or "")
         if not pill_raw and a < len(lines_list):
             pill_raw = str(lines_list[a].get("text") or topic_text)
-        pill_lbl = _clean_pill(pill_raw or topic_text).replace("'", "\\'")
+        part_lbl = "BLOOD VESSEL" if rig_key == "vessel" else rig_catalog.get(rig_key, ("", "", "", (), "TARGET"))[4]
+        pill_lbl = _clean_pill(pill_raw or topic_text, part_lbl).replace("'", "\\'")
 
         shot_plans.append({
             "idx": idx,
@@ -2677,10 +2727,12 @@ def _emit_unique_deep_dive_shots_js(
             "rig_key": rig_key,
             "theme": theme,
             "wall_style": wall_style,
+            "is_wave_beat": is_wave_beat,
             "trans": trans_mode,
             "act_preset": acts[idx % len(acts)],
             "cam_js": cam_recipes[(idx + (seed % len(cam_recipes))) % len(cam_recipes)],
             "pill_lbl": pill_lbl,
+            "part_lbl": part_lbl,
         })
 
     # Ensure `stSpace` symbol is guaranteed on space/aero topics when referenced in space-focused shots
@@ -2704,38 +2756,50 @@ def _emit_unique_deep_dive_shots_js(
         rk = sp["rig_key"]
         theme = sp["theme"]
         wstyle = sp["wall_style"]
-        rig_expr, p_mode, p_col, _ = rig_catalog[rk]
+        rig_expr, p_mode, p_col, _, _ = rig_catalog.get(rk, rig_catalog["cutawayChamber"])
         bg_top, bg_bot, acc_col, sec_col, fl_pre = theme_palettes.get(theme, theme_palettes["cyberLab"])
         st_var = "stSpace" if st_kind == "spaceStage" else (f"stS{idx}")
+        wave_opt = sp["is_wave_beat"]
+        callout_pos = "[0, 1.06, 0.02]"
+        callout_ox = "IS_WIDE ? 140 : 105"
 
         if st_kind == "tonyLab":
+            callout_pos = "[IS_WIDE ? 0.48 : 0.23, 1.08, -0.18]"
+            callout_ox = "IS_WIDE ? 140 : 88"
+            wave_decl = (
+                f"  const {st_var}_waves = FX3D.wavePulses({{ count: 3, color: '{acc_col}', maxRadius: IS_WIDE ? 0.46 : 0.24, spreadZ: 0.65 }});\n"
+                f"  {st_var}_waves.group.position.set(IS_WIDE ? 0.48 : 0.23, 1.08, -0.16);\n"
+                f"  {st_var}_s.scene.add({st_var}_waves.group);\n"
+                if wave_opt
+                else f"  const {st_var}_waves = null;\n"
+            )
             stage_chunks.append(
                 f"  // {sid}: Topic-themed Tony Lab + {rk}\n"
                 f"  const {st_var}_s = typeof SETS.tonyLab === 'function'\n"
                 f"    ? SETS.tonyLab(E, {{ bgTop: '{bg_top}', bgBot: '{bg_bot}', accentCol: '{acc_col}', secondCol: '{sec_col}', floorPreset: '{fl_pre}' }})\n"
                 f"    : Props3D.studioPlinth(E, {{ color: '{bg_top}', floorPreset: '{fl_pre}', beamColor: '{acc_col}' }});\n"
                 f"  const {st_var}_tony = makeTony({{ scale: IS_WIDE ? 0.95 : 0.84 }});\n"
-                f"  {st_var}_tony.group.position.set(IS_WIDE ? -0.44 : -0.22, 0.0, 0.14);\n"
+                f"  {st_var}_tony.group.position.set(IS_WIDE ? -0.44 : -0.24, 0.0, 0.16);\n"
+                f"  {st_var}_tony.group.rotation.y = 0.26;\n"
                 f"  {st_var}_s.scene.add({st_var}_tony.group);\n"
                 f"  const {st_var}_rig = {rig_expr};\n"
                 f"  if (typeof Props3D.fitHero === 'function') Props3D.fitHero({st_var}_rig.group, {{ maxRadius: IS_WIDE ? 0.56 : 0.21, centerY: 1.08 }});\n"
                 f"  {st_var}_rig.group.position.set(IS_WIDE ? 0.48 : 0.23, 1.08, -0.22);\n"
                 f"  {st_var}_s.scene.add({st_var}_rig.group);\n"
-                f"  const {st_var}_waves = FX3D.wavePulses({{ count: 4, color: '{acc_col}', maxRadius: IS_WIDE ? 0.46 : 0.24, spreadZ: 0.65 }});\n"
-                f"  {st_var}_waves.group.position.set(IS_WIDE ? 0.48 : 0.23, 1.08, -0.16);\n"
-                f"  {st_var}_s.scene.add({st_var}_waves.group);\n"
-                f"  const {st_var}_parts = FX3D.particleSystem({{ count: 85, mode: '{p_mode}', color: '{p_col}', size: 0.017, spread: [2.8, 2.2, 2.4], center: [0, 1.08, 0], speed: 0.52 }});\n"
+                + wave_decl
+                + f"  const {st_var}_parts = FX3D.particleSystem({{ count: 80, mode: '{p_mode}', color: '{p_col}', size: 0.017, spread: [2.8, 2.2, 2.4], center: [0, 1.08, 0], speed: 0.52 }});\n"
                 f"  {st_var}_s.scene.add({st_var}_parts.points);\n"
                 f"  const {st_var} = {{ scene: {st_var}_s.scene, stage: {st_var}_s, tony: {st_var}_tony, rig: {st_var}_rig, waves: {st_var}_waves, parts: {st_var}_parts }};\n"
             )
             upd_js = (
-                f"        driveTonyBlend({st_var}.tony, '{sp['act_preset']}', 'explain', p, t, {{ lipSync: true }});\n"
+                f"        driveTonyBlend({st_var}.tony, '{sp['act_preset']}', 'explain', p, t, {{ lipSync: true, look: [-5.5, 1.2] }});\n"
                 f"        {st_var}.stage.update?.(t);\n"
                 f"        {st_var}.rig.update?.(t, p);\n"
-                f"        {st_var}.waves.update?.(t);\n"
+                f"        {st_var}.waves?.update?.(t);\n"
                 f"        {st_var}.parts.update?.(t);"
             )
         elif st_kind == "xrayStage":
+            callout_pos = "[0.16, IS_WIDE ? 1.12 : 1.24, 0.08]"
             stage_chunks.append(
                 f"  // {sid}: Torso X-Ray Stage + scannerRig\n"
                 f"  const {st_var}_s = SETS.xrayStage(E);\n"
@@ -2746,7 +2810,7 @@ def _emit_unique_deep_dive_shots_js(
                 f"  const {st_var}_rig = Props3D.scannerRig({{ ringCol: '#4FD1E8' }});\n"
                 f"  {st_var}_rig.group.position.set(0, IS_WIDE ? 0.0 : 0.14, -0.20);\n"
                 f"  {st_var}_s.scene.add({st_var}_rig.group);\n"
-                f"  const {st_var}_waves = FX3D.wavePulses({{ count: 4, color: '#4FD1E8', maxRadius: 0.44, spreadZ: 0.62 }});\n"
+                f"  const {st_var}_waves = FX3D.wavePulses({{ count: 3, color: '#4FD1E8', maxRadius: 0.44, spreadZ: 0.62 }});\n"
                 f"  {st_var}_waves.group.position.set(0, IS_WIDE ? 1.06 : 1.18, 0.10);\n"
                 f"  {st_var}_s.scene.add({st_var}_waves.group);\n"
                 f"  const {st_var} = {{ scene: {st_var}_s.scene, stage: {st_var}_s, h: {st_var}_h, rig: {st_var}_rig, waves: {st_var}_waves }};\n"
@@ -2759,6 +2823,7 @@ def _emit_unique_deep_dive_shots_js(
                 f"        {st_var}.stage.update?.(t);"
             )
         elif st_kind == "vessel":
+            callout_pos = "[0, 0.12, -t * 1.4 - 1.5]"
             stage_chunks.append(
                 f"  // {sid}: Endothelial Blood Vessel Macro\n"
                 f"  const {st_var}_v = SETS.vessel(E);\n"
@@ -2776,32 +2841,43 @@ def _emit_unique_deep_dive_shots_js(
                 stage_ctor = "typeof SETS.oceanAbyss === 'function' ? SETS.oceanAbyss(E) : Props3D.studioPlinth(E, { color: '#041828', floorPreset: 'rock', beamColor: '#4FD1E8' })"
             else:
                 stage_ctor = f"typeof SETS.studioStage === 'function' ? SETS.studioStage(E, {{ theme: '{theme}', wallStyle: '{wstyle}', accentCol: '{acc_col}', secondCol: '{sec_col}' }}) : Props3D.studioPlinth(E, {{ color: '{bg_top}', floorPreset: '{fl_pre}', beamColor: '{acc_col}' }})"
+            fx_decl = (
+                f"  const {st_var}_fx = FX3D.wavePulses({{ count: 3, color: '{acc_col}', maxRadius: 0.46, spreadZ: 0.62 }});\n"
+                f"  {st_var}_fx.group.position.set(0, 1.04, -0.18);\n"
+                f"  {st_var}_s.scene.add({st_var}_fx.group);\n"
+                if wave_opt
+                else f"  const {st_var}_fx = null;\n"
+            )
             stage_chunks.append(
                 f"  // {sid}: Unique {st_kind} ({theme}/{wstyle}) + {rk}\n"
                 f"  const {st_var}_s = {stage_ctor};\n"
                 f"  const {st_var}_rig = {rig_expr};\n"
                 f"  if (typeof Props3D.fitHero === 'function') Props3D.fitHero({st_var}_rig.group, {{ maxRadius: IS_WIDE ? 0.68 : 0.36, centerY: 1.04 }});\n"
                 f"  {st_var}_s.scene.add({st_var}_rig.group);\n"
-                f"  const {st_var}_fx = FX3D.wavePulses({{ count: 4, color: '{acc_col}', maxRadius: 0.50, spreadZ: 0.68 }});\n"
-                f"  {st_var}_fx.group.position.set(0, 1.04, -0.18);\n"
-                f"  {st_var}_s.scene.add({st_var}_fx.group);\n"
-                f"  const {st_var}_parts = FX3D.particleSystem({{ count: 95, mode: '{p_mode}', color: '{p_col}', size: 0.018, spread: [3.0, 2.2, 2.6], center: [0, 1.08, -0.1], speed: 0.65 }});\n"
+                + fx_decl
+                + f"  const {st_var}_parts = FX3D.particleSystem({{ count: 85, mode: '{p_mode}', color: '{p_col}', size: 0.018, spread: [3.0, 2.2, 2.6], center: [0, 1.08, -0.1], speed: 0.62 }});\n"
                 f"  {st_var}_s.scene.add({st_var}_parts.points);\n"
                 f"  const {st_var} = {{ scene: {st_var}_s.scene, stage: {st_var}_s, rig: {st_var}_rig, fx: {st_var}_fx, parts: {st_var}_parts }};\n"
             )
             upd_js = (
                 f"        {st_var}.stage.update?.(t);\n"
                 f"        {st_var}.rig.update?.(t, 0.35 + p * 0.55, 0.92 + p * 0.16);\n"
-                f"        {st_var}.fx.update?.(t);\n"
+                f"        {st_var}.fx?.update?.(t);\n"
                 f"        {st_var}.parts.update?.(t);"
             )
 
         if st_kind == "vessel":
             cam_call = f"        camSweep(cam, [0.16, 0.06, -t * 1.4], [-0.12, 0.02, -t * 1.4 - 0.15], [0, 0, -t * 1.4 - 2.6], [0, 0, -t * 1.4 - 2.8], p);"
+            callout_js = ""
+        elif st_kind == "xrayStage":
+            cam_call = "        camSweep(cam, [0.28, IS_WIDE ? 1.46 : 1.54, IS_WIDE ? 2.88 : 3.45], [-0.22, IS_WIDE ? 1.32 : 1.44, IS_WIDE ? 2.38 : 2.95], [0, IS_WIDE ? 1.08 : 1.18, 0], [0, IS_WIDE ? 1.08 : 1.16, 0], p);"
+            callout_js = f"\n        if (typeof K2D.callout3d === 'function') K2D.callout3d(cam, {callout_pos}, '{sp['part_lbl']}', {{ ox: {callout_ox}, oy: -68, style: 'bare', col: '{acc_col}' }});"
         else:
             cam_call = f"        {sp['cam_js']}"
+            callout_js = f"\n        if (typeof K2D.callout3d === 'function') K2D.callout3d(cam, {callout_pos}, '{sp['part_lbl']}', {{ ox: {callout_ox}, oy: -68, style: 'bare', col: '{acc_col}' }});"
 
         cue_type = "pop" if idx == 0 else ("zip" if sp["trans"] in ("whip", "xrayScan") else "whoosh")
+        kw_js = f"if (typeof K2D.keyword === 'function') K2D.keyword('{sp['pill_lbl']}', SAFE.cx, IS_WIDE ? 90 : 142, sc, '#FFD43B', IS_WIDE ? 48 : 54); else K2D.pill('{sp['pill_lbl']}', SAFE.cx, SAFE.pillY, sc, C.white, 'rgba(10,16,26,0.84)', IS_WIDE ? 46 : 50);"
         shot_blocks.append(f"""  {{
     const st = cut({sp['line_a']});
     add({{
@@ -2816,7 +2892,7 @@ def _emit_unique_deep_dive_shots_js(
 {cam_call}
         E.render({st_var}.scene, cam, {{ focus: 2.55, aperture: 0.002, bloom: 0, exposure: 1.06, warm: 0.03, contrast: 1.05, shadowLift: 0.016, vignette: 0.20, t }});
         blit();
-        K2D.pill('{sp['pill_lbl']}', SAFE.cx, SAFE.pillY, sc, C.white, 'rgba(10,16,26,0.84)', IS_WIDE ? 46 : 50);
+        {kw_js}{callout_js}
       }},
     }});
     cue(st + 0.25, '{cue_type}', {{ gain: 0.58 }});
@@ -2997,13 +3073,13 @@ def _lint_shots_visuals(code: str, aspect: str = "9x16", topic: str = "") -> lis
                 warnings.append(f"{sid}: empty shot — has no focal K.sprite/K.asset/K.man/diagram primitive.")
             elif re.search(r"K\.man\s*\(", block) and not PROP_ONLY_RE.search(block):
                 warnings.append(f"{sid}: Tony-only shot — K.man has ZERO paired props/sprites/diagrams! Add a concrete topic visual beside Tony.")
-        if re.search(r"(?:(?:K|K2D)\.(?:pill|tag|label)|bigText)\(\s*['\"][^'\"]*[*~][^'\"]*['\"]", block):
-            warnings.append(f"{sid}: literal caption token (* or ~) inside pill/tag/label/bigText.")
-        pill_m = re.search(r"(?:K|K2D)\.pill\(\s*['\"]([^'\"]+)['\"]", block)
+        if re.search(r"(?:(?:K|K2D)\.(?:pill|tag|label|keyword|counter)|bigText)\(\s*['\"][^'\"]*[*~][^'\"]*['\"]", block):
+            warnings.append(f"{sid}: literal caption token (* or ~) inside pill/tag/label/keyword/bigText.")
+        pill_m = re.search(r"(?:K|K2D)\.(?:pill|keyword)\(\s*['\"]([^'\"]+)['\"]", block)
         big_m = re.search(r"bigText\(\s*['\"]([^'\"]+)['\"]", block)
         if pill_m and big_m and pill_m.group(1).strip().upper() == big_m.group(1).strip().upper():
-            warnings.append(f"{sid}: duplicate text {pill_m.group(1)!r} in both pill and bigText.")
-    for m in re.finditer(r"\b(?:K|K2D)\.(?:pill|tag)\s*\(", code):
+            warnings.append(f"{sid}: duplicate text {pill_m.group(1)!r} in both pill/keyword and bigText.")
+    for m in re.finditer(r"\b(?:K|K2D)\.(?:pill|tag|keyword)\s*\(", code):
         span = _find_call_args_span(code, m.end() - 1)
         if not span:
             continue
@@ -3016,9 +3092,9 @@ def _lint_shots_visuals(code: str, aspect: str = "9x16", topic: str = "") -> lis
         py_val = int(float(y_arg))
         if aspect == "9x16":
             if py_val > 1180:
-                warnings.append(f"Pill/tag placed at y={py_val} which collides with bottom captions (y>1180).")
-            elif py_val < 120 and "K2D.pill" in m.group(0):
-                warnings.append(f"K2D.pill placed at y={py_val} which collides with top BEAT/stageHud (y<120).")
+                warnings.append(f"Pill/tag/keyword placed at y={py_val} which collides with bottom captions (y>1180).")
+            elif py_val < 120 and ("K2D.pill" in m.group(0) or "K2D.keyword" in m.group(0)):
+                warnings.append(f"K2D overlay placed at y={py_val} which collides with top HUD safe band (y<120).")
         elif py_val > 800:
             warnings.append(f"16:9 pill/tag placed at y={py_val} which collides with widescreen captions (y>800).")
     if shot_matches and len(shot_matches) < 3:
@@ -3606,6 +3682,53 @@ def sanitize_cues(proj: Path) -> None:
     # Ensure an immediate scroll-stop SFX cue lands right at 0.02s so audio grabs attention before 0.2s
     if not any(float(c.get("t", 99.0)) <= 0.15 for c in clean_cues):
         clean_cues.insert(0, {"t": 0.02, "type": "whoosh", "gain": 0.72})
+
+    # Deterministically inject word-synced Foley SFX cues grounded in spoken timestamps
+    words_path = proj / "data" / "words.json"
+    non_trans_cues = [c for c in clean_cues if c.get("type") not in ("whoosh", "zip", "slide")]
+    if len(non_trans_cues) < 6 and words_path.exists():
+        try:
+            words_doc = json.loads(words_path.read_text(encoding="utf-8"))
+            word_entries = words_doc if isinstance(words_doc, list) else (words_doc.get("words") or [])
+        except Exception:
+            word_entries = []
+        foley_rules: tuple[tuple[str, str, float], ...] = (
+            (r"\b(?:water|ocean|sea|swim|dive|diving|submerge|splash|wave|rain|liquid|flood|pool)\w*\b", "splash", 0.56),
+            (r"\b(?:bubble|boil|fizz|nitrogen|gas|vapor|foam)\w*\b", "bubbles", 0.54),
+            (r"\b(?:breath|inhale|gasp|lung|pant|sigh|choke)\w*\b", "inhale", 0.58),
+            (r"\b(?:heart|pulse|blood|artery|vein|pump|pressure|chest)\w*\b", "heartbeat", 0.62),
+            (r"\b(?:crack|snap|break|crunch|bite|jaw|bone|crush|shatter|ice)\w*\b", "crunch", 0.60),
+            (r"\b(?:hit|slam|crash|smash|punch|impact|explode|boom|blast|shock)\w*\b", "slam", 0.62),
+            (r"\b(?:spark|zap|volt|electric|lightning|nerve|neuron|signal|flash|laser)\w*\b", "laser", 0.54),
+            (r"\b(?:burn|fire|heat|melt|acid|magma|lava|hot)\w*\b", "sizzle", 0.54),
+            (r"\b(?:second|minute|hour|clock|tick|millisecond)\w*\b", "tock", 0.50),
+            (r"\b(?:alarm|danger|deadly|fatal|panic|collapse|trap)\w*\b", "alarm", 0.46),
+            (r"\b(?:spring|bounce|jump|rebound|elastic|recoil)\w*\b", "boing", 0.52),
+            (r"\b(?:secret|trick|truth|answer|brain|light|glow)\w*\b", "chime", 0.50),
+        )
+        foley_compiled = [(re.compile(pat, re.I), ftype, fgain) for pat, ftype, fgain in foley_rules]
+        last_foley_t = -10.0
+        injected = 0
+        for w in word_entries:
+            if not isinstance(w, dict) or injected >= 10:
+                break
+            wtxt = str(w.get("w") or w.get("word") or "")
+            try:
+                wt = max(0.25, float(w.get("s", 0.0)))
+            except (TypeError, ValueError):
+                continue
+            if wt - last_foley_t < 1.85:
+                continue
+            if any(abs(wt - float(ec.get("t", -99.0))) < 0.75 for ec in clean_cues):
+                continue
+            for creg, ftype, fgain in foley_compiled:
+                if ftype in allowed_cues and creg.search(wtxt):
+                    clean_cues.append({"t": round(wt, 3), "type": ftype, "gain": fgain})
+                    last_foley_t = wt
+                    injected += 1
+                    break
+        clean_cues.sort(key=lambda item: float(item.get("t", 0.0)))
+
     cues_doc["cues"] = clean_cues
     cues_path.write_text(json.dumps(cues_doc, indent=1), encoding="utf-8")
 

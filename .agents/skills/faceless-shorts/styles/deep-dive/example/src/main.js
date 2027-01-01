@@ -333,7 +333,7 @@ function draw(t) {
     OP._overlays = resolvedOverlays;
     OP._handle = overlaysDoc.handle ?? script.handle ?? '';
     OP._handleFrom = overlaysDoc.handle_from ?? script.handle_from ?? 2.5;
-    OP._showHud = script.stage_hud !== false;
+    OP._showHud = script.stage_hud === true;
     OP.duration = () => T.dur;
     OP.draw = draw;
     OP.frame = (t, q = 0.92, fmt = 'image/jpeg') => { draw(t); return cv.toDataURL(fmt, q); };

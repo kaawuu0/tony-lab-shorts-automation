@@ -6,7 +6,7 @@ import { T, lineWords } from './timing.js';
 
 export const CAP = W > H
   ? { x: 960, y: 925, size: 78, maxW: 1380, minY: 820, maxY: 1020 }
-  : { x: 540, y: 1470, size: 112, maxW: 880, minY: 1310, maxY: 1620 };
+  : { x: 540, y: 1495, size: 96, maxW: 880, minY: 1340, maxY: 1635 };
 let caps = [];
 
 function autoChunks(text) {

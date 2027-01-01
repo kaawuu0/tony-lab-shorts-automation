@@ -4148,11 +4148,12 @@ export class Human {
     const wrDragR = clamp(-shVelR * 0.45, -10, 10);
 
     // Contrapposto weight shift + counterbalanced pelvis/spine + exact grounded sneaker compensation!
-    const shift = clamp((bSpine.shift + driftA * 0.20) * contrapposto, -1, 1);
-    const hipsX = shift * 0.016;
-    const hipsZ = preset === 'shock' ? -0.022 * k : driftB * 0.004;
-    const pelvRoll = shift * 2.2;
-    const pelvYaw = -shift * 3.0;
+    const actEnergy = preset === 'shock' ? 1.45 : (preset === 'demonstrate' || preset === 'explain' || preset === 'inspect' ? 1.28 : 1.08);
+    const shift = clamp((bSpine.shift * actEnergy + driftA * 0.24) * contrapposto, -1, 1);
+    const hipsX = shift * 0.022;
+    const hipsZ = preset === 'shock' ? -0.028 * k : driftB * 0.006;
+    const pelvRoll = shift * 3.0;
+    const pelvYaw = -shift * 4.4;
     const wR = clamp(0.5 + shift * 0.5, 0, 1);
     const hipLFlex = lerp(1.5, 4.8, wR);
     const hipRFlex = lerp(4.8, 1.5, wR);
@@ -4165,18 +4166,18 @@ export class Human {
     const hipsY = 0.044 + Math.max(dropL, dropR) + breath * 0.003 + preBreath * 0.003;
 
     // Asymmetric irregular blink + pre-turn anticipation blink (preserving calm almond resting drape!)
-    let lidVal = 0.06;
+    let lidVal = 0.05;
     if (preset === 'shock') {
       lidVal = -0.35;
     } else if (opts.blink !== false) {
       const bl = _organicBlink(time, seed, period, beats.length, holdFrac);
-      lidVal = clamp(lerp(0.06, 1.0, bl), 0.06, 1.0);
+      lidVal = clamp(lerp(0.05, 1.0, bl), 0.05, 1.0);
     }
 
     // Subtle living micro-saccades (never deadpan stare!)
     const look = opts.look != null ? opts.look : [
-      bEye.look[0] + driftC * 1.6,
-      bEye.look[1] + driftB * 0.85,
+      bEye.look[0] * 1.18 + driftC * 2.1,
+      bEye.look[1] * 1.15 + driftB * 1.05,
     ];
 
     const microTrem = preset === 'shock' ? _organic(time * 3.8, 2.3) * 0.55 : 0;

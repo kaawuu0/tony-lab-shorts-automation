@@ -81,6 +81,79 @@ export function pill(text, x, y, sc = 1, col = '#FFFFFF', bg = 'rgba(12,16,24,0.
   ctx.restore();
 }
 
+export function keyword(text, x, y, sc = 1, col = '#FFD43B', size = 60, outline = '#0B1018') {
+  const s = fin(sc, 0);
+  if (!ctx || s <= 0.01) return;
+  const lbl = cleanText(text);
+  if (!lbl) return;
+  const sz = clamp(fin(size, 60), 20, 108);
+  const rawX = fin(x, W * 0.5);
+  let py = fin(y, H > W ? 230 : 120);
+  if (Math.abs(rawX - W * 0.5) < W * 0.32 && py < 220) {
+    py = Math.max(py, H > W ? 136 : 92);
+  }
+  py = Math.min(py, H > W ? 1220 : H - 140);
+  const padScale = clamp(s, 0.05, 1.5);
+  const maxW = W - 76;
+  ctx.save();
+  ctx.translate(rawX, py);
+  ctx.scale(padScale, padScale);
+  ctx.font = `900 ${sz}px Inter, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = clamp(sz * 0.16, 4, 12);
+  ctx.strokeStyle = safeColor(outline, '#0B1018');
+  softShadow(0, 6, 16, 'rgba(0,0,0,0.62)', () => {
+    ctx.strokeText(lbl, 0, 0, maxW);
+  });
+  ctx.fillStyle = safeColor(col, '#FFD43B');
+  ctx.fillText(lbl, 0, 0, maxW);
+  ctx.restore();
+}
+
+export function counter(valueText, labelText, x, y, sc = 1, col = '#FFD43B', size = 64) {
+  const s = fin(sc, 0);
+  if (!ctx || s <= 0.01) return;
+  const valStr = cleanText(valueText);
+  const subStr = cleanText(labelText);
+  if (!valStr && !subStr) return;
+  const sz = clamp(fin(size, 64), 22, 108);
+  const rawX = fin(x, W * 0.5);
+  let py = fin(y, H > W ? 260 : 140);
+  if (Math.abs(rawX - W * 0.5) < W * 0.32 && py < 220) {
+    py = Math.max(py, H > W ? 148 : 96);
+  }
+  py = Math.min(py, H > W ? 1200 : H - 150);
+  const maxW = W * (H > W ? 0.82 : 0.48);
+  ctx.save();
+  ctx.translate(rawX, py);
+  ctx.scale(clamp(s, 0.05, 1.45), clamp(s, 0.05, 1.45));
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  if (valStr) {
+    ctx.font = `900 ${sz}px Inter, sans-serif`;
+    ctx.lineWidth = clamp(sz * 0.16, 4, 12);
+    ctx.strokeStyle = 'rgba(10,14,22,0.92)';
+    softShadow(0, 6, 16, 'rgba(0,0,0,0.6)', () => {
+      ctx.strokeText(valStr, 0, subStr ? -sz * 0.24 : 0, maxW);
+    });
+    ctx.fillStyle = safeColor(col, '#FFD43B');
+    ctx.fillText(valStr, 0, subStr ? -sz * 0.24 : 0, maxW);
+  }
+  if (subStr) {
+    const subSz = clamp(Math.round(sz * 0.40), 16, 36);
+    ctx.font = `800 ${subSz}px Inter, sans-serif`;
+    ctx.lineWidth = clamp(subSz * 0.18, 3, 7);
+    ctx.strokeStyle = 'rgba(10,14,22,0.92)';
+    ctx.strokeText(subStr, 0, valStr ? sz * 0.46 : 0, maxW);
+    ctx.fillStyle = '#E8F2FF';
+    ctx.fillText(subStr, 0, valStr ? sz * 0.46 : 0, maxW);
+  }
+  ctx.restore();
+}
+
 export function warning(x, y, s = 1) {
   const sc = clamp(fin(s, 0), 0, 3.0);
   if (!ctx || sc <= 0.01) return;
@@ -310,23 +383,42 @@ export function callout3d(cam, worldPos, text, opts = {}) {
   const col = safeColor(o.color, '#4FD1E8');
   const ox = o.ox != null ? fin(o.ox) : (sx > W * 0.54 ? -150 : 150);
   const oy = o.oy != null ? fin(o.oy) : (sy < 320 ? 90 : -95);
-  const sz = clamp(fin(o.size, IS_WIDE ? 28 : 30), 20, 44);
+  const sz = clamp(fin(o.size, IS_WIDE ? 30 : 35), 22, 48);
+  const styleMode = o.style || (o.bg ? 'pill' : 'bare');
   ctx.save(); ctx.globalAlpha *= clamp(al);
   ctx.font = `900 ${sz}px Inter, sans-serif`;
-  const bw = Math.min(W * 0.44, ctx.measureText(lbl).width + sz * 1.1);
-  const bh = sz * 1.55;
+  const textW = Math.min(W * 0.44, ctx.measureText(lbl).width);
+  const bw = textW + sz * 0.9;
+  const bh = sz * 1.48;
   const tx = clamp(sx + ox, bw * 0.5 + 32, W - bw * 0.5 - 32);
-  const ty = clamp(sy + oy, 110 + bh * 0.5, maxSafeY - bh * 0.5);
-  ctx.strokeStyle = col; ctx.lineWidth = 3.5; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo((sx + tx) * 0.5, ty); ctx.lineTo(tx, ty); ctx.stroke();
-  circle(sx, sy, 8, '#FFFFFF'); circle(sx, sy, 5, col);
-  softShadow(0, 6, 14, 'rgba(0,0,0,0.52)', () => {
+  const ty = clamp(sy + oy, 118 + bh * 0.5, maxSafeY - bh * 0.5);
+  ctx.strokeStyle = col; ctx.lineWidth = 3.0; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo((sx + tx) * 0.5, ty);
+  if (styleMode === 'bare') {
+    const dir = tx >= sx ? 1 : -1;
+    ctx.lineTo(tx - dir * (textW * 0.5 + 12), ty);
+    ctx.stroke();
+    circle(sx, sy, 7.5, '#FFFFFF'); circle(sx, sy, 4.5, col);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = clamp(sz * 0.17, 5, 9);
+    ctx.strokeStyle = 'rgba(10, 14, 22, 0.94)';
+    softShadow(0, 4, 10, 'rgba(0,0,0,0.6)', () => {
+      ctx.strokeText(lbl, tx, ty, W * 0.44);
+    });
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(lbl, tx, ty, W * 0.44);
+  } else {
+    ctx.lineTo(tx, ty); ctx.stroke();
+    circle(sx, sy, 6.5, '#FFFFFF'); circle(sx, sy, 4, col);
+    softShadow(0, 5, 12, 'rgba(0,0,0,0.48)', () => {
+      rr(tx - bw * 0.5, ty - bh * 0.5, bw, bh, bh * 0.46);
+      ctx.fillStyle = safeColor(o.bg, 'rgba(10, 16, 28, 0.78)'); ctx.fill();
+    });
     rr(tx - bw * 0.5, ty - bh * 0.5, bw, bh, bh * 0.46);
-    ctx.fillStyle = safeColor(o.bg, 'rgba(10, 16, 28, 0.88)'); ctx.fill();
-  });
-  rr(tx - bw * 0.5, ty - bh * 0.5, bw, bh, bh * 0.46);
-  ctx.lineWidth = 2.5; ctx.strokeStyle = col; ctx.stroke();
-  ctx.fillStyle = '#FFFFFF'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(lbl, tx, ty + 1, bw - sz * 0.45);
+    ctx.lineWidth = 1.8; ctx.strokeStyle = col; ctx.stroke();
+    ctx.fillStyle = '#FFFFFF'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(lbl, tx, ty + 1, bw - sz * 0.45);
+  }
   ctx.restore();
 }

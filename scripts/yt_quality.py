@@ -274,7 +274,7 @@ def analyze_script_beats(script_data: dict[str, Any]) -> dict[str, Any]:
         "has_x_contrast": len(x_list_lines) >= 1,
         "has_concrete_scale": len(scale_lines) >= 1,
         "has_pivot_question": len(pivot_lines) >= 1,
-        "word_budget_ok": 75 <= word_total <= 125,
+        "word_budget_ok": 85 <= word_total <= 155,
         "loop_tail_ok": loop_ok,
     }
     score = round(sum(1 for v in beats.values() if v) / len(beats) * 100)
