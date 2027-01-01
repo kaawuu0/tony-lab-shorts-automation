@@ -513,6 +513,64 @@
         "Mayo Clinic, 'Eye floaters vs. blue field entoptic phenomenon'",
         "American Academy of Ophthalmology, 'What Are Those Faint Moving Dots in My Vision?' (Scheerer's phenomenon; white blood cells in retinal capillaries)"
       ]
+    },
+    {
+      "schema_version": 2,
+      "format": "short",
+      "topic": "Shallow Water Blackout Mechanics",
+      "title": "How Hyperventilation TRICKS Your Body",
+      "style": "deep-dive",
+      "music_mood": "tension",
+      "video_id": "a9Qc8IePEXU",
+      "url": "https://www.youtube.com/shorts/a9Qc8IePEXU",
+      "privacy": "scheduled",
+      "publish_at": "2027-01-01T20:00:00Z",
+      "published_at": "2027-01-01T12:16:43.936846+00:00",
+      "metrics": {
+        "duration_sec": 21.29,
+        "lufs": -14.08,
+        "true_peak_dbtp": -1.97,
+        "lra_lu": 0.8,
+        "qa_gate_passed": true,
+        "vision_qa_ok": false,
+        "vision_qa_score": 7,
+        "hook_score": 55,
+        "hook_formula": "The Warning",
+        "title_score": 100,
+        "render_wall_sec": 1103.7,
+        "props_used": [],
+        "scenes_used": [
+          "SETS.oceanAbyss",
+          "SETS.physicsLab",
+          "SETS.studioStage",
+          "SETS.tonyLab",
+          "aerospaceCraft",
+          "brainNeuralRig",
+          "cyberLab",
+          "fitHero",
+          "monochromeDiorama",
+          "pressureVesselRig",
+          "scannerRig",
+          "studioPlinth"
+        ],
+        "ai_calls": {
+          "gemini_ok": 20,
+          "gemini_err": 0,
+          "nvidia_ok": 2,
+          "nvidia_err": 0,
+          "models_used": [
+            "gemini/gemini-3-flash-preview",
+            "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+          ]
+        }
+      },
+      "sources": [
+        "Mayo Clinic, 'Shallow Water Blackout: The Silent Killer'",
+        "Divers Alert Network (DAN), 'Mechanism of Hypoxic Blackout'",
+        "PMC10363065, 'Effects of hyperventilation on oxygenation and apnea breaking points'",
+        "Effects of hyperventilation on oxygenation, apnea breaking points, diving response, and spleen contraction during serial static apneas (https://pmc.ncbi.nlm.nih.gov/articles/PMC10363065/)",
+        "Shallow Water Blackout - StatPearls - NCBI Bookshelf (https://www.ncbi.nlm.nih.gov/books/NBK554620/)"
+      ]
     }
   ],
   "pruned_video_ids": [
