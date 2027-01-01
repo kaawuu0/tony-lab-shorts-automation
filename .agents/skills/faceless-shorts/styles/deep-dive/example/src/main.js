@@ -29,35 +29,31 @@ function _applyStudioTransition(transMode, progress) {
     const dir = -1;
     const dxPrev = dir * W * easeOut;
     const dxCurr = dxPrev - dir * W;
-    ctx.fillStyle = '#070B12';
-    ctx.fillRect(0, 0, W, H);
+    ctx.drawImage(_prevCv, 0, 0, W, H);
     ctx.save();
-    ctx.globalAlpha = clamp(1 - ease * 0.45);
     ctx.drawImage(_prevCv, dxPrev, 0, W, H);
-    ctx.restore();
     ctx.drawImage(_currCv, dxCurr, 0, W, H);
-    // Crisp directional motion-streak band along the whip seam
+    // Warm sunlit camera whip-pan streak across seam (zero harsh black background flash)
     const seamX = clamp(dxCurr, 0, W);
-    const streakA = Math.sin(k * Math.PI) * 0.36;
+    const streakA = Math.sin(k * Math.PI) * 0.28;
     if (streakA > 0.01) {
-      const grad = ctx.createLinearGradient(seamX - 110, 0, seamX + 110, 0);
-      grad.addColorStop(0, 'rgba(79,209,232,0)');
-      grad.addColorStop(0.5, `rgba(180,242,255,${streakA.toFixed(3)})`);
-      grad.addColorStop(1, 'rgba(79,209,232,0)');
+      const grad = ctx.createLinearGradient(seamX - 140, 0, seamX + 140, 0);
+      grad.addColorStop(0, 'rgba(255,232,190,0)');
+      grad.addColorStop(0.5, `rgba(255,244,218,${streakA.toFixed(3)})`);
+      grad.addColorStop(1, 'rgba(255,232,190,0)');
       ctx.fillStyle = grad;
-      ctx.fillRect(seamX - 110, 0, 220, H);
+      ctx.fillRect(seamX - 140, 0, 280, H);
     }
+    ctx.restore();
     return;
   }
   if (transMode === 'zoomThrough') {
-    const sOut = 1 + ease * 0.42;
-    const sIn = 1.18 - easeOut * 0.18;
-    ctx.fillStyle = '#070B12';
-    ctx.fillRect(0, 0, W, H);
+    // Seamless CGI push-zoom morph: zooms out prev scene smoothly under zooms-in next scene (zero black void!)
+    const sOut = 1 + ease * 0.34;
+    const sIn = 1.14 - easeOut * 0.14;
     ctx.save();
     ctx.translate(W * 0.5, H * 0.45);
     ctx.scale(sOut, sOut);
-    ctx.globalAlpha = clamp(1 - ease);
     ctx.drawImage(_prevCv, -W * 0.5, -H * 0.45, W, H);
     ctx.restore();
     ctx.save();
@@ -77,19 +73,18 @@ function _applyStudioTransition(transMode, progress) {
     ctx.clip();
     ctx.drawImage(_currCv, 0, 0, W, H);
     ctx.restore();
-    const beamH = 38;
+    const beamH = 34;
     const g = ctx.createLinearGradient(0, scanY - beamH, 0, scanY + beamH * 0.45);
-    g.addColorStop(0, 'rgba(79,209,232,0)');
-    g.addColorStop(0.65, 'rgba(79,209,232,0.58)');
-    g.addColorStop(0.85, 'rgba(230,252,255,0.88)');
-    g.addColorStop(1, 'rgba(79,209,232,0)');
+    g.addColorStop(0, 'rgba(255,220,160,0)');
+    g.addColorStop(0.65, 'rgba(255,236,196,0.45)');
+    g.addColorStop(1, 'rgba(255,220,160,0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, scanY - beamH, W, beamH * 1.45);
     return;
   }
   if (transMode === 'irisWipe') {
     const cx = W * 0.5, cy = H * 0.44;
-    const maxR = Math.hypot(W, H) * 0.65;
+    const maxR = Math.hypot(W, H) * 0.68;
     const r = Math.max(4, maxR * easeOut);
     ctx.drawImage(_prevCv, 0, 0, W, H);
     ctx.save();
@@ -97,13 +92,6 @@ function _applyStudioTransition(transMode, progress) {
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.clip();
     ctx.drawImage(_currCv, 0, 0, W, H);
-    ctx.restore();
-    ctx.save();
-    ctx.strokeStyle = `rgba(79,209,232,${(1 - k) * 0.72})`;
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.stroke();
     ctx.restore();
     return;
   }

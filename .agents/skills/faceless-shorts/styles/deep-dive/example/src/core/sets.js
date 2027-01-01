@@ -2003,7 +2003,17 @@ export function rooftopTerrace(E, opts = {}) {
   const floor = FX.texturedFloor({ preset: 'tarmac', color: '#787E8C', size: 16, repeat: [5, 5], roughness: 0.62, metalness: 0.10 });
   scene.add(floor);
   const skyline = new THREE.Group();
-  const bMat = pbrMaterial('brushedDark', { color: '#586884', roughness: 0.72, metalness: 0.12 });
+  const winTex = canvasTex(128, 256, (g, w, h) => {
+    g.fillStyle = '#6A7C98';
+    g.fillRect(0, 0, w, h);
+    for (let r = 0; r < 14; r++) {
+      for (let c = 0; c < 4; c++) {
+        g.fillStyle = ((r * 3 + c) % 5 === 0) ? '#FFE29C' : (((r + c) % 3 === 0) ? '#98D4F4' : '#4E6078');
+        g.fillRect(10 + c * 28, 12 + r * 17, 16, 10);
+      }
+    }
+  }, [1, 2], true);
+  const bMat = new THREE.MeshStandardMaterial({ map: winTex, roughness: 0.58, metalness: 0.14 });
   for (let i = -5; i <= 5; i++) {
     const h = 2.6 + ((Math.abs(i * 19 + 7) % 5) * 0.95);
     const tower = new THREE.Mesh(new THREE.BoxGeometry(0.95, h, 0.95), bMat);

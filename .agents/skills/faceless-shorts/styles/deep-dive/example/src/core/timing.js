@@ -389,9 +389,9 @@ export function speechStateAt(t) {
   }
 
   // 4. Coarticulated C1 Gaussian * raised-cosine crossfade over nearby phoneme anchors.
-  //    Using compact radius R=0.120s with sigma=0.048..0.068s ensures smooth 3-5 frame transitions
-  //    between adjacent syllables while preserving crisp bilabial/labiodental hits!
-  const R = 0.120;
+  //    Crisp radius R=0.088s with sigma=0.036..0.052s gives energetic animated cartoon lip movement
+  //    with clear open vowels & snappy bilabial closures rather than half-closed slurring.
+  const R = 0.088;
   let wSum = 0;
   let open = 0, width = 0, round = 0, wide = 0, teeth = 0, lowerTeeth = 0, tongue = 0, jawDrop = 0;
   let pressEnv = 0;
@@ -415,15 +415,15 @@ export function speechStateAt(t) {
 
     // Consonant dominance envelopes ensure real lip seals on m/b/p and real tuck on f/v across 3-4 frames!
     if (a.k === 'MBP') {
-      const pr = c1Bump(d / clamp(a.span * 0.92, 0.058, 0.082));
+      const pr = c1Bump(d / clamp(a.span * 0.85, 0.048, 0.072));
       if (pr > pressEnv) pressEnv = pr;
     } else if (a.k === 'FV') {
-      const tk = c1Bump(d / clamp(a.span * 0.90, 0.056, 0.080));
+      const tk = c1Bump(d / clamp(a.span * 0.85, 0.046, 0.070));
       if (tk > tuckEnv) tuckEnv = tk;
     }
 
     if (Math.abs(d) >= R) continue;
-    const sigma = clamp(a.span * 0.82, 0.048, 0.068);
+    const sigma = clamp(a.span * 0.72, 0.036, 0.052);
     const hann = 0.5 + 0.5 * Math.cos(Math.PI * (d / R));
     const g = Math.exp(-0.5 * (d * d) / (sigma * sigma));
     const wt = hann * g * (a.v.w || 1.0);

@@ -126,10 +126,26 @@ class TestP0VisualDeclutterAndDomains(unittest.TestCase):
         self.assertNotIn("SETS.xrayStage", code)
         self.assertNotIn("SETS.insides", code)
         self.assertNotIn("SETS.xrayMaterial", code)
-        # Multiple distinct populated worlds + character acting + OTS camera framing
+        # Multiple distinct populated worlds + 2-3 character scenes + 3+ pure element-focus scenes (no Tony in every shot)
         distinct_sets = set(re.findall(r"SETS\.(\w+)\(", code))
         self.assertGreaterEqual(len(distinct_sets), 5, f"Expected >=5 distinct worlds, got {distinct_sets}")
-        self.assertGreaterEqual(code.count("makeTony("), len(lines))
+        tony_count = code.count("makeTony(")
+        self.assertGreaterEqual(tony_count, 2, f"Expected at least 2 host acting shots, got {tony_count}")
+        self.assertLess(tony_count, len(lines), f"Must NOT put character in every scene ({tony_count}/{len(lines)})")
+        # Also verify full storyboard -> shots workflow produces 2 host shots (0, 3) + 4 pure element focus shots
+        sb = pipeline._build_fallback_storyboard(
+            lines, {"topic": "Why Free Divers Black Out Underwater", "style": "deep-dive"}
+        )
+        sb_hosts = sum(1 for s in sb if s.get("tony") == "full")
+        self.assertGreaterEqual(sb_hosts, 1)
+        self.assertLessEqual(sb_hosts, 3)
+        # Strictly topic-relevant rigs: no generic lightningArc or pendulumClockwork on diving hypoxia beats
+        self.assertNotIn("lightningArc(", code)
+        self.assertNotIn("pendulumClockworkRig(", code)
+        self.assertTrue(
+            "Props3D.diverAscentRig" in code or "Props3D.lungAlveoliRig" in code or "Props3D.oximeterMeterRig" in code,
+            f"Expected topic-specific diving/respiratory rigs in:\n{code}",
+        )
         self.assertIn("K2D.keyword", code)
         self.assertIn("K2D.callout3d", code)
         # Non-wave diving beats should not plaster wavePulses on every shot
@@ -191,11 +207,17 @@ class TestP1BokehWindowsAndActing(unittest.TestCase):
           createElement: () => ({ width: 256, height: 256, getContext: stub2d }),
         };
         const SETS = await import('./src/core/sets.js');
+        const Props3D = await import('./src/core/props3d.js');
         const E = { envMap: null, setEnvMood: () => null };
         for (const name of ['sunlitHall', 'cozyLibrary', 'modernLoftLab', 'coastalPoolside', 'rooftopTerrace', 'underwaterGrotto', 'observatoryDeck']) {
           const st = SETS[name](E);
           if (!st || !st.scene) throw new Error(name + ' failed to return scene');
           st.update?.(0.5);
+        }
+        for (const rigName of ['lungAlveoliRig', 'diverAscentRig', 'oximeterMeterRig', 'thermoPistonRig', 'vaultShieldRig']) {
+          const r = Props3D[rigName]();
+          if (!r || !r.isObject3D || r.group !== r) throw new Error(rigName + ' invalid Object3D/group');
+          r.update?.(0.6, 0.5);
         }
         """
         proc = subprocess.run(["node", "--input-type=module", "-e", node_script], cwd=dd_root, capture_output=True, text=True, check=False)

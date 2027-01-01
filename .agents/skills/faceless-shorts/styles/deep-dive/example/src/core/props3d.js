@@ -806,10 +806,10 @@ function gantryFaceTex(ringCol = '#357D8F') {
  */
 export function scannerRig({ ringCol = '#2B7D92', accentCol = '#607891', beamCol = '#3A8CA0' } = {}) {
   const grp = new THREE.Group();
-  // Pre-compensated sRGB hexes target crisp CT carbon/slate housing #263B54 / #1E3048 / trim #60768C
-  const carbonHousingMat = pbrMaterial('brushedDark', { color: '#6C849B', roughness: 0.46, metalness: 0.56, clearcoat: 0.14, envMapIntensity: 0.56 });
-  const darkMat = pbrMaterial('brushedDark', { color: accentCol === '#16212E' ? '#607891' : accentCol, roughness: 0.52, metalness: 0.52, envMapIntensity: 0.50 });
-  const metalTrimMat = pbrMaterial('metal', { color: '#A5B5C4', roughness: 0.38, metalness: 0.72, envMapIntensity: 0.60 });
+  // Crisp Comic-Toon clinical CT housing: brushed porcelain-steel + cobalt slate accents (zero heavy black block)
+  const carbonHousingMat = pbrMaterial('metal', { color: '#C6D6E6', roughness: 0.36, metalness: 0.34, clearcoat: 0.22, envMapIntensity: 0.62 });
+  const darkMat = pbrMaterial('brushedDark', { color: accentCol === '#16212E' ? '#58728C' : '#58728C', roughness: 0.44, metalness: 0.44, envMapIntensity: 0.56 });
+  const metalTrimMat = pbrMaterial('metal', { color: '#DCE8F4', roughness: 0.32, metalness: 0.62, envMapIntensity: 0.66 });
   const calmAccentM = new THREE.MeshStandardMaterial({
     color: ringCol,
     emissive: '#1B5A6B',
@@ -881,25 +881,25 @@ export function scannerRig({ ringCol = '#2B7D92', accentCol = '#607891', beamCol
     grp.add(tick);
   }
 
-  // Heavy chamfered carbon/titanium pedestal base & patient cradle bed
-  const base = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.36, 0.54), darkMat);
-  base.position.set(0, 0.18, -0.35);
+  // Compact chamfered clinical plinth & articulated patient cradle bed
+  const base = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.24, 0.46), darkMat);
+  base.position.set(0, 0.16, -0.35);
   base.castShadow = true;
   base.receiveShadow = true;
   grp.add(base);
 
-  const bed = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.072, 1.88), pbrMaterial('brushedDark', { color: '#7389A0', roughness: 0.58, metalness: 0.28, envMapIntensity: 0.48 }));
-  bed.position.set(0, 0.52, 0.15);
+  const bed = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.068, 1.56), pbrMaterial('metal', { color: '#B8CADE', roughness: 0.44, metalness: 0.24, envMapIntensity: 0.56 }));
+  bed.position.set(0, 0.46, 0.10);
   bed.castShadow = true;
   bed.receiveShadow = true;
   grp.add(bed);
-  for (const sx of [-0.34, 0.34]) {
-    const sideRail = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.036, 1.86), metalTrimMat);
-    sideRail.position.set(sx, 0.556, 0.15);
+  for (const sx of [-0.31, 0.31]) {
+    const sideRail = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.036, 1.54), calmAccentM);
+    sideRail.position.set(sx, 0.496, 0.10);
     grp.add(sideRail);
   }
-  const rail = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.36, 0.55), darkMat);
-  rail.position.set(0, 0.31, 0.58);
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.26, 0.44), darkMat);
+  rail.position.set(0, 0.28, 0.44);
   grp.add(rail);
 
   // Preserved as invisible empty Group so shots.js / sheet.js .update() & .laser calls stay 100% compatible
@@ -1348,36 +1348,89 @@ export function shockwaveBlast({ coreCol = '#FF6A2B', ringCol = '#FFD43B' } = {}
 }
 
 /**
- * True 3D Sculpted Brain & Live Synaptic Impulse Rig (zero 2D stickers!).
+ * True 3D Sculpted Comic-Toon Brain with Gyri Folds, Temporal Lobes, Cerebellum & Synaptic Impulses.
  */
-export function brainNeuralRig({ pulseCol = '#4FD1E8', tissueCol = '#D27A8A' } = {}) {
+export function brainNeuralRig({ pulseCol = '#4FD1E8', tissueCol = '#E47E92' } = {}) {
   const grp = new THREE.Group();
-  const maps = proceduralMaps('organic', { repeat: [2, 2], strength: 2.8, baseHex: tissueCol });
-  const cortexMat = new THREE.MeshPhysicalMaterial({
+  const maps = proceduralMaps('organic', { repeat: [3, 3], strength: 2.2, baseHex: tissueCol });
+  const cortexMat = new THREE.MeshStandardMaterial({
     map: maps.map,
     normalMap: maps.normalMap,
-    normalScale: new THREE.Vector2(1.2, 1.2),
+    normalScale: new THREE.Vector2(0.85, 0.85),
     color: tissueCol,
-    roughness: 0.46,
-    clearcoat: 0.25,
-    sheen: 0.35,
-    sheenColor: new THREE.Color('#F2A6B4'),
+    roughness: 0.56,
+    metalness: 0.02,
+  });
+  const gyrusMat = new THREE.MeshStandardMaterial({
+    color: '#F6AAB8',
+    roughness: 0.48,
+    metalness: 0.02,
+  });
+  const cerebMat = new THREE.MeshStandardMaterial({
+    color: '#C86278',
+    roughness: 0.60,
+    metalness: 0.02,
   });
   const pulseGrp = new THREE.Group();
+  pulseGrp.rotation.y = 0.38;
+  pulseGrp.rotation.x = 0.10;
   grp.add(pulseGrp);
+
   for (const sx of [-1, 1]) {
-    const hemi = new THREE.Mesh(new THREE.SphereGeometry(0.28, 28, 22), cortexMat);
-    hemi.scale.set(0.82, 0.96, 1.26);
-    hemi.position.set(sx * 0.145, 0.14, 0);
+    // Primary elongated cerebral hemisphere + distinct temporal lobe & sculpted gyri ridges
+    const hemi = new THREE.Mesh(new THREE.SphereGeometry(0.24, 24, 18), cortexMat);
+    hemi.scale.set(0.76, 0.88, 1.32);
+    hemi.position.set(sx * 0.138, 0.14, 0.01);
+    hemi.rotation.z = sx * -0.06;
     hemi.castShadow = true;
     pulseGrp.add(hemi);
+
+    const temporal = new THREE.Mesh(new THREE.SphereGeometry(0.145, 18, 14), cortexMat);
+    temporal.scale.set(0.82, 0.72, 1.25);
+    temporal.position.set(sx * 0.19, 0.03, 0.07);
+    pulseGrp.add(temporal);
+
+    // Curved surface cortical gyri ridges so brain silhouette & folds read unmistakably
+    for (let g = 0; g < 5; g++) {
+      const zOff = -0.18 + g * 0.095;
+      const rArc = 0.145 - Math.abs(g - 2) * 0.018;
+      const fold = new THREE.Mesh(
+        new THREE.TorusGeometry(rArc, 0.024, 8, 18, Math.PI * 1.15),
+        g % 2 === 0 ? gyrusMat : cortexMat,
+      );
+      fold.position.set(sx * 0.135, 0.15 + (g % 2) * 0.018, zOff);
+      fold.rotation.y = sx * (0.28 + (g - 2) * 0.14);
+      fold.rotation.x = 0.32 + (g % 2) * 0.24;
+      pulseGrp.add(fold);
+    }
+
+    // Striated cerebellum lobe tucked low behind occipital cortex
+    const cereb = new THREE.Mesh(new THREE.SphereGeometry(0.125, 18, 12), cerebMat);
+    cereb.scale.set(0.95, 0.78, 0.92);
+    cereb.position.set(sx * 0.105, -0.02, -0.19);
+    pulseGrp.add(cereb);
+    for (let r = -1; r <= 1; r++) {
+      const rib = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.012, 6, 16, Math.PI * 0.9), gyrusMat);
+      rib.position.set(sx * 0.105, -0.02 + r * 0.035, -0.19);
+      rib.rotation.x = Math.PI / 2;
+      pulseGrp.add(rib);
+    }
   }
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.052, 0.28, 16), cortexMat);
-  stem.position.set(0, -0.14, -0.06);
-  stem.rotation.x = 0.18;
+
+  // Tapered anatomical brainstem + glowing axon pathways hugging cortex contours
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.038, 0.22, 16), cerebMat);
+  stem.position.set(0, -0.12, -0.08);
+  stem.rotation.x = 0.28;
   pulseGrp.add(stem);
 
-  const pulseM = new THREE.MeshStandardMaterial({ color: pulseCol, emissive: pulseCol, emissiveIntensity: 0.85, roughness: 0.2 });
+  const pulseM = new THREE.MeshStandardMaterial({ color: pulseCol, emissive: pulseCol, emissiveIntensity: 0.78, roughness: 0.2 });
+  const pathwayMat = new THREE.MeshStandardMaterial({ color: pulseCol, emissive: pulseCol, emissiveIntensity: 0.42, transparent: true, opacity: 0.65 });
+  for (const ang of [-0.45, 0.45]) {
+    const tract = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.008, 6, 36, Math.PI * 1.15), pathwayMat);
+    tract.position.set(0, 0.14, 0.01);
+    tract.rotation.y = Math.PI / 2 + ang;
+    pulseGrp.add(tract);
+  }
   const pulses = [];
   for (let i = 0; i < 8; i++) {
     const dot = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 10), pulseM);
@@ -1386,13 +1439,13 @@ export function brainNeuralRig({ pulseCol = '#4FD1E8', tissueCol = '#D27A8A' } =
   }
   return bindGroupRig(grp, {
     update(t = 0) {
-      pulseGrp.rotation.y = Math.sin(t * 0.45) * 0.42;
-      const pulseScale = 1 + Math.sin(t * 3.5) * 0.02;
+      pulseGrp.rotation.y = 0.36 + Math.sin(t * 0.52) * 0.32;
+      const pulseScale = 1 + Math.sin(t * 3.5) * 0.018;
       pulseGrp.scale.setScalar(pulseScale);
       for (let i = 0; i < pulses.length; i++) {
         const a = (i / pulses.length) * Math.PI * 2 + t * (1.8 + (i % 3) * 0.4);
-        const r = 0.26 + Math.sin(t * 3 + i) * 0.05;
-        pulses[i].position.set(Math.cos(a) * r, 0.14 + Math.sin(a * 2) * 0.16, Math.sin(a) * r * 1.2);
+        const r = 0.27 + Math.sin(t * 3 + i) * 0.035;
+        pulses[i].position.set(Math.cos(a) * r * 0.92, 0.14 + Math.sin(a * 2) * 0.15, Math.sin(a) * r * 1.25);
       }
     },
   }, pulseM);
@@ -1762,14 +1815,16 @@ export function pressureVesselRig({ fluidCol = '#2088B4', gaugeCol = '#FF6A2B', 
   dialGrp.rotation.y = -0.35;
   const dialCase = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.05, 24), steelM);
   dialCase.rotation.x = Math.PI / 2;
-  const dialFace = new THREE.Mesh(new THREE.CircleGeometry(0.13, 24), new THREE.MeshStandardMaterial({ color: '#0C1826', roughness: 0.4 }));
+  const dialFace = new THREE.Mesh(new THREE.CircleGeometry(0.13, 24), new THREE.MeshStandardMaterial({ color: '#EEF6FC', roughness: 0.36 }));
   dialFace.position.z = 0.028;
+  const dangerArc = new THREE.Mesh(new THREE.RingGeometry(0.092, 0.122, 18, 1, 0.1, Math.PI * 0.65), new THREE.MeshStandardMaterial({ color: gaugeCol, emissive: gaugeCol, emissiveIntensity: 0.30, roughness: 0.35 }));
+  dangerArc.position.z = 0.0295;
   const needlePivot = new THREE.Group();
   needlePivot.position.z = 0.032;
-  const needle = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.10, 0.008), new THREE.MeshStandardMaterial({ color: gaugeCol, emissive: gaugeCol, emissiveIntensity: 0.45 }));
+  const needle = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.10, 0.008), new THREE.MeshStandardMaterial({ color: gaugeCol, emissive: gaugeCol, emissiveIntensity: 0.45 }));
   needle.position.y = 0.042;
   needlePivot.add(needle);
-  dialGrp.add(dialCase, dialFace, needlePivot);
+  dialGrp.add(dialCase, dialFace, dangerArc, needlePivot);
   grp.add(dialGrp);
 
   // Rising pressurized gas micro-bubbles inside chamber
@@ -2061,4 +2116,276 @@ export function earCochleaRig({ membraneCol = '#E89098', nerveCol = '#4FD1E8' } 
       grp.rotation.y = Math.sin(t * 0.5) * 0.22;
     },
   }, cochM);
+}
+
+/**
+ * Hero Rig: Dual Stylized Bronchial Lungs & Alveolar O2/CO2 Gas-Exchange Cutaway (respiratory/diving/hypoxia topics).
+ */
+export function lungAlveoliRig({ lungCol = '#E46E7C', o2Col = '#4FD1E8', co2Col = '#FF9C38' } = {}) {
+  const grp = new THREE.Group();
+  const lungM = new THREE.MeshStandardMaterial({ color: lungCol, roughness: 0.42, metalness: 0.04 });
+  const tracheaM = new THREE.MeshStandardMaterial({ color: '#E8B0A8', roughness: 0.48 });
+
+  const trachea = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.34, 18), tracheaM);
+  trachea.position.y = 0.28;
+  grp.add(trachea);
+
+  const lobsters = [];
+  const bronchusRingM = new THREE.MeshStandardMaterial({ color: '#F2C8C0', roughness: 0.42 });
+  for (let r = 0; r < 4; r++) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.058, 0.010, 8, 20), bronchusRingM);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.16 + r * 0.07;
+    grp.add(ring);
+  }
+  const lobes = lobsters;
+  for (const side of [-1, 1]) {
+    const lobe = new THREE.Group();
+    lobe.position.set(side * 0.20, -0.02, 0);
+    const bronchus = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.042, 0.22, 12), tracheaM);
+    bronchus.rotation.z = side * -0.58;
+    bronchus.position.set(-side * 0.08, 0.14, 0);
+    const mainSac = new THREE.Mesh(new THREE.SphereGeometry(0.19, 22, 16), lungM);
+    mainSac.scale.set(0.88, 1.38, 0.72);
+    const subSac = new THREE.Mesh(new THREE.SphereGeometry(0.14, 18, 14), lungM);
+    subSac.position.set(side * 0.04, -0.15, 0.04);
+    const vein = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.012, 8, 20, Math.PI * 0.85), bronchusRingM);
+    vein.position.set(side * 0.02, -0.02, 0.12);
+    vein.rotation.z = side * 0.4;
+    lobe.add(bronchus, mainSac, subSac, vein);
+    grp.add(lobe);
+    lobes.push(lobe);
+  }
+
+  // Flowing Oxygen (cyan) vs Rising CO2 (amber) spherical gas markers
+  const gasNodes = [];
+  const o2M = new THREE.MeshStandardMaterial({ color: o2Col, emissive: o2Col, emissiveIntensity: 0.42, roughness: 0.22 });
+  const co2M = new THREE.MeshStandardMaterial({ color: co2Col, emissive: co2Col, emissiveIntensity: 0.42, roughness: 0.22 });
+  for (let i = 0; i < 12; i++) {
+    const isO2 = i % 2 === 0;
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.026, 12, 10), isO2 ? o2M : co2M);
+    grp.add(m);
+    gasNodes.push({ m, isO2, phase: (i * 0.19) % 1.0, lane: ((i % 3) - 1) * 0.16 });
+  }
+
+  return bindGroupRig(grp, {
+    lobes,
+    update(t = 0, stress = 0.5) {
+      const s = Math.max(0.1, Math.min(1.0, Number(stress) || 0.5));
+      const breath = 1.0 + Math.sin(t * 2.8) * (0.09 + 0.06 * s);
+      for (const lb of lobes) lb.scale.set(breath, 1.0 + Math.sin(t * 2.8) * 0.07, breath);
+      for (const g of gasNodes) {
+        const u = (t * (g.isO2 ? 0.55 : 0.72) + g.phase) % 1.0;
+        const x = g.lane + Math.sin(t * 2.0 + g.phase * 6.0) * 0.06;
+        const y = g.isO2 ? (0.34 - u * 0.62) : (-0.30 + u * 0.64);
+        g.m.position.set(x, y, 0.14);
+        g.m.scale.setScalar(0.75 + 0.35 * Math.sin(u * Math.PI));
+      }
+      grp.rotation.y = Math.sin(t * 0.55) * 0.22;
+    },
+  }, lungM);
+}
+
+/**
+ * Hero Rig: Articulated Free-Diver / Swimmer Ascending Under Sunlight & Bubble Plume (diving/ocean/swim topics).
+ */
+export function diverAscentRig({ suitCol = '#1B7B7E', accentCol = '#FFD43B' } = {}) {
+  const grp = new THREE.Group();
+  const suitM = new THREE.MeshStandardMaterial({ color: suitCol, roughness: 0.44 });
+  const skinM = new THREE.MeshStandardMaterial({ color: '#DFAB84', roughness: 0.54 });
+  const trimM = new THREE.MeshStandardMaterial({ color: accentCol, emissive: accentCol, emissiveIntensity: 0.22, roughness: 0.36 });
+  const tankM = pbrMaterial('metal', { color: '#D4E2EE', roughness: 0.32, metalness: 0.64 });
+  const frameM = pbrMaterial('brushedDark', { color: '#223244', roughness: 0.42, metalness: 0.50 });
+  const lensM = new THREE.MeshPhysicalMaterial({ color: '#6AD8FF', emissive: '#2EA8D8', emissiveIntensity: 0.28, roughness: 0.12, transparent: true, opacity: 0.78 });
+
+  const diver = new THREE.Group();
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.088, 0.24, 6, 14), suitM);
+  torso.position.y = 0.0;
+  const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.16, 0.115), frameM);
+  chestPlate.position.set(0, 0.06, 0.01);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.072, 16, 14), skinM);
+  head.position.y = 0.23;
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.074, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), suitM);
+  cap.position.y = 0.235;
+  const maskFrame = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.044, 0.036), frameM);
+  maskFrame.position.set(0, 0.238, 0.058);
+  const goggles = new THREE.Mesh(new THREE.BoxGeometry(0.098, 0.030, 0.016), lensM);
+  goggles.position.set(0, 0.238, 0.076);
+  // Twin-band silver scuba cylinder tank & valve strapped on back
+  const tank = new THREE.Mesh(new THREE.CapsuleGeometry(0.046, 0.20, 6, 14), tankM);
+  tank.position.set(0, 0.05, -0.105);
+  const tankBand = new THREE.Mesh(new THREE.CylinderGeometry(0.050, 0.050, 0.034, 16), trimM);
+  tankBand.position.set(0, 0.11, -0.105);
+  diver.add(torso, chestPlate, head, cap, maskFrame, goggles, tank, tankBand);
+
+  const legs = [];
+  const arms = [];
+  for (const s of [-1, 1]) {
+    const leg = new THREE.Group();
+    leg.position.set(s * 0.045, -0.15, 0);
+    const calf = new THREE.Mesh(new THREE.CapsuleGeometry(0.036, 0.22, 4, 10), suitM);
+    calf.position.y = -0.12;
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.016, 0.22), trimM);
+    fin.position.set(0, -0.26, 0.075);
+    leg.add(calf, fin);
+    diver.add(leg);
+    legs.push(leg);
+
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.028, 0.20, 4, 10), suitM);
+    arm.position.set(s * 0.115, 0.10, 0.04);
+    arm.rotation.z = s * -0.28;
+    arm.rotation.x = -0.45;
+    diver.add(arm);
+    arms.push(arm);
+  }
+  diver.rotation.x = 0.34;
+  diver.rotation.y = -0.22;
+  grp.add(diver);
+
+  // Rising depth markers & trailing oxygen bubbles
+  const bubs = [];
+  const bubM = new THREE.MeshStandardMaterial({ color: '#DCF8FF', emissive: '#6AE8FF', emissiveIntensity: 0.45, roughness: 0.15 });
+  for (let i = 0; i < 16; i++) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.016 + (i % 3) * 0.008, 10, 8), bubM);
+    grp.add(m);
+    bubs.push({ m, x: ((i % 5) - 2) * 0.06, z: ((i % 3) - 1) * 0.05, ph: (i * 0.17) % 1.0 });
+  }
+
+  return bindGroupRig(grp, {
+    diver,
+    update(t = 0, progress = 0.5) {
+      const p = Math.max(0, Math.min(1, Number(progress) || 0.5));
+      diver.position.y = -0.14 + p * 0.28 + Math.sin(t * 2.2) * 0.04;
+      diver.rotation.y = Math.sin(t * 0.8) * 0.28;
+      legs[0].rotation.x = Math.sin(t * 5.2) * 0.48;
+      legs[1].rotation.x = -Math.sin(t * 5.2) * 0.48;
+      for (const b of bubs) {
+        const u = (b.ph + t * 0.65) % 1.0;
+        b.m.position.set(b.x + Math.sin(t * 3 + b.ph * 8) * 0.03, -0.35 + u * 0.78, b.z);
+        b.m.scale.setScalar(0.5 + u * 0.8);
+      }
+    },
+  }, suitM);
+}
+
+/**
+ * Hero Rig: Comic-Toon Clinical Pulse-Oximeter & Telemetry Console with Recessed OLED Viewport,
+ * Glowing Radial SpO2 Gauge, 3D Capsule LED Bars & Integrated Bezel Alert Dome.
+ */
+export function oximeterMeterRig({ safeCol = '#3CE8B5', warnCol = '#FF5238' } = {}) {
+  const grp = new THREE.Group();
+  const housingM = pbrMaterial('metal', { color: '#DDE9F5', roughness: 0.34, metalness: 0.32, clearcoat: 0.24 });
+  const bodyM = pbrMaterial('brushedDark', { color: '#2B425B', roughness: 0.42, metalness: 0.56 });
+  const screenM = new THREE.MeshStandardMaterial({ color: '#102438', emissive: '#0B1D30', emissiveIntensity: 0.42, roughness: 0.24 });
+  const trimM = pbrMaterial('metal', { color: '#78D4EE', roughness: 0.28, metalness: 0.62 });
+
+  const consoleBox = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.46, 0.15), bodyM);
+  const bezel = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.52, 0.10), housingM);
+  bezel.position.z = -0.022;
+  const screenBg = new THREE.Mesh(new THREE.PlaneGeometry(0.58, 0.38), screenM);
+  screenBg.position.z = 0.077;
+  const screenFrame = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.012, 8, 28, Math.PI * 1.45), trimM);
+  screenFrame.position.set(-0.17, 0.05, 0.082);
+  screenFrame.rotation.z = Math.PI * 0.28;
+  const thumbClip = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.07, 0.18), trimM);
+  thumbClip.position.set(0, -0.26, 0.02);
+  grp.add(bezel, consoleBox, screenBg, screenFrame, thumbClip);
+
+  const safeM = new THREE.MeshStandardMaterial({ color: safeCol, emissive: safeCol, emissiveIntensity: 0.62, roughness: 0.22 });
+  const warnM = new THREE.MeshStandardMaterial({ color: warnCol, emissive: warnCol, emissiveIntensity: 0.68, roughness: 0.22 });
+  const bars = [];
+  for (let i = 0; i < 6; i++) {
+    const h = 0.05 + i * 0.036;
+    const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.028, h, 4, 10), i >= 4 ? safeM : warnM);
+    b.position.set(-0.12 + i * 0.072, -0.09 + h * 0.5, 0.088);
+    grp.add(b);
+    bars.push(b);
+  }
+  const lampCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.078, 0.04, 16), bodyM);
+  lampCollar.position.set(0, 0.26, 0);
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.052, 16, 12), warnM);
+  beacon.position.set(0, 0.30, 0);
+  grp.add(lampCollar, beacon);
+
+  return bindGroupRig(grp, {
+    bars,
+    beacon,
+    update(t = 0, stress = 0.6) {
+      const level = Math.max(0.15, 1.0 - Math.max(0, Math.min(0.85, (Number(stress) || 0.5) * 0.75)));
+      bars.forEach((b, idx) => {
+        const thresh = (idx + 1) / bars.length;
+        const active = level >= thresh - 0.12;
+        b.scale.y = active ? (0.85 + 0.2 * Math.sin(t * 4.5 + idx)) : 0.22;
+      });
+      beacon.scale.setScalar(0.88 + 0.22 * (0.5 + 0.5 * Math.sin(t * 7.5)));
+      grp.rotation.y = Math.sin(t * 0.5) * 0.20;
+    },
+  }, safeM);
+}
+
+/**
+ * Hero Rig: Kinetic Combustion / Thermal Piston Cutaway (engine, extreme heat, altitude, energy topics).
+ */
+export function thermoPistonRig({ glowCol = '#FF6A2B' } = {}) {
+  const grp = new THREE.Group();
+  const blockM = pbrMaterial('brushedDark', { color: '#38465A', roughness: 0.44, metalness: 0.66 });
+  const steelM = pbrMaterial('metal', { color: '#B4C4D4', roughness: 0.28, metalness: 0.80 });
+  const flameM = new THREE.MeshStandardMaterial({ color: glowCol, emissive: glowCol, emissiveIntensity: 0.68, roughness: 0.2 });
+
+  const sleeve = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.24, 0.24, 0.56, 28, 1, true, Math.PI * 0.3, Math.PI * 1.4),
+    blockM,
+  );
+  sleeve.material.side = THREE.DoubleSide;
+  const piston = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.20, 0.16, 24), steelM);
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.36, 12), steelM);
+  rod.position.y = -0.22;
+  piston.add(rod);
+  const plasma = new THREE.Mesh(new THREE.SphereGeometry(0.14, 18, 14), flameM);
+  plasma.position.y = 0.18;
+  grp.add(sleeve, piston, plasma);
+
+  return bindGroupRig(grp, {
+    piston,
+    plasma,
+    update(t = 0) {
+      const cyc = Math.sin(t * 5.2);
+      piston.position.y = -0.06 + cyc * 0.14;
+      plasma.scale.setScalar(0.75 + Math.max(0, cyc) * 0.55);
+      flameM.emissiveIntensity = 0.35 + Math.max(0, cyc) * 0.65;
+      grp.rotation.y = Math.sin(t * 0.55) * 0.25;
+    },
+  }, flameM);
+}
+
+/**
+ * Hero Rig: Multi-Layer Structural Shield / Vault Plate Impact Assembly (materials, armor, earth, safety topics).
+ */
+export function vaultShieldRig({ armorCol = '#D8963C', boltCol = '#4FD1E8' } = {}) {
+  const grp = new THREE.Group();
+  const plateM = pbrMaterial('metal', { color: armorCol, roughness: 0.36, metalness: 0.70 });
+  const coreM = pbrMaterial('brushedDark', { color: '#28364A', roughness: 0.45, metalness: 0.62 });
+  const boltM = new THREE.MeshStandardMaterial({ color: boltCol, emissive: boltCol, emissiveIntensity: 0.45 });
+
+  const plates = [];
+  for (let i = 0; i < 3; i++) {
+    const p = new THREE.Mesh(new THREE.BoxGeometry(0.54 - i * 0.06, 0.64 - i * 0.08, 0.06), i % 2 === 0 ? plateM : coreM);
+    p.position.z = (i - 1) * 0.11;
+    grp.add(p);
+    plates.push(p);
+  }
+  const waveRing = new THREE.Mesh(new THREE.TorusGeometry(0.30, 0.016, 10, 32), boltM);
+  waveRing.position.z = 0.20;
+  grp.add(waveRing);
+
+  return bindGroupRig(grp, {
+    plates,
+    waveRing,
+    update(t = 0) {
+      plates.forEach((p, idx) => { p.position.z = (idx - 1) * 0.11 + Math.sin(t * 3.0 + idx * 0.7) * 0.028; });
+      const u = (t * 0.8) % 1.0;
+      waveRing.scale.setScalar(0.35 + u * 0.95);
+      grp.rotation.y = -0.25 + Math.sin(t * 0.6) * 0.22;
+    },
+  }, plateM);
 }

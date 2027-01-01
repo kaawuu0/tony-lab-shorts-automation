@@ -393,10 +393,19 @@ export function callout3d(cam, worldPos, text, opts = {}) {
   const tx = clamp(sx + ox, bw * 0.5 + 32, W - bw * 0.5 - 32);
   const ty = clamp(sy + oy, 118 + bh * 0.5, maxSafeY - bh * 0.5);
   ctx.strokeStyle = col; ctx.lineWidth = 3.0; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo((sx + tx) * 0.5, ty);
+  ctx.beginPath(); ctx.moveTo(sx, sy);
   if (styleMode === 'bare') {
     const dir = tx >= sx ? 1 : -1;
-    ctx.lineTo(tx - dir * (textW * 0.5 + 12), ty);
+    const textEdgeX = tx - dir * (textW * 0.5 + 14);
+    const hasHorizRoom = (dir > 0 && textEdgeX > sx + 26) || (dir < 0 && textEdgeX < sx - 26);
+    if (hasHorizRoom) {
+      const midX = (sx + textEdgeX) * 0.5;
+      ctx.lineTo(midX, ty);
+      ctx.lineTo(textEdgeX, ty);
+    } else {
+      const stemY = ty + (ty < sy ? bh * 0.42 : -bh * 0.42);
+      ctx.lineTo(tx, stemY);
+    }
     ctx.stroke();
     circle(sx, sy, 7.5, '#FFFFFF'); circle(sx, sy, 4.5, col);
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -409,6 +418,7 @@ export function callout3d(cam, worldPos, text, opts = {}) {
     ctx.fillStyle = '#FFFFFF';
     ctx.fillText(lbl, tx, ty, W * 0.44);
   } else {
+    ctx.lineTo((sx + tx) * 0.5, ty);
     ctx.lineTo(tx, ty); ctx.stroke();
     circle(sx, sy, 6.5, '#FFFFFF'); circle(sx, sy, 4, col);
     softShadow(0, 5, 12, 'rgba(0,0,0,0.48)', () => {

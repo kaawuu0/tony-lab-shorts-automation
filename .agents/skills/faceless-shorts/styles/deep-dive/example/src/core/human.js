@@ -3654,18 +3654,18 @@ export class Human {
 
     // Seamless vertex-shader jaw drop moves chin & painted anchor beard together without seams/cracks.
     if (this._jawUniforms?.uJawDrop) {
-      this._jawUniforms.uJawDrop.value = sp.jawDrop * (1 - sp.press * 0.92) * 0.0110;
+      this._jawUniforms.uJawDrop.value = sp.jawDrop * (1 - sp.press * 0.92) * 0.0255;
     }
 
     const effOpen = sp.open * (1 - sp.press * 0.96);
-    // On F/V (tuck), lift upper lip slightly so upper teeth visibly rest onto the tucked-in lower lip!
-    const upLipY = 0.0014 + effOpen * 0.0028 + sp.wide * 0.0005 + sp.smile * 0.0005 + sp.tuck * 0.0015 - sp.press * 0.0007;
-    const rawLoY = -0.0014 - effOpen * 0.0064 - sp.round * 0.0004 + sp.press * 0.0007;
+    // Energetic cartoon/Arcane lip-sync opening so syllables read crisply across closeups & OTS frames
+    const upLipY = 0.0016 + effOpen * 0.0046 + sp.wide * 0.0010 + sp.smile * 0.0007 + sp.tuck * 0.0018 - sp.press * 0.0008;
+    const rawLoY = -0.0016 - effOpen * 0.0124 - sp.round * 0.0008 + sp.press * 0.0008;
     const loLipY = lerp(rawLoY, -0.0012, sp.tuck * 0.88);
     const upInner = upLipY - 0.0012;
     const loInner = loLipY + 0.0012;
     const cavSpan = Math.max(0.0004, upInner - loInner);
-    const showInterior = cavSpan > 0.0008 && sp.press < 0.72 && (effOpen > 0.06 || sp.tuck > 0.18 || sp.teeth > 0.18);
+    const showInterior = cavSpan > 0.0008 && sp.press < 0.72 && (effOpen > 0.05 || sp.tuck > 0.16 || sp.teeth > 0.16);
 
     // Rounded O/W purses forward; M/B/P presses slightly inward; F/V tucks lower lip inward!
     const lipZRound = sp.round * 0.0017;
@@ -3805,9 +3805,9 @@ export class Human {
     r3(this.leg.R.hip, [-(q.hipR?.[0] ?? 0), q.hipR?.[1] ?? 0, q.hipR?.[2] ?? 2]);
     this.leg.R.kn.rotation.set(D(q.knR ?? 2), 0, 0);
 
-    // Calm confident almond lids (subtle natural rest drape over TOP 25-30% of iris!)
+    // Alert expressive almond lids (resting clean & bright without drowsy half-blink droop)
     if (this.lids) {
-      let lidL = q.lid ?? 0.08, lidR = q.lid ?? 0.04;
+      let lidL = q.lid ?? -0.06, lidR = q.lid ?? -0.08;
       if (q.eyes === 'wide') { lidL = -0.35; lidR = -0.35; }
       else if (q.eyes === 'closed') { lidL = 1.0; lidR = 1.0; }
       else if (q.eyes === 'squint') { lidL = 0.36; lidR = 0.34; }
@@ -4219,13 +4219,13 @@ export class Human {
     const dropR = _legDrop(hipRFlex, knR, hipROut) + Math.sin(D(pelvRoll)) * 0.090;
     const hipsY = 0.044 + Math.max(dropL, dropR) + breath * 0.003 + preBreath * 0.003;
 
-    // Asymmetric irregular blink + pre-turn anticipation blink (preserving calm almond resting drape!)
-    let lidVal = 0.05;
+    // Asymmetric irregular blink + pre-turn anticipation blink (preserving alert open resting eyes!)
+    let lidVal = -0.08;
     if (preset === 'shock') {
       lidVal = -0.35;
     } else if (opts.blink !== false) {
       const bl = _organicBlink(time, seed, period, beats.length, holdFrac);
-      lidVal = clamp(lerp(0.05, 1.0, bl), 0.05, 1.0);
+      lidVal = clamp(lerp(-0.08, 1.0, bl), -0.08, 1.0);
     }
 
     // Subtle living micro-saccades (never deadpan stare!)
@@ -4269,7 +4269,7 @@ export class Human {
     if (opts.eyes) p.eyes = opts.eyes;
     if (opts.mouth) p.mouth = opts.mouth;
     this.pose(p);
-    if (opts.lipSync) this.talkAt(time, opts.mouthShapeFn, { rest: p.mouth, headBob: false });
+    if (opts.lipSync) this.talkAt(time, opts.mouthShapeFn, { rest: p.mouth, headBob: opts.headBob !== false });
     return p;
   }
 
