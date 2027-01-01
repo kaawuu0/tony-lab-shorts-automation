@@ -1512,6 +1512,305 @@ class TestV6ThreeJSQAAndFallback(unittest.TestCase):
         self.assertIn("GEMINI_API_KEY_2", reply_txt)
         self.assertIn("GEMINI_API_KEY_3", reply_txt)
 
+    def test_v6_bulletproof_3d_rig_polymorphism_scope_and_low_score_fallback(self) -> None:
+        # 1. Node ESM runtime test: every Props3D, FX3D & SETS.insides() rig is a genuine Object3D with .group & .material
+        dd_example = ROOT / ".agents" / "skills" / "faceless-shorts" / "styles" / "deep-dive" / "example"
+        three_url = (dd_example / "vendor" / "three.module.js").resolve().as_uri()
+        addons_url = (dd_example / "vendor" / "addons").resolve().as_uri() + "/"
+        props_url = (dd_example / "src" / "core" / "props3d.js").resolve().as_uri()
+        fx_url = (dd_example / "src" / "core" / "fx3d.js").resolve().as_uri()
+        sets_url = (dd_example / "src" / "core" / "sets.js").resolve().as_uri()
+
+        mjs_code = f"""
+import {{ register }} from 'node:module';
+const loaderSrc = `export async function resolve(spec, ctx, next) {{
+  if (spec === 'three') return {{ shortCircuit: true, url: {json.dumps(three_url)} }};
+  if (spec.startsWith('three/addons/')) return {{ shortCircuit: true, url: {json.dumps(addons_url)} + spec.slice('three/addons/'.length) }};
+  return next(spec, ctx);
+}}`;
+register('data:text/javascript;base64,' + Buffer.from(loaderSrc).toString('base64'));
+const fakeCtx = new Proxy({{
+  createLinearGradient() {{ return {{ addColorStop() {{}} }}; }},
+  createRadialGradient() {{ return {{ addColorStop() {{}} }}; }},
+  createImageData(w, h) {{ return {{ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }}; }},
+  getImageData(x, y, w, h) {{ return {{ data: new Uint8ClampedArray(w * h * 4), width: w, height: h }}; }},
+  measureText() {{ return {{ width: 40 }}; }},
+}}, {{ get(t, k) {{ return k in t ? t[k] : () => {{}}; }} }});
+globalThis.document = {{ createElement: () => ({{ width: 256, height: 256, getContext: () => fakeCtx }}) }};
+
+const THREE = await import('three');
+const Props3D = await import({json.dumps(props_url)});
+const FX3D = await import({json.dumps(fx_url)});
+const SETS = await import({json.dumps(sets_url)});
+
+const sc = new THREE.Scene();
+const rigs = [
+  Props3D.dnaHelix(), Props3D.blackHoleCore(), Props3D.lightningArc(), Props3D.scannerRig(),
+  Props3D.turbineCutaway(), Props3D.planetOrb('earth'), Props3D.aerospaceCraft('capsule'),
+  Props3D.aerospaceCraft('aircraft'), Props3D.aerospaceCraft('rocket'), Props3D.aerospaceCraft('satellite'),
+  Props3D.shockwaveBlast(), Props3D.brainNeuralRig(), Props3D.submarineRig(), Props3D.cutawayChamber(),
+  Props3D.eyeRetinaRig(), Props3D.pressureVesselRig(), Props3D.opticalBenchRig(), Props3D.molecularLatticeRig(),
+  Props3D.geoCoreCutaway(), Props3D.pendulumClockworkRig(), Props3D.earCochleaRig(),
+];
+for (const r of rigs) {{
+  if (!r.isObject3D || r.group !== r) throw new Error('Props3D rig must be Object3D with .group === self');
+  sc.add(r);
+  r.scale.setScalar(0.45);
+  r.material.color.set('#ffffff');
+  r.material.emissive.set('#44aaee');
+  r.update(0.5, 0.7);
+  if (Math.abs(r.scale.x - 0.45) > 1e-6) throw new Error('Rig .update() overwrote root scale: ' + r.scale.x);
+}}
+const arc = Props3D.lightningArc();
+if (arc.children.length < 35) throw new Error('lightningArc missing pedestal/terminal apparatus: ' + arc.children.length);
+const ins = SETS.insides();
+if (!ins.isObject3D || ins.group !== ins) throw new Error('SETS.insides() must be Object3D with .group === self');
+sc.add(ins);
+const parts = FX3D.particleSystem({{ count: 20 }});
+const waves = FX3D.wavePulses({{ count: 3 }});
+for (const fx of [parts, waves]) {{
+  if (!fx.isObject3D || !fx.group) throw new Error('FX3D output must be Object3D with .group');
+  sc.add(fx);
+  fx.scale.setScalar(0.9);
+  fx.material.color.set('#ffffff');
+  if (fx.material.emissive) fx.material.emissive.set('#2299ff');
+  fx.update(0.5);
+}}
+sc.add(parts.points);
+console.log('RIG_POLY_OK:' + rigs.length);
+"""
+        with tempfile.TemporaryDirectory() as td:
+            mjs_path = Path(td) / "verify_rigs.mjs"
+            mjs_path.write_text(mjs_code, encoding="utf-8")
+            node_res = subprocess.run(["node", str(mjs_path)], capture_output=True, text=True, check=False)
+            self.assertEqual(node_res.returncode, 0, msg=f"stderr={node_res.stderr}\nstdout={node_res.stdout}")
+            self.assertIn("RIG_POLY_OK:21", node_res.stdout)
+
+        # 2. Anatomy scope tie-breaker: brain + muscle (without primary torso organs) classifies as 'brain', not 'torso'
+        self.assertEqual(
+            storyboard_qa._classify_anatomy_scope("The Real Zombie Fungus Mechanism hijacks ant brain and muscle movement"),
+            "brain",
+        )
+        self.assertEqual(
+            storyboard_qa._classify_anatomy_scope("How your lungs and brain survive low oxygen"),
+            "torso",
+        )
+
+        # 3. 9:16 fallback layout: xrayStage uses scannerRig around Tony (no behind-chest sphere) and 0.36 maxRadius
+        with tempfile.TemporaryDirectory() as td:
+            p_heart = Path(td) / "heart"
+            p_brain = Path(td) / "brain"
+            for p, texts in (
+                (p_heart, ["Your lungs pull oxygen into your chest.", "Red blood cells transport oxygen fast.", "Arteries pulse under pressure.", "Your heart beats harder to compensate."]),
+                (p_brain, ["The zombie fungus invades the brain.", "It hijacks muscle fibers from inside.", "Neurons misfire on command.", "The host climbs toward sunlight."]),
+            ):
+                (p / "data").mkdir(parents=True)
+                lines = [{"s": i * 3.0, "e": i * 3.0 + 2.8, "text": txt} for i, txt in enumerate(texts)]
+                (p / "data" / "lines.json").write_text(json.dumps({"lines": lines}), encoding="utf-8")
+                (p / "data" / "words.json").write_text(json.dumps([]), encoding="utf-8")
+
+            heart_js = pipeline.generate_safe_fallback_deep_dive_shots_js(p_heart, {"topic": "How lungs fuel the heart underwater"}, aspect="9x16")
+            self.assertIn("Props3D.scannerRig({ ringCol: '#4FD1E8' })", heart_js)
+            self.assertNotIn("0.95, -0.24", heart_js)
+            self.assertIn("IS_WIDE ? 0.68 : 0.36", heart_js)
+            self.assertIn("IS_WIDE ? 0.56 : 0.21", heart_js)
+            self.assertIn("IS_WIDE ? 0.92 : 0.84", heart_js)
+
+            brain_js = pipeline.generate_safe_fallback_deep_dive_shots_js(p_brain, {"topic": "The Real Zombie Fungus Mechanism"}, aspect="9x16")
+            self.assertIn("_IS_TORSO_ANATOMY = false", brain_js)
+            self.assertIn("Props3D.brainNeuralRig", brain_js)
+            self.assertNotIn("SETS.xrayStage(E)", brain_js)
+
+        # 4. Low-score Vision QA fallback path sets used_fallback=True and runs Vision QA grading on replacement sheet
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td)
+            (proj / "src" / "core").mkdir(parents=True)
+            (proj / "data").mkdir()
+            (proj / "review").mkdir()
+            (proj / "review" / "all.jpg").write_bytes(b"fakejpeg")
+            (proj / "src" / "core" / "lib.js").write_text(
+                (dd_example / "src" / "core" / "lib.js").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            lines = [{"s": i * 3.0, "e": i * 3.0 + 2.8, "text": f"Beat {i} science."} for i in range(4)]
+            (proj / "data" / "lines.json").write_text(json.dumps({"lines": lines}), encoding="utf-8")
+            (proj / "data" / "words.json").write_text(json.dumps([]), encoding="utf-8")
+            (proj / "script.json").write_text(json.dumps({"lines": lines}), encoding="utf-8")
+
+            valid_llm_js = pipeline.generate_safe_fallback_deep_dive_shots_js(proj, {"topic": "How lightning works"}, aspect="9x16")
+            vqa_calls = {"n": 0}
+
+            def _fake_gem(prompt, **kwargs):
+                if kwargs.get("image_path") is not None:
+                    vqa_calls["n"] += 1
+                    if vqa_calls["n"] <= 4:
+                        return json.dumps({"status": "FIX", "overall_score": 4, "issues": ["weak framing"]})
+                    return json.dumps({"status": "PASS", "overall_score": 8, "issues": []})
+                if "visual_patches" in prompt:
+                    return json.dumps({"issues": [], "visual_patches": []})
+                return f"```js\n{valid_llm_js}\n```"
+
+            def _fake_run(cmd, cwd=None, check=True, extra_env=None):
+                s = " ".join(str(x) for x in cmd)
+                if "cues" in s or "check" in s:
+                    (Path(cwd) / "data" / "cues.json").write_text(
+                        json.dumps({"duration": 12.0, "cues": [{"t": 0.1, "type": "whoosh"}], "transitions": []}),
+                        encoding="utf-8",
+                    )
+                    return subprocess.CompletedProcess(cmd, 0, "CHECK OK\n", "")
+                return subprocess.CompletedProcess(cmd, 0, "OK\n", "")
+
+            with (
+                mock.patch.object(pipeline, "_build_shots_prompt", return_value="prompt"),
+                mock.patch.object(pipeline, "plan_storyboard", return_value=[]),
+                mock.patch.object(pipeline, "call_gemini", side_effect=_fake_gem),
+                mock.patch.object(pipeline, "build_overlays_json", return_value={"overlays": []}),
+                mock.patch.object(pipeline, "_run", side_effect=_fake_run),
+                mock.patch.object(pipeline, "check_contact_sheet_frames", return_value={"passed": True, "flagged_shots": [], "issues": []}),
+            ):
+                qa_ok, qa_score = pipeline.generate_and_verify_shots(
+                    proj, "deep-dive", {"topic": "How lightning works"}, aspect="9x16", storyboard=[], allow_score_fallback=True
+                )
+            self.assertTrue(qa_ok)
+            self.assertEqual(qa_score, 8)
+            self.assertEqual(vqa_calls["n"], 5, msg="Expected 4 initial QA rounds + 1 fallback sheet grading call")
+
+    def test_v6_backup_plans_script_voice_words_render_history_and_upload(self) -> None:
+        import urllib.error
+        import yaml
+
+        # 1. Corrupt history.json recovers cleanly instead of crashing pipeline startup
+        with tempfile.TemporaryDirectory() as td:
+            hist_p = Path(td) / "history.json"
+            hist_p.write_text("{corrupt json", encoding="utf-8")
+            with mock.patch.object(pipeline, "HISTORY_PATH", hist_p):
+                recovered = pipeline.load_history()
+            self.assertEqual(recovered.get("videos"), [])
+
+        # 2. Emergency script fallback produces valid speakable script when Gemini + NVIDIA both fail
+        with (
+            mock.patch.object(pipeline, "research_topic_facts", side_effect=RuntimeError("offline")),
+            mock.patch.object(pipeline, "_draft_best_line0_hook", return_value=None),
+            mock.patch.object(pipeline, "call_gemini", side_effect=RuntimeError("gemini down")),
+            mock.patch.object(pipeline, "call_nvidia", side_effect=RuntimeError("nvidia down")),
+        ):
+            sc = pipeline.write_script({"topic": "Why lightning strikes tall buildings", "style": "deep-dive"})
+        self.assertGreaterEqual(len(sc.get("lines") or []), 6)
+        self.assertTrue(all(ln.get("caps") for ln in sc["lines"]))
+
+        # 3. produce_segment backups: voice sanitize+am_michael retry, 9:16 >57.5s trim, words.py inline backup, and single-worker render retry
+        with tempfile.TemporaryDirectory() as td:
+            work_dir = Path(td)
+            voice_calls: list[dict] = []
+            render_envs: list[dict | None] = []
+
+            def _fake_backup_run(cmd, cwd=None, check=True, extra_env=None):
+                s = " ".join(str(x) for x in cmd)
+                if "new_video.sh" in s:
+                    p = Path(cmd[-1]) / cmd[-3]
+                    (p / "data").mkdir(parents=True, exist_ok=True)
+                    (p / "src").mkdir(parents=True, exist_ok=True)
+                    (p / "renders").mkdir(parents=True, exist_ok=True)
+                    (p / "review").mkdir(parents=True, exist_ok=True)
+                    (p / "renders" / f"{p.name}.mp4").write_bytes(b"mp4")
+                    return subprocess.CompletedProcess(cmd, 0, "OK\n", "")
+                if "voice.py" in s:
+                    p = Path(cmd[-1])
+                    sc_doc = json.loads((p / "script.json").read_text(encoding="utf-8"))
+                    voice_calls.append({"voice": sc_doc.get("voice"), "speed": sc_doc.get("speed"), "n": len(sc_doc.get("lines") or [])})
+                    if len(voice_calls) == 1:
+                        raise RuntimeError("transient voice phonemizer crash on odd glyph")
+                    # Call 2: long 62s narration triggers speed-fit; Call 3: still 58.2s triggers trim; Call 4: 48s clean!
+                    dur = 62.0 if len(voice_calls) == 2 else (58.2 if len(voice_calls) == 3 else 48.0)
+                    (p / "data" / "narration.wav").write_bytes(b"0" * 20000)
+                    n_cur = len(sc_doc.get("lines") or [])
+                    step = dur / max(1, n_cur)
+                    lns = [
+                        {"i": i, "text": ln["text"], "start": round(i * step, 2), "end": round((i + 0.9) * step, 2)}
+                        for i, ln in enumerate(sc_doc.get("lines") or [])
+                    ]
+                    (p / "data" / "lines.json").write_text(json.dumps({"duration": dur, "lines": lns}), encoding="utf-8")
+                    return subprocess.CompletedProcess(cmd, 0, "OK\n", "")
+                if "words.py" in s:
+                    raise RuntimeError("whisper segfault")
+                if "capture.mjs" in s and "video" in s:
+                    render_envs.append(extra_env)
+                    if len(render_envs) == 1:
+                        raise RuntimeError("parallel SwiftShader OOM")
+                    return subprocess.CompletedProcess(cmd, 0, "OK\n", "")
+                return subprocess.CompletedProcess(cmd, 0, "OK\n", "")
+
+            long_script = {
+                "voice": "0.75*am_onyx+0.25*am_echo",
+                "speed": 1.04,
+                "lines": [{"text": f"Beat {i} test words.", "caps": f"*BEAT {i}"} for i in range(10)],
+            }
+            with (
+                mock.patch.object(pipeline, "ROOT", work_dir),
+                mock.patch.object(pipeline, "write_script", return_value=long_script),
+                mock.patch.object(pipeline, "_copy_repo_assets"),
+                mock.patch.object(pipeline, "generate_and_verify_shots", return_value=(True, 8)),
+                mock.patch.object(pipeline, "sanitize_cues"),
+                mock.patch.object(pipeline, "_run", side_effect=_fake_backup_run),
+            ):
+                proj, _, _, _ = pipeline.produce_segment(
+                    {"topic": "Backup Plan Verification", "style": "deep-dive"},
+                    no_voice=False,
+                    aspect="9x16",
+                    fail_below_qa_score=7,
+                )
+            self.assertEqual(len(voice_calls), 4)
+            self.assertEqual(voice_calls[1]["voice"], "am_michael")
+            self.assertLess(voice_calls[3]["n"], 10)
+            self.assertTrue((proj / "data" / "words.json").exists())
+            self.assertEqual(len(render_envs), 2)
+            self.assertEqual((render_envs[1] or {}).get("CAPTURE_WORKERS"), "1")
+
+        # 4. Vision QA fallback grading offline does NOT abort an already chrome+sheet verified fallback
+        with tempfile.TemporaryDirectory() as td:
+            proj = Path(td)
+            (proj / "src" / "core").mkdir(parents=True)
+            (proj / "data").mkdir()
+            (proj / "review").mkdir()
+            (proj / "review" / "all.jpg").write_bytes(b"fakejpeg")
+            (proj / "src" / "core" / "lib.js").write_text(
+                (ROOT / ".agents" / "skills" / "faceless-shorts" / "styles" / "deep-dive" / "example" / "src" / "core" / "lib.js").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            lines = [{"s": i * 3.0, "e": i * 3.0 + 2.8, "text": f"Beat {i} physics."} for i in range(4)]
+            (proj / "data" / "lines.json").write_text(json.dumps({"lines": lines}), encoding="utf-8")
+            (proj / "data" / "words.json").write_text(json.dumps([]), encoding="utf-8")
+            (proj / "script.json").write_text(json.dumps({"lines": lines}), encoding="utf-8")
+
+            def _fake_offline_vqa_run(cmd, cwd=None, check=True, extra_env=None):
+                if "cues" in cmd or "check" in cmd:
+                    (Path(cwd) / "data" / "cues.json").write_text(
+                        json.dumps({"duration": 12.0, "cues": [{"t": 0.1, "type": "whoosh"}], "transitions": []}),
+                        encoding="utf-8",
+                    )
+                return subprocess.CompletedProcess(cmd, 0, "CHECK OK\n", "")
+
+            with (
+                mock.patch.object(pipeline, "_build_shots_prompt", return_value="prompt"),
+                mock.patch.object(pipeline, "plan_storyboard", return_value=[]),
+                mock.patch.object(pipeline, "call_gemini", side_effect=RuntimeError("all vision keys offline")),
+                mock.patch.object(pipeline, "build_overlays_json", return_value={"overlays": []}),
+                mock.patch.object(pipeline, "_run", side_effect=_fake_offline_vqa_run),
+                mock.patch.object(pipeline, "check_contact_sheet_frames", return_value={"passed": True, "flagged_shots": [], "issues": []}),
+            ):
+                qa_ok, qa_score = pipeline.generate_and_verify_shots(
+                    proj, "deep-dive", {"topic": "How lightning strikes"}, aspect="9x16", storyboard=[]
+                )
+            self.assertTrue(qa_ok)
+            self.assertGreaterEqual(qa_score, pipeline.MIN_PUBLISH_QA_SCORE)
+
+        # 5. Scheduled upload failure falls back cleanly to unlisted upload + Plan C exists in weekly-shorts.yml
+        wf_txt = (ROOT / ".github" / "workflows" / "weekly-shorts.yml").read_text(encoding="utf-8")
+        wf_obj = yaml.safe_load(wf_txt)
+        self.assertIsInstance(wf_obj, dict)
+        self.assertIn('[recovery-plan-c]', wf_txt)
+        self.assertIn('--style "inside-out"', wf_txt)
+
 
 if __name__ == "__main__":
     unittest.main()

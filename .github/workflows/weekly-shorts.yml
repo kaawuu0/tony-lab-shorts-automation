@@ -218,6 +218,24 @@ jobs:
             fi
             python3 scripts/pipeline.py "${RECOVERY_ARGS[@]}" 2>&1 | tee -a run_output.log
             PIPE_RC=${PIPESTATUS[0]}
+            if [ "$PIPE_RC" -ne 0 ] && [ "$STYLE_INPUT" != "inside-out" ] && ! grep -qE "YouTubeOAuth|invalid_grant|uploadLimitExceeded|quotaExceeded" run_output.log; then
+              FAILED_TOPIC_2=$(grep '^\[topic\] ' run_output.log | tail -n 1 | sed -E 's/^\[topic\] (.*) \(style=.*$/\1/' || true)
+              echo "[recovery-plan-c] Attempt 2 exited with code $PIPE_RC; pivoting to 2D inside-out backup style..." | tee -a run_output.log
+              rm -rf work
+              sleep 10
+              EXCL_BOTH="$FAILED_TOPIC"
+              if [ -n "$FAILED_TOPIC_2" ] && [ "$FAILED_TOPIC_2" != "$FAILED_TOPIC" ]; then
+                EXCL_BOTH="${EXCL_BOTH:+$EXCL_BOTH|}$FAILED_TOPIC_2"
+              fi
+              PLAN_C_ARGS=(--style "inside-out" --privacy "$PRIVACY_INPUT" --publish-mode "$PUBLISH_MODE_INPUT" --out-dir artifacts_out)
+              if [ -n "$TOPIC_INPUT" ]; then
+                PLAN_C_ARGS+=(--topic "$TOPIC_INPUT")
+              elif [ -n "$EXCL_BOTH" ]; then
+                PLAN_C_ARGS+=(--exclude-topics "$EXCL_BOTH")
+              fi
+              python3 scripts/pipeline.py "${PLAN_C_ARGS[@]}" 2>&1 | tee -a run_output.log
+              PIPE_RC=${PIPESTATUS[0]}
+            fi
           fi
           exit "$PIPE_RC"
 

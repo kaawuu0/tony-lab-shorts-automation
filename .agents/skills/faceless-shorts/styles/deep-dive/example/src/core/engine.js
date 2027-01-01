@@ -96,7 +96,9 @@ export function makeEngine(canvas, { w = W, h = H, samples = AA, shadowSize = SH
     envMap,
     setEnvMood(mood = 'tonyLab') { return createHDRIEnv(renderer, mood); },
     composer,
-    render(scene, cam, look = {}) {
+    render(sceneOrStage, camOrWrap, look = {}) {
+      const scene = (sceneOrStage && sceneOrStage.scene) ? sceneOrStage.scene : sceneOrStage;
+      const cam = (camOrWrap && camOrWrap.camera) ? camOrWrap.camera : camOrWrap;
       rp.scene = scene;
       rp.camera = cam;
       bokeh.scene = scene;
@@ -120,7 +122,13 @@ export function makeEngine(canvas, { w = W, h = H, samples = AA, shadowSize = SH
       grade.uniforms.uShadowLift.value = look.shadowLift ?? 0.016;
       grade.uniforms.uMotionBlur.value = look.motionBlur ?? 0.0;
       grade.uniforms.uTime.value = look.t ?? 0;
-      composer.render();
+      try {
+        composer.render();
+      } catch (err) {
+        try { renderer.clear(true, true, true); } catch {}
+        renderer.render(scene, cam);
+        console.warn('[engine-composer-fallback]', err && err.message ? err.message : String(err));
+      }
     },
   };
 }

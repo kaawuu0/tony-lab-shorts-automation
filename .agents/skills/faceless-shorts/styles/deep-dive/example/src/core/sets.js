@@ -1580,13 +1580,13 @@ export function studioStage(E, opts = {}) {
     cross.position.set(0, 3.1, -2.15);
     archGroup.add(cross);
   } else {
-    // 'columns' default curved gallery colonnade
-    for (const sx of [-1.55, -0.82, 0.82, 1.55]) {
+    // 'columns' default curved gallery colonnade (kept clear of 9:16 edge framing)
+    for (const sx of [-1.88, -1.18, 1.18, 1.88]) {
       const col = shadowed(new THREE.Mesh(new THREE.BoxGeometry(0.18, 4.2, 0.22), plinthM));
-      col.position.set(sx, 2.1, -2.35 - (Math.abs(sx) < 1 ? 0.35 : 0));
+      col.position.set(sx, 2.1, -2.50 - (Math.abs(sx) < 1.5 ? 0.35 : 0));
       archGroup.add(col);
-      const line = new THREE.Mesh(new THREE.BoxGeometry(0.018, 2.8, 0.018), Math.abs(sx) > 1 ? trimM : secM);
-      line.position.set(sx, 1.9, -2.23 - (Math.abs(sx) < 1 ? 0.35 : 0));
+      const line = new THREE.Mesh(new THREE.BoxGeometry(0.014, 2.6, 0.014), Math.abs(sx) > 1.5 ? trimM : secM);
+      line.position.set(sx, 1.9, -2.38 - (Math.abs(sx) < 1.5 ? 0.35 : 0));
       archGroup.add(line);
     }
   }
@@ -1609,20 +1609,20 @@ export function studioStage(E, opts = {}) {
 
   const lights = lightRig(scene, {
     key: o.keyCol || preset.key,
-    keyI: 2.75,
+    keyI: 2.95,
     keyPos: [2.4, 3.4, 3.6],
     fillCol: '#B8D4F0',
-    fillI: 1.32,
+    fillI: 1.52,
     fillPos: [-2.6, 2.0, 3.6],
     rimCol: o.rimCol || preset.rim,
-    rimI: 0.96,
+    rimI: 1.18,
     rimPos: [-2.5, 2.7, -2.5],
     accentCol: second,
     accentI: 0.68,
     accentPos: [2.5, 2.8, -2.3],
     sky: accent,
     ground: bgTop,
-    hemiI: 0.78,
+    hemiI: 0.94,
     shadowBox: 3.2,
     target: [0, 1.05, 0],
   });
@@ -2915,7 +2915,7 @@ export function insides() {
   kidneys.add(bladder);
 
   g.add(skeleton, trachea, ...lungs, heart, vessels, liver, stomach, intestines, kidneys);
-  return {
+  return Object.assign(g, {
     group: g,
     skeleton,
     spine,
@@ -2929,7 +2929,7 @@ export function insides() {
     intestines,
     kidneys,
     vessels,
-  };
+  });
 }
 
 // ═════════════════════════ BLOOD VESSEL (Rich Endothelial Crevice Detail, Controlled Red Lighting) ═════════════════════════

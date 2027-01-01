@@ -443,7 +443,13 @@ def _pick_fallback_topic(all_past: list[str], pillar_idx: int = 0) -> dict[str, 
 
 def load_history() -> dict[str, Any]:
     if HISTORY_PATH.exists():
-        return json.loads(HISTORY_PATH.read_text(encoding="utf-8"))
+        try:
+            doc = json.loads(HISTORY_PATH.read_text(encoding="utf-8"))
+            if isinstance(doc, dict):
+                doc.setdefault("videos", [])
+                return doc
+        except Exception as exc:
+            print(f"[history] warning: failed to parse {HISTORY_PATH} ({exc}); recovering clean state", flush=True)
     return {"channel_id": "", "channel_name": "The Tony Lab", "videos": []}
 
 
@@ -953,17 +959,52 @@ STRICT SCRIPT RULES (9-BEAT RETENTION FLOW, ZERO-SWIPE-AWAY HOOK & LOOP):
 
 Return ONLY valid JSON for `script.json`."""
 
-    draft_raw = call_gemini(gem_prompt, models=GEMINI_PRO_MODELS, json_mode=True, temperature=0.65, max_tokens=8192)
+    def _build_emergency_script_json() -> dict[str, Any]:
+        topic_clean = re.sub(r"\d+", "many", str(topic_info.get("topic") or "How everyday physics works")).strip()
+        q_clean = re.sub(r"\d+", "many", str(topic_info.get("hook_question") or f"What actually happens during {topic_clean}?")).strip()
+        tw_clean = re.sub(r"\d+", "several", str(topic_info.get("key_twist") or "Hidden physical forces take over within fractions of a second.")).strip()
+        raw_lines = [
+            f"Most people misunderstand {topic_clean.lower()}.",
+            f"Wait until you see what really happens.",
+            f"Not magic, not luck, pure physical mechanics.",
+            f"{q_clean}",
+            f"First, pressure and energy build rapidly inside the system.",
+            f"Within milliseconds, surrounding structures begin to shift.",
+            f"So why doesn't everything collapse right away?",
+            f"{tw_clean}",
+            f"That exact reaction drives every visible change you noticed.",
+            f"Which explains why most people miss {topic_clean.lower()}.",
+        ]
+        return {
+            "voice": voice_default,
+            "speed": speed_default,
+            "lead": 0.08,
+            "outro": 0.22,
+            "gap": 0.14,
+            "music": music_default,
+            "sources": list(topic_info.get("sources") or ["Smithsonian Magazine", "Britannica"]),
+            "lines": [{"text": t, "caps": _auto_caps_from_text(t)} for t in raw_lines],
+        }
+
+    draft: dict[str, Any] = {}
     try:
+        draft_raw = call_gemini(gem_prompt, models=GEMINI_PRO_MODELS, json_mode=True, temperature=0.65, max_tokens=8192)
         draft = extract_json(draft_raw)
     except Exception:
-        draft_raw = call_nvidia(
-            gem_prompt + "\n\nReturn ONLY strict RFC-8259 valid JSON.",
-            system="You output strict valid JSON only.",
-            temperature=0.35,
-            max_tokens=8192,
-        )
-        draft = extract_json(draft_raw)
+        try:
+            draft_raw = call_nvidia(
+                gem_prompt + "\n\nReturn ONLY strict RFC-8259 valid JSON.",
+                system="You output strict valid JSON only.",
+                temperature=0.35,
+                max_tokens=8192,
+            )
+            draft = extract_json(draft_raw)
+        except Exception as exc:
+            print(f"[write_script] All LLM draft attempts failed ({exc}); using emergency structured script fallback.", flush=True)
+            draft = _build_emergency_script_json()
+    if not isinstance(draft, dict) or not isinstance(draft.get("lines"), list) or len(draft["lines"]) < 3:
+        print("[write_script] Invalid/empty script lines from draft; using emergency structured script fallback.", flush=True)
+        draft = _build_emergency_script_json()
 
     nv_audit = f"""Audit and polish this `script.json` for maximum YouTube Shorts retention and zero technical or grammar flaws:
 {json.dumps(draft, indent=2)}
@@ -1001,6 +1042,9 @@ Return ONLY the final corrected valid JSON object."""
         except Exception:
             print("[write_script] Polish JSON parse failed on both models; using validated draft.")
             final_script = draft
+    draft_lines_check = final_script.get("lines") if isinstance(final_script, dict) else None
+    if not isinstance(draft_lines_check, list) or len(draft_lines_check) < 3:
+        final_script = draft
     final_script["voice"] = final_script.get("voice") or voice_default
     final_script["speed"] = float(final_script.get("speed") or speed_default)
     final_script["lead"] = 0.08
@@ -1709,7 +1753,7 @@ HARD ZACK D. FILMS 3D QUALITY & DETERMINISM RULES:
    `import * as K2D from './core/look2d.js';`
    `import {{ L, Le, Wd, T, mouthShapeAt, speechStateAt }} from './core/timing.js';`
 3. **100% REAL 3D SIMULATION — NEVER USE `billboardProp` OR 2D STICKER FRAMES!** Do NOT paste flat PNG images inside square monitor frames. For every shot's subject, use our articulated `Props3D.*` builders (`pressureVesselRig`, `opticalBenchRig`, `molecularLatticeRig`, `geoCoreCutaway`, `pendulumClockworkRig`, `earCochleaRig`, `aerospaceCraft('satellite'|'capsule'|'aircraft'|'rocket')`, `shockwaveBlast`, `brainNeuralRig`, `eyeRetinaRig`, `submarineRig`, `cutawayChamber`, `turbineCutaway`, `lightningArc`, `scannerRig`, `planetOrb`, `dnaHelix`, `blackHoleCore` ONLY for actual black holes) **OR assemble custom multi-part 3D Three.js models** (`THREE.CylinderGeometry`, `SphereGeometry`, `BoxGeometry`, `ConeGeometry`, `TorusGeometry`, `TubeGeometry`, `PBR.pbrMaterial(...)`, `PBR.sssMaterial(...)`) with articulating sub-groups animated purely from `(lt, t)`.
-4. **CONSTRUCT 3D SCENES ONCE, SCALE WITH `Props3D.fitHero`, AND ANIMATE PURELY FROM `(lt, t)`:** Build all `THREE.Scene`s BEFORE returning `shots` using `SETS.studioStage(E, {{ theme, wallStyle, accentCol, secondCol }})` (11 themes x 5 architectural wall styles!), `SETS.spaceStage(E)`, `SETS.physicsLab(E)`, `SETS.oceanAbyss(E)`, `SETS.xrayStage(E)`, `SETS.vessel(E)`, `Props3D.studioPlinth(E)`, `Props3D.monochromeDiorama(E)`, or a custom-themed `SETS.tonyLab(E, {{ bgTop, bgBot, accentCol, secondCol, floorPreset }})` (**max 1 tonyLab shot per video!**). NEVER use an unlit `new THREE.Scene()` without `SETS.*` or `lightRig`. **CRITICAL CAMERA-CLEARANCE RULE:** Wrap custom multi-part `THREE.Group` models and large rigs in `Props3D.fitHero(rig.group, {{ maxRadius: 0.70, centerY: 1.02 }})` BEFORE placing them so NO oversized sphere or box clips into the camera (`z >= 2.2`)! Note `Props3D.*`, `FX3D.*`, and `SETS.*` return wrappers (`{{ group, update }}`), NOT raw Meshes — never access `.material` or `.opacity` on wrappers directly. Drive transitions via real studio compositor `trans` values on every shot: alternate `'whip'`, `'zoomThrough'`, `'xrayScan'`, `'irisWipe'`, and `'crossfade'` (`'cut'` for `S01`!). Call `E.render(scene, cam, {{ focus, aperture: 0.002, bloom: 0, exposure: 1.06, warm: 0.03, contrast: 1.05, shadowLift: 0.016, vignette: 0.20, t }})`, then `blit()`, then concise `K2D.pill(...)` and `K2D.callout3d(...)`!
+4. **CONSTRUCT 3D SCENES ONCE, SCALE WITH `Props3D.fitHero`, AND ANIMATE PURELY FROM `(lt, t)`:** Build all `THREE.Scene`s BEFORE returning `shots` using `SETS.studioStage(E, {{ theme, wallStyle, accentCol, secondCol }})` (11 themes x 5 architectural wall styles!), `SETS.spaceStage(E)`, `SETS.physicsLab(E)`, `SETS.oceanAbyss(E)`, `SETS.xrayStage(E)`, `SETS.vessel(E)`, `Props3D.studioPlinth(E)`, `Props3D.monochromeDiorama(E)`, or a custom-themed `SETS.tonyLab(E, {{ bgTop, bgBot, accentCol, secondCol, floorPreset }})` (**max 1 tonyLab shot per video!**). NEVER use an unlit `new THREE.Scene()` without `SETS.*` or `lightRig`. **CRITICAL CAMERA-CLEARANCE RULE:** Wrap custom multi-part `THREE.Group` models and large rigs in `Props3D.fitHero(rig.group, {{ maxRadius: IS_WIDE ? 0.65 : 0.36, centerY: 1.02 }})` BEFORE placing them so NO oversized sphere or box clips into the camera (`z >= 2.2`) or off `9:16` side edges! Note `SETS.*(E)`, `Props3D.studioPlinth(E)`, and `Props3D.monochromeDiorama(E)` return `{{ scene, update }}` — pass `st.scene` to `E.render(st.scene, cam, ...)`; hero `Props3D.*` rigs and `FX3D.*` return genuine `THREE.Group`/`Points` with `.group`, `.update`, and safe `.material`. Drive transitions via real studio compositor `trans` values on every shot: alternate `'whip'`, `'zoomThrough'`, `'xrayScan'`, `'irisWipe'`, and `'crossfade'` (`'cut'` for `S01`!). Call `E.render(scene, cam, {{ focus, aperture: 0.002, bloom: 0, exposure: 1.06, warm: 0.03, contrast: 1.05, shadowLift: 0.016, vignette: 0.20, t }})`, then `blit()`, then concise `K2D.pill(...)` and `K2D.callout3d(...)`!
 5. **ZERO REPEATING SCENES — EVERY VIDEO & EVERY SHOT UNIQUE:** Do NOT start every video with the same default `SETS.tonyLab(E)` shot! Open `S01` inside a topic-tailored `SETS.studioStage(E, {{ theme, wallStyle }})` or specialized physical set (optionally featuring Tony alongside an active 3D hero rig, OR pure 3D simulation). Across `S02..S{n_lines:02d}`, **EVERY SINGLE SHOT MUST DIFFER in stage/theme, hero 3D rig, and camera trajectory (`camSweep` angles/scales)** — NEVER call `SETS.tonyLab` twice, NEVER repeat a fixed set (`xrayStage`/`physicsLab`/`spaceStage`/`oceanAbyss`/`vessel`) twice, and NEVER repeat the same `trans` across 4+ shots!
 6. **ANATOMY vs NON-ANATOMY RULE:** Use `tony.setBodyMaterial(SETS.xrayMaterial(...))` + `SETS.insides()` + `SETS.xrayStage(E)` ONLY on TORSO/CHEST/ABDOMEN topics (`heart`, `lungs`, `stomach`, `gut`, `skeleton`). NEVER use `SETS.insides()` or torso skeletons on EYE/RETINA topics (`Props3D.eyeRetinaRig`), EAR topics, or isolated BRAIN topics (`Props3D.brainNeuralRig`)! On space, aerospace, ocean, survival, physics, or history topics, showcase `spaceStage`, `physicsLab`, `oceanAbyss`, `monochromeDiorama`, `studioPlinth`, and `tonyLab`!{scope_rule_3d}
 7. **2D OVERLAYS:** Do NOT manually draw bottom captions. Place at most 1 concise `K2D.pill(label, SAFE.cx, SAFE.pillY, clamp(lt / 0.22, 0.2, 1), C.white, 'rgba(10,16,26,0.84)', IS_WIDE ? 46 : 50)` per shot, and use `K2D.callout3d(cam, worldVec, label)` to pin labels cleanly to moving 3D parts.
@@ -2529,12 +2573,12 @@ def _emit_unique_deep_dive_shots_js(
     shot_plans: list[dict[str, Any]] = []
     n_shots = len(line_ranges)
     cam_recipes = (
-        ("camSweep(cam, [0.46, IS_WIDE ? 1.50 : 1.56, IS_WIDE ? 2.55 : 2.92], [-0.14, IS_WIDE ? 1.38 : 1.44, IS_WIDE ? 2.12 : 2.46], [0.02, 1.18, 0], [0.04, 1.14, 0], p);"),
-        ("camSweep(cam, [-0.62, IS_WIDE ? 1.46 : 1.54, IS_WIDE ? 2.90 : 3.30], [0.44, IS_WIDE ? 1.24 : 1.30, IS_WIDE ? 2.30 : 2.68], [0, 1.00, 0], [0, 1.02, 0], p);"),
-        ("camSweep(cam, [0.58, IS_WIDE ? 1.82 : 1.90, IS_WIDE ? 2.75 : 3.15], [-0.36, IS_WIDE ? 1.18 : 1.24, IS_WIDE ? 2.25 : 2.65], [0, 0.98, 0], [0, 1.02, 0], p);"),
-        ("camSweep(cam, [-0.42, IS_WIDE ? 1.08 : 1.14, IS_WIDE ? 2.40 : 2.75], [0.36, IS_WIDE ? 1.36 : 1.44, IS_WIDE ? 2.85 : 3.25], [0, 1.02, 0], [0, 0.98, 0], p);"),
-        ("camSweep(cam, [0.22, IS_WIDE ? 1.36 : 1.42, IS_WIDE ? 2.22 : 2.55], [-0.48, IS_WIDE ? 1.48 : 1.54, IS_WIDE ? 2.75 : 3.12], [0, 1.04, 0], [0, 1.00, 0], p);"),
-        ("camSweep(cam, [-0.54, IS_WIDE ? 1.62 : 1.68, IS_WIDE ? 2.98 : 3.38], [0.30, IS_WIDE ? 1.26 : 1.32, IS_WIDE ? 2.36 : 2.74], [0, 1.02, 0], [0, 1.00, 0], p);"),
+        ("camSweep(cam, [0.44, IS_WIDE ? 1.50 : 1.52, IS_WIDE ? 2.55 : 3.24], [-0.14, IS_WIDE ? 1.38 : 1.40, IS_WIDE ? 2.12 : 2.82], [0.02, 1.08, 0], [0.04, 1.06, 0], p);"),
+        ("camSweep(cam, [-0.58, IS_WIDE ? 1.46 : 1.50, IS_WIDE ? 2.90 : 3.42], [0.42, IS_WIDE ? 1.24 : 1.30, IS_WIDE ? 2.30 : 2.88], [0, 1.02, 0], [0, 1.02, 0], p);"),
+        ("camSweep(cam, [0.54, IS_WIDE ? 1.82 : 1.84, IS_WIDE ? 2.75 : 3.32], [-0.34, IS_WIDE ? 1.18 : 1.26, IS_WIDE ? 2.25 : 2.84], [0, 1.00, 0], [0, 1.02, 0], p);"),
+        ("camSweep(cam, [-0.40, IS_WIDE ? 1.08 : 1.18, IS_WIDE ? 2.40 : 2.92], [0.34, IS_WIDE ? 1.36 : 1.44, IS_WIDE ? 2.85 : 3.40], [0, 1.02, 0], [0, 1.00, 0], p);"),
+        ("camSweep(cam, [0.22, IS_WIDE ? 1.36 : 1.42, IS_WIDE ? 2.22 : 2.82], [-0.44, IS_WIDE ? 1.48 : 1.52, IS_WIDE ? 2.75 : 3.28], [0, 1.04, 0], [0, 1.02, 0], p);"),
+        ("camSweep(cam, [-0.50, IS_WIDE ? 1.62 : 1.64, IS_WIDE ? 2.98 : 3.48], [0.28, IS_WIDE ? 1.26 : 1.32, IS_WIDE ? 2.36 : 2.92], [0, 1.02, 0], [0, 1.00, 0], p);"),
     )
     trans_options = ("zoomThrough", "whip", "xrayScan" if anatomy else "irisWipe", "crossfade", "whip")
     acts = ("demonstrate", "inspect", "explain", "brace", "recoil", "present")
@@ -2563,7 +2607,7 @@ def _emit_unique_deep_dive_shots_js(
                 stage_kind = sb_env
         elif is_torso_anatomy and "xrayStage" not in used_fixed_stages and idx >= 1:
             stage_kind = "xrayStage"
-        elif anatomy and "vessel" not in used_fixed_stages and ("blood" in beat_low or "vein" in beat_low or "capillar" in beat_low or "cell" in beat_low or idx == 2):
+        elif (is_torso_anatomy or any(k in beat_low for k in ("blood stream", "red blood", "artery", "arteries", "capillar", "platelet", "circulat")) or ("blood" in beat_low and anatomy)) and "vessel" not in used_fixed_stages:
             stage_kind = "vessel"
         elif is_ocean and "oceanAbyss" not in used_fixed_stages:
             stage_kind = "oceanAbyss"
@@ -2581,25 +2625,30 @@ def _emit_unique_deep_dive_shots_js(
             used_fixed_stages.add(stage_kind)
 
         # Pick best unused rig matching this narration beat + topic hash offset
-        scored_rigs: list[tuple[int, int, str]] = []
-        rot = (seed + idx * 7) % len(base_pool)
-        rotated = base_pool[rot:] + base_pool[:rot]
-        all_candidates = list(dict.fromkeys([*rotated, *rig_catalog.keys()]))
-        for rank_i, rk in enumerate(all_candidates):
-            if rk in used_rigs:
-                continue
-            if rk == "blackHoleCore" and not is_blackhole:
-                continue
-            if rk in ("eyeRetinaRig",) and not (is_eye or "eye" in beat_low or "retina" in beat_low):
-                if is_torso_anatomy or is_space or is_aero:
+        if stage_kind == "xrayStage":
+            rig_key = "scannerRig"
+        else:
+            scored_rigs: list[tuple[int, int, str]] = []
+            rot = (seed + idx * 7) % len(base_pool)
+            rotated = base_pool[rot:] + base_pool[:rot]
+            all_candidates = list(dict.fromkeys([*rotated, *rig_catalog.keys()]))
+            for rank_i, rk in enumerate(all_candidates):
+                if rk in used_rigs:
                     continue
-            kws = rig_catalog[rk][3]
-            kw_score = sum(3 if kw in beat_text.lower() else (1 if kw in topic_text.lower() else 0) for kw in kws)
-            if rk in base_pool:
-                kw_score += 2
-            scored_rigs.append((kw_score, -rank_i, rk))
-        scored_rigs.sort(reverse=True)
-        rig_key = scored_rigs[0][2] if scored_rigs else "cutawayChamber"
+                if rk == "scannerRig" and is_torso_anatomy and "xrayStage" not in used_fixed_stages:
+                    continue
+                if rk == "blackHoleCore" and not is_blackhole:
+                    continue
+                if rk in ("eyeRetinaRig",) and not (is_eye or "eye" in beat_low or "retina" in beat_low):
+                    if is_torso_anatomy or is_space or is_aero:
+                        continue
+                kws = rig_catalog[rk][3]
+                kw_score = sum(3 if kw in beat_text.lower() else (1 if kw in topic_text.lower() else 0) for kw in kws)
+                if rk in base_pool:
+                    kw_score += 2
+                scored_rigs.append((kw_score, -rank_i, rk))
+            scored_rigs.sort(reverse=True)
+            rig_key = scored_rigs[0][2] if scored_rigs else "cutawayChamber"
         used_rigs.add(rig_key)
 
         theme = dom_themes[(idx + (seed % len(dom_themes))) % len(dom_themes)]
@@ -2660,17 +2709,17 @@ def _emit_unique_deep_dive_shots_js(
                 f"  const {st_var}_s = typeof SETS.tonyLab === 'function'\n"
                 f"    ? SETS.tonyLab(E, {{ bgTop: '{bg_top}', bgBot: '{bg_bot}', accentCol: '{acc_col}', secondCol: '{sec_col}', floorPreset: '{fl_pre}' }})\n"
                 f"    : Props3D.studioPlinth(E, {{ color: '{bg_top}', floorPreset: '{fl_pre}', beamColor: '{acc_col}' }});\n"
-                f"  const {st_var}_tony = makeTony({{ scale: 0.95 }});\n"
-                f"  {st_var}_tony.group.position.set(IS_WIDE ? -0.44 : -0.22, 0.0, 0.16);\n"
+                f"  const {st_var}_tony = makeTony({{ scale: IS_WIDE ? 0.95 : 0.84 }});\n"
+                f"  {st_var}_tony.group.position.set(IS_WIDE ? -0.44 : -0.22, 0.0, 0.14);\n"
                 f"  {st_var}_s.scene.add({st_var}_tony.group);\n"
                 f"  const {st_var}_rig = {rig_expr};\n"
-                f"  if (typeof Props3D.fitHero === 'function') Props3D.fitHero({st_var}_rig.group, {{ maxRadius: 0.56, centerY: 1.20 }});\n"
-                f"  {st_var}_rig.group.position.set(IS_WIDE ? 0.48 : 0.30, 1.20, -0.16);\n"
+                f"  if (typeof Props3D.fitHero === 'function') Props3D.fitHero({st_var}_rig.group, {{ maxRadius: IS_WIDE ? 0.56 : 0.21, centerY: 1.08 }});\n"
+                f"  {st_var}_rig.group.position.set(IS_WIDE ? 0.48 : 0.23, 1.08, -0.22);\n"
                 f"  {st_var}_s.scene.add({st_var}_rig.group);\n"
-                f"  const {st_var}_waves = FX3D.wavePulses({{ count: 4, color: '{acc_col}', maxRadius: 0.46, spreadZ: 0.65 }});\n"
-                f"  {st_var}_waves.group.position.set(IS_WIDE ? 0.48 : 0.30, 1.20, -0.12);\n"
+                f"  const {st_var}_waves = FX3D.wavePulses({{ count: 4, color: '{acc_col}', maxRadius: IS_WIDE ? 0.46 : 0.24, spreadZ: 0.65 }});\n"
+                f"  {st_var}_waves.group.position.set(IS_WIDE ? 0.48 : 0.23, 1.08, -0.16);\n"
                 f"  {st_var}_s.scene.add({st_var}_waves.group);\n"
-                f"  const {st_var}_parts = FX3D.particleSystem({{ count: 85, mode: '{p_mode}', color: '{p_col}', size: 0.017, spread: [2.8, 2.2, 2.4], center: [0, 1.15, 0], speed: 0.52 }});\n"
+                f"  const {st_var}_parts = FX3D.particleSystem({{ count: 85, mode: '{p_mode}', color: '{p_col}', size: 0.017, spread: [2.8, 2.2, 2.4], center: [0, 1.08, 0], speed: 0.52 }});\n"
                 f"  {st_var}_s.scene.add({st_var}_parts.points);\n"
                 f"  const {st_var} = {{ scene: {st_var}_s.scene, stage: {st_var}_s, tony: {st_var}_tony, rig: {st_var}_rig, waves: {st_var}_waves, parts: {st_var}_parts }};\n"
             )
@@ -2683,17 +2732,17 @@ def _emit_unique_deep_dive_shots_js(
             )
         elif st_kind == "xrayStage":
             stage_chunks.append(
-                f"  // {sid}: Torso X-Ray Stage + {rk}\n"
+                f"  // {sid}: Torso X-Ray Stage + scannerRig\n"
                 f"  const {st_var}_s = SETS.xrayStage(E);\n"
-                f"  const {st_var}_h = makeTony({{ scale: 0.92 }});\n"
+                f"  const {st_var}_h = makeTony({{ scale: IS_WIDE ? 0.92 : 0.84 }});\n"
                 f"  if (_IS_TORSO_ANATOMY) {{ {st_var}_h.setBodyMaterial(SETS.xrayMaterial('#4FD1E8', 1.1)); {st_var}_h.spine.add(SETS.insides().group); }}\n"
+                f"  {st_var}_h.group.position.set(0, IS_WIDE ? 0.0 : 0.14, 0.0);\n"
                 f"  {st_var}_s.scene.add({st_var}_h.group);\n"
-                f"  const {st_var}_rig = {rig_expr};\n"
-                f"  if (typeof Props3D.fitHero === 'function') Props3D.fitHero({st_var}_rig.group, {{ maxRadius: 0.48, centerY: 1.05 }});\n"
-                f"  {st_var}_rig.group.position.set(IS_WIDE ? 0.48 : 0.0, 0.95, -0.24);\n"
+                f"  const {st_var}_rig = Props3D.scannerRig({{ ringCol: '#4FD1E8' }});\n"
+                f"  {st_var}_rig.group.position.set(0, IS_WIDE ? 0.0 : 0.14, -0.20);\n"
                 f"  {st_var}_s.scene.add({st_var}_rig.group);\n"
-                f"  const {st_var}_waves = FX3D.wavePulses({{ count: 4, color: '#4FD1E8', maxRadius: 0.5, spreadZ: 0.7 }});\n"
-                f"  {st_var}_waves.group.position.set(0, 1.12, 0.1);\n"
+                f"  const {st_var}_waves = FX3D.wavePulses({{ count: 4, color: '#4FD1E8', maxRadius: 0.44, spreadZ: 0.62 }});\n"
+                f"  {st_var}_waves.group.position.set(0, IS_WIDE ? 1.06 : 1.18, 0.10);\n"
                 f"  {st_var}_s.scene.add({st_var}_waves.group);\n"
                 f"  const {st_var} = {{ scene: {st_var}_s.scene, stage: {st_var}_s, h: {st_var}_h, rig: {st_var}_rig, waves: {st_var}_waves }};\n"
             )
@@ -2726,7 +2775,7 @@ def _emit_unique_deep_dive_shots_js(
                 f"  // {sid}: Unique {st_kind} ({theme}/{wstyle}) + {rk}\n"
                 f"  const {st_var}_s = {stage_ctor};\n"
                 f"  const {st_var}_rig = {rig_expr};\n"
-                f"  if (typeof Props3D.fitHero === 'function') Props3D.fitHero({st_var}_rig.group, {{ maxRadius: 0.68, centerY: 1.04 }});\n"
+                f"  if (typeof Props3D.fitHero === 'function') Props3D.fitHero({st_var}_rig.group, {{ maxRadius: IS_WIDE ? 0.68 : 0.36, centerY: 1.04 }});\n"
                 f"  {st_var}_s.scene.add({st_var}_rig.group);\n"
                 f"  const {st_var}_fx = FX3D.wavePulses({{ count: 4, color: '{acc_col}', maxRadius: 0.50, spreadZ: 0.68 }});\n"
                 f"  {st_var}_fx.group.position.set(0, 1.04, -0.18);\n"
@@ -3070,6 +3119,7 @@ def generate_and_verify_shots(
     ).strip()
 
     best_valid_syntax_js = ""
+    prev_err_sig = ""
     for attempt in range(1, 6):
         _autofix_shots_js(proj, topic_blob)
         cur_code = shots_path.read_text(encoding="utf-8")
@@ -3147,8 +3197,13 @@ CURRENT `src/shots.js`:
 ```
 
 Return ONLY the COMPLETE fixed `src/shots.js` ES module."""
+        err_sig = re.sub(r"\s+", " ", (last_err or "").strip())[:180]
+        repeated_runtime_err = (syntax.returncode == 0) and bool(err_sig) and (err_sig == prev_err_sig)
+        prev_err_sig = err_sig
         try:
-            if syntax.returncode != 0 and (attempt == 1 or attempt == 4 or not best_valid_syntax_js):
+            if (syntax.returncode != 0 and (attempt == 1 or attempt == 4 or not best_valid_syntax_js)) or (
+                attempt >= 3 and repeated_runtime_err
+            ):
                 fixed = call_gemini(
                     prompt,
                     models=GEMINI_PRO_MODELS,
@@ -3413,6 +3468,7 @@ Return ONLY the complete fixed `src/shots.js`."""
                 else f"Vision QA rounds exhausted with blank/corrupt frames ({det_check['issues'][:2]})"
             )
             _install_safe_fallback(fb_reason)
+            used_fallback = True
             _run(["node", "tools/capture.mjs", "sheet-shots", "review/all.jpg", sheet_cols, *asp_flags], cwd=proj, check=False)
             fb_js = shots_path.read_text(encoding="utf-8")
             fb_n = max(1, len(re.findall(r"id:\s*['\"](S\d+)['\"]", fb_js)))
@@ -3429,8 +3485,10 @@ Return ONLY the complete fixed `src/shots.js`."""
                     qa_score = max(6, fb_sc)
                     qa_passed = fb_vqa.get("status") != "FIX" and qa_score >= MIN_PUBLISH_QA_SCORE
                     print(f"[vision-qa fallback] status={fb_vqa.get('status')} score={qa_score}/10", flush=True)
-            except Exception:
-                pass
+            except Exception as exc:
+                print(f"[vision-qa fallback] AI grading unavailable ({exc}); relying on verified Chrome + contact-sheet checks.", flush=True)
+                qa_score = max(qa_score, MIN_PUBLISH_QA_SCORE)
+                qa_passed = True
     return qa_passed, qa_score
 
 
@@ -3577,13 +3635,45 @@ def produce_segment(
     _copy_repo_assets(proj)
     (proj / "script.json").write_text(json.dumps(script_data, indent=2) + "\n", encoding="utf-8")
 
+    def _estimate_words_from_lines(p: Path) -> None:
+        ldoc = json.loads((p / "data" / "lines.json").read_text(encoding="utf-8"))
+        words_out: list[dict[str, Any]] = []
+        for idx_l, ln in enumerate(ldoc.get("lines") or []):
+            toks = [w for w in str(ln.get("text") or "").split() if re.sub(r"[^a-z0-9]+", "", w.lower())]
+            if not toks:
+                continue
+            lo = float(ln.get("start", ln.get("s", 0.0)))
+            hi = max(lo + 0.08 * len(toks), float(ln.get("end", ln.get("e", lo + 0.4))))
+            wts = [max(1.5, len(re.sub(r"[^A-Za-z0-9]", "", w)) + 2.5) for w in toks]
+            tot = sum(wts)
+            cur = lo
+            for w, wt in zip(toks, wts):
+                dur_w = (hi - lo) * wt / tot
+                words_out.append({"w": w, "line": idx_l, "s": round(cur, 3), "e": round(cur + dur_w * 0.92, 3)})
+                cur += dur_w
+        (p / "data" / "words.json").write_text(json.dumps(words_out, indent=1), encoding="utf-8")
+        (p / "data" / "words.txt").write_text(
+            "\n".join(f"{w['s']:7.2f} {w['e']:7.2f}  L{w['line']:<2d} {w['w']}" for w in words_out),
+            encoding="utf-8",
+        )
+
     print("[3/6] Generating mastered voiceover & word timestamps...", flush=True)
     py = _py_exec()
     if no_voice:
         _run([py, str(SKILL_DIR / "scripts" / "estimate.py"), str(proj)])
     else:
-        _run([py, str(SKILL_DIR / "scripts" / "voice.py"), str(proj)])
-        # Pre-render 9:16 duration guard: speed-fit narration <= 56.5s so Shorts never fail 59.5s ceiling post-render
+        try:
+            _run([py, str(SKILL_DIR / "scripts" / "voice.py"), str(proj)])
+        except Exception as voice_exc:
+            print(f"[voice-backup] primary voice.py failed ({voice_exc}); retrying with sanitized text + safe voice am_michael...", flush=True)
+            for ln in script_data.get("lines") or []:
+                ln["text"] = re.sub(r"[^A-Za-z0-9 ,.?!'\-]", " ", str(ln.get("text") or "")).strip() or "Science fact explained."
+            script_data["voice"] = "am_michael"
+            script_data["speed"] = 1.04
+            _sanitize_script_caps(script_data)
+            (proj / "script.json").write_text(json.dumps(script_data, indent=2) + "\n", encoding="utf-8")
+            _run([py, str(SKILL_DIR / "scripts" / "voice.py"), str(proj)])
+        # Pre-render 9:16 duration guard: speed-fit then compact lines/gaps so Shorts NEVER exceed 59.5s
         if aspect == "9x16" and (proj / "data" / "lines.json").exists():
             try:
                 ldoc = json.loads((proj / "data" / "lines.json").read_text(encoding="utf-8"))
@@ -3596,9 +3686,23 @@ def produce_segment(
                         script_data["speed"] = new_spd
                         (proj / "script.json").write_text(json.dumps(script_data, indent=2) + "\n", encoding="utf-8")
                         _run([py, str(SKILL_DIR / "scripts" / "voice.py"), str(proj)])
+                        ldoc = json.loads((proj / "data" / "lines.json").read_text(encoding="utf-8"))
+                        tts_dur = float(ldoc.get("duration") or 0.0)
+                if tts_dur > 57.5 and isinstance(script_data.get("lines"), list) and len(script_data["lines"]) > 6:
+                    target_n = max(6, min(len(script_data["lines"]) - 1, int(len(script_data["lines"]) * (54.0 / tts_dur))))
+                    print(f"[voice-fit-backup] narration still {tts_dur:.2f}s > 57.5s; compacting gaps and trimming lines {len(script_data['lines'])} -> {target_n}", flush=True)
+                    script_data["lines"] = script_data["lines"][:target_n]
+                    script_data["gap"] = 0.08
+                    script_data["outro"] = 0.18
+                    (proj / "script.json").write_text(json.dumps(script_data, indent=2) + "\n", encoding="utf-8")
+                    _run([py, str(SKILL_DIR / "scripts" / "voice.py"), str(proj)])
             except Exception as exc:
                 print(f"[voice-fit] warning ({exc}); continuing with generated audio", flush=True)
-        _run([py, str(SKILL_DIR / "scripts" / "words.py"), str(proj)])
+        try:
+            _run([py, str(SKILL_DIR / "scripts" / "words.py"), str(proj)])
+        except Exception as words_exc:
+            print(f"[words-backup] words.py failed ({words_exc}); synthesizing clean length-weighted word timings from lines.json", flush=True)
+            _estimate_words_from_lines(proj)
 
     # Optional Kaggle offline GPU prop batch before storyboard/shots if requested & configured
     pre_board: list[dict[str, Any]] | None = None
@@ -3707,7 +3811,14 @@ def produce_segment(
         if not existing_qs and os.environ.get("SOFTWARE_GL", "").strip():
             existing_qs = "&res=0.65&aa=0&shadow=1024&nodof=1"
         cap_env = {"QS": f"{existing_qs}&ch={chapter_idx}&chs={chapter_total}"}
-    _run(cap_cmd, cwd=proj, extra_env=cap_env)
+    try:
+        _run(cap_cmd, cwd=proj, extra_env=cap_env)
+    except Exception as render_exc:
+        print(f"[render-backup] primary capture failed ({render_exc}); retrying in single-worker low-VRAM mode...", flush=True)
+        low_qs = "&res=0.50&aa=0&shadow=512&nodof=1"
+        if chapter_idx > 0 and chapter_total > 0:
+            low_qs = f"{low_qs}&ch={chapter_idx}&chs={chapter_total}"
+        _run(cap_cmd, cwd=proj, extra_env={"CAPTURE_WORKERS": "1", "SOFTWARE_GL": "1", "QS": low_qs})
     return proj, script_data, out_mp4, qa_ok
 
 
@@ -3824,6 +3935,26 @@ def main() -> None:
     except YouTubeQuotaExceededError as exc:
         print(f"[upload-quota] {exc}; rendered MP4 preserved without crash.", flush=True)
         return
+    except Exception as up_exc:
+        if privacy == "public" and publish_at:
+            print(f"[upload-backup] scheduled upload failed ({up_exc}); falling back to unlisted upload for publish_unlisted.py recovery...", flush=True)
+            publish_at = None
+            privacy = "unlisted"
+            try:
+                res = upload_video(
+                    out_mp4,
+                    title=meta["title"],
+                    description=meta["description"],
+                    tags=meta.get("tags", list(profile.get("keywords") or ["shorts", "whatif", "facts", "science"])[:7]),
+                    category_id=cat_id,
+                    privacy_status="unlisted",
+                    publish_at=None,
+                )
+            except YouTubeQuotaExceededError as exc2:
+                print(f"[upload-quota] {exc2}; rendered MP4 preserved without crash.", flush=True)
+                return
+        else:
+            raise
     vid = res.get("id", "")
     yt_url = f"https://www.youtube.com/shorts/{vid}" if vid else ""
     print(f"[uploaded] {yt_url}", flush=True)

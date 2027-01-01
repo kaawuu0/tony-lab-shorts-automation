@@ -6,6 +6,77 @@ import { pbrMaterial, proceduralMaps, loadSpriteTextures } from './pbr.js';
 import { lightRig } from './engine.js';
 import * as FX from './fx3d.js';
 
+/**
+ * Make every Props3D factory return a real THREE.Group while keeping `.group`, named subparts,
+ * `.update`, and a safe `.material`/`.mat` (with `.color` & `.emissive`) so LLM or manual scripts
+ * can treat rigs uniformly as Object3Ds or wrapper objects without runtime crashes.
+ */
+function safeMaterialFacade(realMat, fallbackColor = '#4FD1E8') {
+  if (!realMat || typeof realMat !== 'object') return realMat;
+  if ('emissive' in realMat && realMat.emissive && realMat.color) return realMat;
+  if (typeof Proxy === 'undefined' || typeof THREE === 'undefined') return realMat;
+  const fallbackCol = realMat.color ? new THREE.Color(realMat.color) : new THREE.Color(fallbackColor);
+  const virtualEmissive = new THREE.Color(fallbackCol);
+  return new Proxy(realMat, {
+    get(target, prop, receiver) {
+      if (prop === 'color' && !target.color) return fallbackCol;
+      if (prop === 'emissive' && !('emissive' in target)) return virtualEmissive;
+      if (prop === 'emissiveIntensity' && target.emissiveIntensity == null) return 0.25;
+      const val = Reflect.get(target, prop, receiver);
+      return typeof val === 'function' ? val.bind(target) : val;
+    },
+    set(target, prop, value, receiver) {
+      if (prop === 'emissive' && !('emissive' in target)) {
+        if (value && value.isColor) virtualEmissive.copy(value);
+        else if (value != null) virtualEmissive.set(value);
+        return true;
+      }
+      if (prop === 'emissiveIntensity' && !('emissiveIntensity' in target)) return true;
+      return Reflect.set(target, prop, value, receiver);
+    },
+  });
+}
+
+function bindGroupRig(grp, api = {}, defaultMat = null) {
+  let primaryMat = defaultMat;
+  if (!primaryMat && api && (api.mat || api.material || api.core)) {
+    const candidate = api.mat || api.material || api.core;
+    if (candidate && (candidate.isMaterial || candidate.color || candidate.emissive)) {
+      primaryMat = candidate;
+    } else if (candidate && candidate.material) {
+      primaryMat = candidate.material;
+    }
+  }
+  if (!primaryMat && grp && typeof grp.traverse === 'function') {
+    grp.traverse((obj) => {
+      if (primaryMat || !obj || !obj.material) return;
+      const m = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+      if (m && 'emissive' in m) primaryMat = m;
+    });
+    if (!primaryMat) {
+      grp.traverse((obj) => {
+        if (primaryMat || !obj || !obj.material) return;
+        primaryMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+      });
+    }
+  }
+  if (!primaryMat && typeof THREE !== 'undefined') {
+    primaryMat = new THREE.MeshStandardMaterial({ color: '#4FD1E8', emissive: '#4FD1E8', emissiveIntensity: 0.25, roughness: 0.35 });
+  }
+  const facadeMat = safeMaterialFacade(primaryMat);
+  grp.group = grp;
+  if (facadeMat) {
+    grp.mat = grp.mat || facadeMat;
+    grp.material = grp.material || facadeMat;
+  }
+  if (api && typeof api === 'object') {
+    for (const [k, v] of Object.entries(api)) {
+      if (k !== 'group') grp[k] = v;
+    }
+  }
+  return grp;
+}
+
 const SPRITE_TEXTURES = {};
 
 export async function preloadBackdropAndPropTextures(manifestUrls = ['assets/props/manifest.json', 'data/props/manifest.json', 'data/media/manifest.json']) {
@@ -321,7 +392,7 @@ export function dnaHelix({
     }
   };
   update(0);
-  return { group: grp, strandA, strandB, rungs, update };
+  return bindGroupRig(grp, { strandA, strandB, rungs, update });
 }
 
 /**
@@ -429,20 +500,21 @@ export function blackHoleCore({
     crispPhotonRing.rotation.z = t * 0.4;
   };
   update(0);
-  return { group: grp, core, disk, lensing, jets, update };
+  return bindGroupRig(grp, { core, disk, lensing, jets, update });
 }
 
 /**
  * Native 3D Deterministic Lightning Arc Rig — sharp graphic Marvel comic bolt cores without bloom glare.
  */
 export function lightningArc({
-  from = [0, 1.85, 0],
-  to = [0, 0.15, 0],
+  from = [0, 1.24, 0],
+  to = [0, 0.14, 0],
   color = '#48B8D4',
   coreCol = '#DFF6FC',
   branches = 3,
   segments = 16,
   jitter = 0.14,
+  withApparatus = true,
 } = {}) {
   const grp = new THREE.Group();
   const pA = new THREE.Vector3(...from);
@@ -451,6 +523,39 @@ export function lightningArc({
 
   const coreM = new THREE.MeshBasicMaterial({ color: coreCol, transparent: true, opacity: 0.92, blending: THREE.NormalBlending, depthWrite: false });
   const glowM = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.34, blending: THREE.NormalBlending, depthWrite: false });
+
+  if (withApparatus) {
+    const tiMat = pbrMaterial('metal', { color: '#C6D4E4', roughness: 0.30, metalness: 0.78, clearcoat: 0.18 });
+    const darkMat = pbrMaterial('brushedDark', { color: '#243448', roughness: 0.44, metalness: 0.65 });
+    const ceramicMat = new THREE.MeshStandardMaterial({ color: '#DCE4EE', roughness: 0.28, metalness: 0.08 });
+    const copperMat = pbrMaterial('metal', { color: '#D48444', roughness: 0.28, metalness: 0.84 });
+
+    // Overhead titanium HV discharge dome & corona toroid around origin pA
+    const topCap = new THREE.Mesh(new THREE.SphereGeometry(0.11, 24, 18), tiMat);
+    topCap.position.set(pA.x, pA.y + 0.05, pA.z);
+    topCap.castShadow = true;
+    const coronaTor = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.032, 12, 32), tiMat);
+    coronaTor.rotation.x = Math.PI / 2;
+    coronaTor.position.set(pA.x, pA.y + 0.06, pA.z);
+    const busMast = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.048, 0.22, 16), darkMat);
+    busMast.position.set(pA.x, pA.y + 0.18, pA.z);
+    grp.add(topCap, coronaTor, busMast);
+
+    // Grounded ceramic insulator pedestal & machined copper strike anvil at target pB
+    const basePlinth = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.30, 0.08, 28), darkMat);
+    basePlinth.position.set(pB.x, pB.y - 0.11, pB.z);
+    basePlinth.receiveShadow = true;
+    grp.add(basePlinth);
+    for (let r = 0; r < 2; r++) {
+      const rib = new THREE.Mesh(new THREE.CylinderGeometry(0.17 - r * 0.015, 0.18 - r * 0.015, 0.024, 24), ceramicMat);
+      rib.position.set(pB.x, pB.y - 0.06 + r * 0.028, pB.z);
+      grp.add(rib);
+    }
+    const anvil = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 0.032, 24), copperMat);
+    anvil.position.set(pB.x, pB.y - 0.012, pB.z);
+    anvil.castShadow = true;
+    grp.add(anvil);
+  }
 
   const makeSegPair = (rCore, rGlow) => {
     const cm = new THREE.Mesh(new THREE.CylinderGeometry(rCore, rCore, 1, 6), coreM);
@@ -523,7 +628,7 @@ export function lightningArc({
     targetRing.material.opacity = (1 - ((t * 2.2) % 1)) * 0.52 * intensity;
   };
   update(0);
-  return { group: grp, core: coreM, glow: glowM, originOrb, targetRing, update };
+  return bindGroupRig(grp, { core: coreM, glow: glowM, originOrb, targetRing, update }, coreM);
 }
 
 /**
@@ -804,7 +909,7 @@ export function scannerRig({ ringCol = '#2B7D92', accentCol = '#607891', beamCol
   const update = (t = 0) => {
     laser.position.y = 0.88 + Math.sin(t * 2.5) * 0.22;
   };
-  return { group: grp, bed, laser, update };
+  return bindGroupRig(grp, { bed, laser, update });
 }
 
 /**
@@ -907,7 +1012,7 @@ export function turbineCutaway({ blades = 12, radius = 0.42 } = {}) {
     const p = 1 + Math.sin(t * 20) * 0.05;
     flame.scale.set(p, 0.94 + Math.cos(t * 14) * 0.05, p);
   };
-  return { group: grp, rotor, rearRotor, flame, update };
+  return bindGroupRig(grp, { rotor, rearRotor, flame, update });
 }
 
 /**
@@ -996,14 +1101,13 @@ export function planetOrb(type = 'earth', { radius = 0.52, rings = false } = {})
     grp.add(rMesh);
   }
 
-  return {
-    group: grp,
+  return bindGroupRig(grp, {
     update(t = 0) {
       body.rotation.y = t * 0.28;
       if (clouds) clouds.rotation.y = t * 0.36;
       if (sunMat) sunMat.uniforms.uTime.value = t;
     },
-  };
+  });
 }
 
 /**
@@ -1049,8 +1153,7 @@ export function aerospaceCraft(kind = 'satellite', { accentCol = '#4FD1E8' } = {
       chuteGrp.add(cord);
     }
     grp.add(chuteGrp);
-    return {
-      group: grp,
+    return bindGroupRig(grp, {
       capsule: bodyGrp,
       chute: chuteGrp,
       update(t = 0, chuteOpen = 1.0) {
@@ -1060,7 +1163,7 @@ export function aerospaceCraft(kind = 'satellite', { accentCol = '#4FD1E8' } = {
         grp.rotation.z = Math.sin(t * 1.4) * 0.08;
         grp.rotation.y = t * 0.25;
       },
-    };
+    });
   }
 
   if (kind === 'aircraft') {
@@ -1110,8 +1213,7 @@ export function aerospaceCraft(kind = 'satellite', { accentCol = '#4FD1E8' } = {
     hookRig.add(poleL, poleR, hookBar);
     grp.add(hookRig);
 
-    return {
-      group: grp,
+    return bindGroupRig(grp, {
       hook: hookRig,
       update(t = 0, hookDrop = 1.0) {
         for (const p of props) p.rotation.x = t * 28.0;
@@ -1119,7 +1221,7 @@ export function aerospaceCraft(kind = 'satellite', { accentCol = '#4FD1E8' } = {
         grp.rotation.x = Math.sin(t * 1.3) * 0.04;
         grp.position.y += Math.sin(t * 1.9) * 0.002;
       },
-    };
+    });
   }
 
   if (kind === 'rocket') {
@@ -1138,15 +1240,14 @@ export function aerospaceCraft(kind = 'satellite', { accentCol = '#4FD1E8' } = {
     plume.rotation.x = Math.PI;
     plume.position.y = -1.22;
     grp.add(body, fairing, band, nozzle, plume);
-    return {
-      group: grp,
+    return bindGroupRig(grp, {
       plume,
       update(t = 0, thrust = 1.0) {
         const th = Math.max(0.1, Math.min(1.8, thrust));
         plume.scale.set(0.85 + Math.sin(t * 30) * 0.08, th * (0.95 + Math.cos(t * 24) * 0.1), 0.85 + Math.sin(t * 30) * 0.08);
         grp.rotation.y = Math.sin(t * 0.6) * 0.15;
       },
-    };
+    });
   }
 
   // Default: 'satellite' with articulated solar wings, lens barrel, dish & detaching canister
@@ -1181,8 +1282,7 @@ export function aerospaceCraft(kind = 'satellite', { accentCol = '#4FD1E8' } = {
   canister.position.set(-0.18, -0.26, 0);
   grp.add(canister);
 
-  return {
-    group: grp,
+  return bindGroupRig(grp, {
     canister,
     update(t = 0, detachFrac = 0) {
       const df = Math.max(0, Math.min(1, Number(detachFrac) || 0));
@@ -1191,7 +1291,7 @@ export function aerospaceCraft(kind = 'satellite', { accentCol = '#4FD1E8' } = {
       for (const w of wings) w.rotation.z = Math.sin(t * 0.7) * 0.08;
       grp.rotation.y = Math.sin(t * 0.45) * 0.25;
     },
-  };
+  });
 }
 
 /**
@@ -1227,8 +1327,7 @@ export function shockwaveBlast({ coreCol = '#FF6A2B', ringCol = '#FFD43B' } = {}
     grp.add(m);
   }
 
-  return {
-    group: grp,
+  return bindGroupRig(grp, {
     update(t = 0, progress = null) {
       const cyc = progress != null ? Math.max(0.05, Math.min(1, progress)) : ((t * 0.48) % 1.0);
       const ease = 1 - Math.pow(1 - cyc, 3);
@@ -1244,7 +1343,7 @@ export function shockwaveBlast({ coreCol = '#FF6A2B', ringCol = '#FFD43B' } = {}
         s.m.rotation.set(t * 3 + i, t * 2.2, i);
       }
     },
-  };
+  });
 }
 
 /**
@@ -1263,38 +1362,39 @@ export function brainNeuralRig({ pulseCol = '#4FD1E8', tissueCol = '#D27A8A' } =
     sheen: 0.35,
     sheenColor: new THREE.Color('#F2A6B4'),
   });
+  const pulseGrp = new THREE.Group();
+  grp.add(pulseGrp);
   for (const sx of [-1, 1]) {
     const hemi = new THREE.Mesh(new THREE.SphereGeometry(0.28, 28, 22), cortexMat);
     hemi.scale.set(0.82, 0.96, 1.26);
     hemi.position.set(sx * 0.145, 0.14, 0);
     hemi.castShadow = true;
-    grp.add(hemi);
+    pulseGrp.add(hemi);
   }
   const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.052, 0.28, 16), cortexMat);
   stem.position.set(0, -0.14, -0.06);
   stem.rotation.x = 0.18;
-  grp.add(stem);
+  pulseGrp.add(stem);
 
   const pulseM = new THREE.MeshStandardMaterial({ color: pulseCol, emissive: pulseCol, emissiveIntensity: 0.85, roughness: 0.2 });
   const pulses = [];
   for (let i = 0; i < 8; i++) {
     const dot = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 10), pulseM);
-    grp.add(dot);
+    pulseGrp.add(dot);
     pulses.push(dot);
   }
-  return {
-    group: grp,
+  return bindGroupRig(grp, {
     update(t = 0) {
-      grp.rotation.y = Math.sin(t * 0.45) * 0.42;
+      pulseGrp.rotation.y = Math.sin(t * 0.45) * 0.42;
       const pulseScale = 1 + Math.sin(t * 3.5) * 0.02;
-      grp.scale.setScalar(pulseScale);
+      pulseGrp.scale.setScalar(pulseScale);
       for (let i = 0; i < pulses.length; i++) {
         const a = (i / pulses.length) * Math.PI * 2 + t * (1.8 + (i % 3) * 0.4);
         const r = 0.26 + Math.sin(t * 3 + i) * 0.05;
         pulses[i].position.set(Math.cos(a) * r, 0.14 + Math.sin(a * 2) * 0.16, Math.sin(a) * r * 1.2);
       }
     },
-  };
+  }, pulseM);
 }
 
 /**
@@ -1324,14 +1424,13 @@ export function submarineRig({ hullCol = '#E4B82E', trimCol = '#2E4056' } = {}) 
   const skid = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.036, 0.44), trimM);
   skid.position.set(0.04, -0.30, 0);
   grp.add(hull, dome, tower, shroud, prop, skid);
-  return {
-    group: grp,
+  return bindGroupRig(grp, {
     update(t = 0) {
       prop.rotation.x = t * 14.0;
       grp.position.y += Math.sin(t * 1.4) * 0.0015;
       grp.rotation.z = Math.sin(t * 1.1) * 0.05;
     },
-  };
+  });
 }
 
 /**
@@ -1358,8 +1457,7 @@ export function cutawayChamber({ fluidCol = '#2E98B4', accentCol = '#FF5A36' } =
   piston.add(pHead, pRod);
   grp.add(cyl, base, top, fluid, piston);
 
-  return {
-    group: grp,
+  return bindGroupRig(grp, {
     piston,
     fluid,
     update(t = 0, level = 0.55, stress = 0.3) {
@@ -1369,7 +1467,7 @@ export function cutawayChamber({ fluidCol = '#2E98B4', accentCol = '#FF5A36' } =
       piston.position.y = -0.46 + lv * 0.90 + Math.sin(t * 6.0) * 0.03 * stress;
       fluidMat.emissiveIntensity = 0.12 + stress * 0.45;
     },
-  };
+  }, fluidMat);
 }
 
 
@@ -1562,8 +1660,7 @@ export function eyeRetinaRig({
     }
   }
 
-  return {
-    group: grp,
+  return bindGroupRig(grp, {
     cornea,
     iris,
     pupil,
@@ -1582,7 +1679,7 @@ export function eyeRetinaRig({
         n.m.position.copy(n.curve.getPointAt(u));
       }
     },
-  };
+  }, retinaM);
 }
 
 
@@ -1685,8 +1782,7 @@ export function pressureVesselRig({ fluidCol = '#2088B4', gaugeCol = '#FF6A2B', 
     grp.add(b);
   }
 
-  return {
-    group: grp,
+  return bindGroupRig(grp, {
     valveWheel,
     needlePivot,
     update(t = 0, stress = 0.6) {
@@ -1701,7 +1797,7 @@ export function pressureVesselRig({ fluidCol = '#2088B4', gaugeCol = '#FF6A2B', 
       }
       grp.rotation.y = Math.sin(t * 0.4) * 0.16;
     },
-  };
+  }, fluidM);
 }
 
 /**
@@ -1761,8 +1857,7 @@ export function opticalBenchRig({ beamCol = '#4FD1E8', targetCol = '#FF6A3D' } =
     }
   }
 
-  return {
-    group: grp,
+  return bindGroupRig(grp, {
     prism,
     sensor,
     update(t = 0) {
@@ -1770,7 +1865,7 @@ export function opticalBenchRig({ beamCol = '#4FD1E8', targetCol = '#FF6A3D' } =
       for (const p of photons) p.m.position.copy(p.curve.getPointAt((p.off + t * 0.55) % 1.0));
       grp.rotation.y = Math.sin(t * 0.45) * 0.18;
     },
-  };
+  });
 }
 
 /**
@@ -1807,8 +1902,7 @@ export function molecularLatticeRig({ coreCol = '#4FD1E8', altCol = '#FF6A2B' } 
     }
   }
 
-  return {
-    group: grp,
+  return bindGroupRig(grp, {
     update(t = 0, agitation = 0.5, expansion = 1.0) {
       const ag = Math.max(0, Math.min(2.0, Number(agitation) || 0.5));
       const ex = Math.max(0.75, Math.min(1.45, Number(expansion) || 1.0));
@@ -1824,7 +1918,7 @@ export function molecularLatticeRig({ coreCol = '#4FD1E8', altCol = '#FF6A2B' } 
         );
       }
     },
-  };
+  });
 }
 
 /**
@@ -1847,14 +1941,13 @@ export function geoCoreCutaway({ crustCol = '#3C7E66', mantleCol = '#D94B24', co
     new THREE.MeshStandardMaterial({ color: coreCol, emissive: coreCol, emissiveIntensity: 0.62, roughness: 0.32 }),
   );
   grp.add(crust, mantle, innerCore);
-  return {
-    group: grp,
+  return bindGroupRig(grp, {
     innerCore,
     update(t = 0) {
       grp.rotation.y = -0.35 + Math.sin(t * 0.5) * 0.24;
       innerCore.scale.setScalar(1 + Math.sin(t * 2.6) * 0.04);
     },
-  };
+  });
 }
 
 /**
@@ -1896,14 +1989,13 @@ export function pendulumClockworkRig({ brassCol = '#D8A238', accentCol = '#4FD1E
   pendPivot.add(arm, bob);
   grp.add(pendPivot);
 
-  return {
-    group: grp,
+  return bindGroupRig(grp, {
     pendPivot,
     update(t = 0) {
       pendPivot.rotation.z = Math.sin(t * 2.4) * 0.44;
       for (const g of gears) g.gg.rotation.z = t * g.spd;
     },
-  };
+  });
 }
 
 /**
@@ -1956,8 +2048,7 @@ export function earCochleaRig({ membraneCol = '#E89098', nerveCol = '#4FD1E8' } 
   cochlea.add(new THREE.Mesh(cochGeo, cochM));
   grp.add(cochlea);
 
-  return {
-    group: grp,
+  return bindGroupRig(grp, {
     drum,
     cochlea,
     update(t = 0, freq = 1.0) {
@@ -1968,5 +2059,5 @@ export function earCochleaRig({ membraneCol = '#E89098', nerveCol = '#4FD1E8' } 
       cochM.emissiveIntensity = 0.24 + 0.22 * (0.5 + 0.5 * Math.sin(t * 4 * f));
       grp.rotation.y = Math.sin(t * 0.5) * 0.22;
     },
-  };
+  }, cochM);
 }

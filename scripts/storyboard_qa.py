@@ -404,7 +404,7 @@ def _classify_anatomy_scope(text: str) -> str:
     ear_hits = len(tokens & _EAR_SCOPE_WORDS)
     brain_hits = len(tokens & _BRAIN_SCOPE_WORDS)
     best_local = max(eye_hits, ear_hits, brain_hits)
-    if best_local > 0 and torso_hits < best_local and not (tokens & _PRIMARY_TORSO_ORGANS):
+    if best_local > 0 and torso_hits <= best_local and not (tokens & _PRIMARY_TORSO_ORGANS):
         if eye_hits == best_local:
             return "eye"
         if ear_hits == best_local:

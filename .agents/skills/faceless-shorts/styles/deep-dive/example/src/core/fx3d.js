@@ -151,7 +151,12 @@ export function particleSystem({ count = 180, mode = 'sparks', color = '#8CE8FF'
     geo.attributes.position.needsUpdate = true;
   };
   update(0);
-  return { points, update, mat };
+  points.points = points;
+  points.group = points;
+  points.mat = mat;
+  points.material = mat;
+  points.update = update;
+  return points;
 }
 
 /**
@@ -163,7 +168,16 @@ export function wavePulses({ count = 6, color = '#56E0FF', maxRadius = 0.55, spr
   for (let i = 0; i < count; i++) {
     const m = new THREE.Mesh(
       new THREE.TorusGeometry(0.16, 0.0045, 10, 48),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(color), transparent: true, opacity: 0.24, blending: THREE.NormalBlending, depthWrite: false }),
+      new THREE.MeshStandardMaterial({
+        color: new THREE.Color(color),
+        emissive: new THREE.Color(color),
+        emissiveIntensity: 0.45,
+        roughness: 0.35,
+        transparent: true,
+        opacity: 0.24,
+        blending: THREE.NormalBlending,
+        depthWrite: false,
+      }),
     );
     grp.add(m);
     rings.push(m);
@@ -178,5 +192,10 @@ export function wavePulses({ count = 6, color = '#56E0FF', maxRadius = 0.55, spr
     }
   };
   update(0);
-  return { group: grp, update };
+  grp.group = grp;
+  grp.rings = rings;
+  grp.mat = rings[0] ? rings[0].material : null;
+  grp.material = rings[0] ? rings[0].material : null;
+  grp.update = update;
+  return grp;
 }
