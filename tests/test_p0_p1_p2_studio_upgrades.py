@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -17,6 +18,7 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 import pipeline  # noqa: E402
+import qa_gate  # noqa: E402
 import yt_quality  # noqa: E402
 
 LOOK2D_JS = ROOT / ".agents" / "skills" / "faceless-shorts" / "styles" / "deep-dive" / "example" / "src" / "core" / "look2d.js"
@@ -318,6 +320,81 @@ class TestP2StoryBudgetAndWordSyncedFoley(unittest.TestCase):
             pipeline.sanitize_cues(proj)
             out = json.loads((data_dir / "cues.json").read_text(encoding="utf-8"))["cues"]
             self.assertEqual(len(out), len(orig_cues))
+
+
+class TestWorkflowFailurePrevention(unittest.TestCase):
+    """Regression tests for real GitHub Actions workflow failure root causes."""
+
+    def test_read_lib_exports_parses_all_inside_out_exports_past_regex_literals(self):
+        io_core = ROOT / ".agents" / "skills" / "faceless-shorts" / "styles" / "inside-out" / "example" / "src" / "core"
+        lib_syms = pipeline._read_lib_exports(io_core / "lib.js")
+        kit_syms = pipeline._read_lib_exports(io_core / "kit.js")
+        for sym in ("ctx", "C", "clamp", "lerp", "seg", "eo", "eio", "eob", "rnd", "bigText", "springPop", "additiveGlow", "particleField"):
+            self.assertIn(sym, lib_syms, f"inside-out lib.js missing parsed export: {sym}")
+        self.assertIn("labScene", kit_syms)
+        self.assertNotIn("C", kit_syms)
+
+    def test_autofix_shots_js_migrates_misplaced_kit_imports_to_lib(self):
+        io_core = ROOT / ".agents" / "skills" / "faceless-shorts" / "styles" / "inside-out" / "example" / "src" / "core"
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp)
+            core = proj / "src" / "core"
+            core.mkdir(parents=True)
+            (proj / "data").mkdir()
+            (proj / "data" / "lines.json").write_text(json.dumps({"lines": [{"text": "One"}]}), encoding="utf-8")
+            (proj / "data" / "words.json").write_text(json.dumps([{"w": "One", "s": 0.0, "e": 0.5, "line": 0}]), encoding="utf-8")
+            shutil.copy2(io_core / "lib.js", core / "lib.js")
+            shutil.copy2(io_core / "kit.js", core / "kit.js")
+            (proj / "src" / "shots.js").write_text(
+                "import { C, clamp, labScene } from './core/kit.js';\n"
+                "export function buildShots() { return { shots: [{ id: 'S01', at: 0, drawFg() { labScene(0); C.cyan; clamp(0.5); } }], cues: [] }; }\n",
+                encoding="utf-8",
+            )
+            pipeline._autofix_shots_js(proj, "Test")
+            fixed = (proj / "src" / "shots.js").read_text(encoding="utf-8")
+            self.assertRegex(fixed, r"import\s*\{\s*labScene\s*\}\s*from\s*['\"]\./core/kit\.js['\"]")
+            self.assertRegex(fixed, r"from\s*['\"]\./core/lib\.js['\"]")
+            lib_imp_line = next(ln for ln in fixed.splitlines() if "./core/lib.js" in ln)
+            self.assertIn("C", lib_imp_line)
+            self.assertIn("clamp", lib_imp_line)
+
+    def test_long_concat_with_xfade_normalizes_mixed_24fps_and_30fps_without_clipping(self):
+        import long_pipeline
+
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            ch_24 = td / "chapter_24fps.mp4"
+            bmp_30 = td / "bumper_30fps.mp4"
+            out_mp4 = td / "joined.mp4"
+            subprocess.run(
+                [
+                    "ffmpeg", "-v", "error", "-y",
+                    "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=24:duration=2.0",
+                    "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=2.0",
+                    "-af", "volume=0.95,aformat=channel_layouts=stereo",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2", str(ch_24),
+                ],
+                check=True,
+            )
+            subprocess.run(
+                [
+                    "ffmpeg", "-v", "error", "-y",
+                    "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30:duration=1.4",
+                    "-f", "lavfi", "-i", "sine=frequency=660:sample_rate=48000:duration=1.4",
+                    "-af", "volume=0.95,aformat=channel_layouts=stereo",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2", str(bmp_30),
+                ],
+                check=True,
+            )
+            ok = long_pipeline._concat_with_xfade([ch_24, bmp_30], [2.0, 1.4], out_mp4, fade_v=0.35, fade_a=0.35)
+            self.assertTrue(ok, "Expected mixed 24fps/30fps xfade to succeed cleanly after timebase normalization")
+            loud = qa_gate._measure_loudness(out_mp4)
+            self.assertLessEqual(loud.get("true_peak", 0.0), qa_gate.MAX_TRUE_PEAK_DBTP)
+            probe = qa_gate._probe_streams(out_mp4)
+            v_stream = next(s for s in probe["streams"] if s["codec_type"] == "video")
+            self.assertEqual(v_stream["r_frame_rate"], "30/1")
 
 
 if __name__ == "__main__":

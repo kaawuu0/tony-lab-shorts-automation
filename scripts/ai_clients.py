@@ -25,18 +25,14 @@ NVIDIA_MODELS_URL = "https://integrate.api.nvidia.com/v1/models"
 FALLBACK_GEMINI_MODELS = [
     "gemini-3-flash-preview",
     "gemini-3.5-flash",
-    "gemini-2.5-flash",
     "gemini-flash-latest",
     "gemini-3.5-flash-lite",
-    "gemini-2.5-flash-lite",
     "gemini-flash-lite-latest",
 ]
 
 FALLBACK_GEMINI_PRO_MODELS = [
     "gemini-3-flash-preview",
     "gemini-3.5-flash",
-    "gemini-2.5-pro",
-    "gemini-2.5-flash",
     "gemini-flash-latest",
     "gemini-3.5-flash-lite",
 ]

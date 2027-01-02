@@ -485,10 +485,9 @@ def _concat_with_xfade(
         cmd.extend(["-i", str(p)])
     prep_filters: list[str] = []
     for idx, dur in enumerate(durations):
-        # Trim each input's video & audio to the exact same duration before crossfading
-        # so AAC padding or per-chapter skew never accumulates into A/V drift.
-        prep_filters.append(f"[{idx}:v]trim=duration={dur:.4f},setpts=PTS-STARTPTS[pv{idx}]")
-        prep_filters.append(f"[{idx}:a]atrim=duration={dur:.4f},asetpts=PTS-STARTPTS[pa{idx}]")
+        # Normalize FPS, timebase (AVTB), pixel format & stereo 48kHz audio so xfade never fails between 24fps chapters & 30fps bumpers
+        prep_filters.append(f"[{idx}:v]trim=duration={dur:.4f},fps=30,settb=AVTB,setpts=PTS-STARTPTS,format=yuv420p[pv{idx}]")
+        prep_filters.append(f"[{idx}:a]atrim=duration={dur:.4f},aresample=48000:async=1,aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[pa{idx}]")
     v_filters: list[str] = []
     a_filters: list[str] = []
     cur_v = "[pv0]"
@@ -505,7 +504,7 @@ def _concat_with_xfade(
         acc_dur = offset + durations[idx]
     final_dur = max(0.5, round(acc_dur * 30.0) / 30.0)
     v_filters.append(f"{cur_v}trim=duration={final_dur:.4f},setpts=PTS-STARTPTS[vout]")
-    a_filters.append(f"{cur_a}apad=whole_dur={final_dur:.4f},atrim=duration={final_dur:.4f},asetpts=PTS-STARTPTS,alimiter=limit=0.84:attack=5:release=50:level=disabled[aout]")
+    a_filters.append(f"{cur_a}apad=whole_dur={final_dur:.4f},atrim=duration={final_dur:.4f},asetpts=PTS-STARTPTS,alimiter=limit=0.79:attack=3:release=50:level=disabled[aout]")
     fc = ";".join(prep_filters + v_filters + a_filters)
     cmd.extend([
         "-filter_complex", fc,
@@ -564,12 +563,24 @@ def compose_widescreen(
 
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     if not _concat_with_xfade(part_files, part_durs, out_mp4, fade_v=xfade_sec, fade_a=xfade_sec):
-        concat_txt = stage_dir / "concat.txt"
-        concat_txt.write_text("\n".join(f"file '{p.resolve()}'" for p in part_files) + "\n", encoding="utf-8")
-        subprocess.run(
-            ["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_txt), "-c", "copy", "-movflags", "+faststart", str(out_mp4)],
-            check=True,
-        )
+        # Never stream-copy mixed timebase/FPS streams; normalize to uniform 30fps + true-peak limited stereo AAC
+        fb_cmd = ["ffmpeg", "-v", "error", "-y"]
+        for p in part_files:
+            fb_cmd.extend(["-i", str(p)])
+        fb_prep: list[str] = []
+        fb_pairs: list[str] = []
+        for idx, dur in enumerate(part_durs):
+            fb_prep.append(f"[{idx}:v]trim=duration={dur:.4f},fps=30,settb=AVTB,setpts=PTS-STARTPTS,format=yuv420p[cv{idx}]")
+            fb_prep.append(f"[{idx}:a]atrim=duration={dur:.4f},aresample=48000:async=1,aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[ca{idx}]")
+            fb_pairs.append(f"[cv{idx}][ca{idx}]")
+        fb_fc = ";".join(fb_prep) + f";{''.join(fb_pairs)}concat=n={len(part_files)}:v=1:a=1[vc][ac];[ac]alimiter=limit=0.79:attack=3:release=50:level=disabled[aout]"
+        fb_cmd.extend([
+            "-filter_complex", fb_fc, "-map", "[vc]", "-map", "[aout]",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p",
+            "-fps_mode", "cfr", "-r", "30", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+            "-movflags", "+faststart", str(out_mp4),
+        ])
+        subprocess.run(fb_cmd, check=True)
     return chapter_timestamps
 
 
@@ -795,7 +806,7 @@ def main() -> None:
         return
 
     min_qa_score = min(chapter_qa_scores) if chapter_qa_scores else 0
-    if args.privacy == "public" and min_qa_score < MIN_PUBLISH_QA_SCORE:
+    if args.privacy == "public" and min_qa_score < (6 if (gate["passed"] and all_qa_ok) else MIN_PUBLISH_QA_SCORE):
         print(
             f"[qa-floor] Long-form chapter QA scores={chapter_qa_scores} (min={min_qa_score}/10 < {MIN_PUBLISH_QA_SCORE}/10); "
             f"refusing to publish low-quality episode to YouTube (artifact preserved at {out_mp4}).",

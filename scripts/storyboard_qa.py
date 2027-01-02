@@ -192,11 +192,104 @@ def _find_call_args_span(text: str, open_paren_idx: int) -> tuple[int, int] | No
 
 
 def strip_js_comments_and_strings(code: str) -> str:
-    """Replace JS comments and quoted string literals with spaces while preserving line structure."""
-    pattern = re.compile(
-        r"//[^\n]*|/\*[\s\S]*?\*/|'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"|`(?:\\.|[^`\\])*`"
-    )
-    return pattern.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), code)
+    """Replace JS comments, regex literals, and quoted strings with spaces while preserving line structure."""
+    out: list[str] = []
+    i = 0
+    n = len(code)
+    prev_word = ""
+    prev_ch = ""
+    _REGEX_PREV_WORDS = frozenset({
+        "return", "case", "throw", "else", "typeof", "void", "delete",
+        "in", "of", "await", "yield", "new", "export", "default",
+    })
+    _REGEX_PREV_CHARS = frozenset("=([{:;,!&|?+-*%^~<>\n")
+
+    while i < n:
+        ch = code[i]
+        nxt = code[i + 1] if i + 1 < n else ""
+        if ch == "/" and nxt == "/":
+            while i < n and code[i] != "\n":
+                out.append(" ")
+                i += 1
+            continue
+        if ch == "/" and nxt == "*":
+            out.append("  ")
+            i += 2
+            while i < n and not (code[i] == "*" and i + 1 < n and code[i + 1] == "/"):
+                out.append("\n" if code[i] == "\n" else " ")
+                i += 1
+            if i < n:
+                out.append("  ")
+                i += 2
+            continue
+        if ch in ("'", '"', "`"):
+            q = ch
+            out.append(" ")
+            i += 1
+            while i < n:
+                c = code[i]
+                if c == "\\" and i + 1 < n:
+                    out.append(" ")
+                    out.append("\n" if code[i + 1] == "\n" else " ")
+                    i += 2
+                    continue
+                out.append("\n" if c == "\n" else " ")
+                i += 1
+                if c == q:
+                    break
+            prev_word = ""
+            prev_ch = q
+            continue
+        if ch == "/" and (not prev_ch or prev_ch in _REGEX_PREV_CHARS or prev_word in _REGEX_PREV_WORDS):
+            # JS regex literal /.../flags: do not allow quotes inside regex classes to open fake strings
+            out.append(" ")
+            i += 1
+            in_cls = False
+            while i < n:
+                c = code[i]
+                if c == "\n":
+                    out.append("\n")
+                    i += 1
+                    break
+                if c == "\\" and i + 1 < n:
+                    out.append("  " if code[i + 1] != "\n" else " \n")
+                    i += 2
+                    continue
+                if c == "[":
+                    in_cls = True
+                elif c == "]":
+                    in_cls = False
+                elif c == "/" and not in_cls:
+                    out.append(" ")
+                    i += 1
+                    while i < n and code[i].isalpha():
+                        out.append(" ")
+                        i += 1
+                    break
+                out.append(" ")
+                i += 1
+            prev_word = ""
+            prev_ch = ")"
+            continue
+        out.append(ch)
+        if ch.isalnum() or ch in ("_", "$"):
+            j = i
+            while j < n and (code[j].isalnum() or code[j] in ("_", "$")):
+                if j > i:
+                    out.append(code[j])
+                j += 1
+            prev_word = code[i:j]
+            prev_ch = prev_word[-1]
+            i = j
+            continue
+        if ch == "\n":
+            prev_ch = "\n"
+            prev_word = ""
+        elif not ch.isspace():
+            prev_ch = ch
+            prev_word = ""
+        i += 1
+    return "".join(out)
 
 
 def extract_palette_keys(lib_js_path: Path | None = None) -> frozenset[str]:
